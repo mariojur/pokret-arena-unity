@@ -144,3 +144,6 @@ crashlytics-build.properties
 # Claude Code per-user settings
 .claude/settings.local.json
 .DS_Store
+
+# Test screenshots can show the webcam picture
+/Screenshots/

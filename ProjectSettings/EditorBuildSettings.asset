@@ -4,5 +4,8 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/PoseTest.unity
+    guid: 7d5203c04a65b8244b6a6fa229760083
   m_configObjects: {}
