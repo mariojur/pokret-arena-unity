@@ -1,6 +1,7 @@
 using System.IO;
 using PokretArena.Pose;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -44,6 +45,13 @@ namespace PokretArena.EditorTools
             PlayerSettings.companyName = "Pokret Arena";
             PlayerSettings.productName = "Pokret Arena";
             PlayerSettings.iOS.cameraUsageDescription = "Kamera prati pokrete tijela za upravljanje igrom.";
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS, "com.pokretarena.game");
+            PlayerSettings.iOS.targetDevice = iOSTargetDevice.iPhoneOnly;
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            PlayerSettings.allowedAutorotateToPortrait = false;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
 
             var player = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset")[0]);
             player.FindProperty("activeInputHandler").intValue = 2; // Both
@@ -285,12 +293,10 @@ namespace PokretArena.EditorTools
             var area = new GameObject("Area", typeof(RectTransform)).GetComponent<RectTransform>();
             area.SetParent(frame, false);
             Fill(area, 8f);
-            var picture = new GameObject("Picture", typeof(RawImage), typeof(AspectRatioFitter)).GetComponent<RawImage>();
+            var picture = new GameObject("Picture", typeof(RawImage)).GetComponent<RawImage>();
             picture.transform.SetParent(area, false);
             picture.color = Color.black;
-            var fitter = picture.GetComponent<AspectRatioFitter>();
-            fitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-            fitter.aspectRatio = 4f / 3f;
+            picture.rectTransform.sizeDelta = new Vector2(400f, 300f);
 
             canvas.GetComponent<PoseTestHud>().Assign(tracker, label, picture);
         }

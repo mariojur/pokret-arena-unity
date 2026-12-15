@@ -28,6 +28,8 @@ namespace PokretArena.Pose
         [SerializeField] int requestedWidth = 640;
         [SerializeField] int requestedHeight = 480;
         [SerializeField] int requestedFps = 30;
+        [Tooltip("On a phone, use the camera on the back. It sees more and better than the front one.")]
+        [SerializeField] bool preferRearCamera = true;
         [Tooltip("Used instead of the camera when set. Must be readable.")]
         [SerializeField] Texture2D testImage;
 
@@ -47,6 +49,9 @@ namespace PokretArena.Pose
         public float CameraFps { get; private set; }
         public string Status { get; private set; } = "Pokrećem kameru…";
         public Texture PreviewTexture => testImage != null ? testImage : _camera;
+        /// <summary>Quarter turns clockwise that bring the camera picture upright. Phones deliver it sideways.</summary>
+        public int QuarterTurns => testImage == null && _camera != null ? Mathf.RoundToInt(_camera.videoRotationAngle / 90f) & 3 : 0;
+        public bool IsUpsideDown => testImage == null && _camera != null && _camera.videoVerticallyMirrored;
 
         readonly Stopwatch _clock = Stopwatch.StartNew();
         readonly object _lock = new object();
@@ -123,10 +128,10 @@ namespace PokretArena.Pose
             Status = "Tražim osobu…";
         }
 
-        static string PickCamera()
+        string PickCamera()
         {
             foreach (var device in WebCamTexture.devices)
-                if (device.isFrontFacing) return device.name;
+                if (device.isFrontFacing != preferRearCamera) return device.name;
             return WebCamTexture.devices[0].name;
         }
 
@@ -199,22 +204,14 @@ namespace PokretArena.Pose
             }
             else if (_buffers[0].Length != size) return;
 
-            bool rowsAreTopDown = false;
             if (testImage != null) _pixels = testImage.GetPixels32();
-            else
-            {
-                _camera.GetPixels32(_pixels);
-                rowsAreTopDown = _camera.videoVerticallyMirrored;
-            }
+            else _camera.GetPixels32(_pixels);
 
-            // Unity stores the bottom row first, MediaPipe expects the top row first.
             var buffer = _buffers[_bufferIndex];
             _bufferIndex = (_bufferIndex + 1) % BufferCount;
-            for (int y = 0; y < height; y++)
-            {
-                int source = rowsAreTopDown ? y : height - 1 - y;
-                NativeArray<Color32>.Copy(_pixels, source * width, buffer, y * width, width);
-            }
+            int turns = QuarterTurns;
+            CopyUpright(_pixels, width, height, IsUpsideDown, turns, buffer);
+            if ((turns & 1) == 1) (width, height) = (height, width);
 
             long timestamp = Math.Max(_lastTimestamp + 1, (long)now);
             _lastTimestamp = timestamp;
@@ -225,6 +222,37 @@ namespace PokretArena.Pose
 
             using var image = new MpImage(MpImageFormat.Types.Format.Srgba, width, height, width * 4, buffer.Reinterpret<byte>(4));
             _landmarker.DetectAsync(image, timestamp);
+        }
+
+        /// <summary>
+        /// Writes the picture upright with the top row first, as MediaPipe expects.
+        /// Unity stores the bottom row first unless the camera reports a vertically mirrored picture.
+        /// </summary>
+        public static void CopyUpright(Color32[] source, int width, int height, bool upsideDown, int quarterTurns, NativeArray<Color32> target)
+        {
+            int rowStep = upsideDown ? width : -width;
+            int topLeft = upsideDown ? 0 : (height - 1) * width;
+            if (quarterTurns == 0)
+            {
+                for (int y = 0; y < height; y++)
+                    NativeArray<Color32>.Copy(source, topLeft + y * rowStep, target, y * width, width);
+                return;
+            }
+
+            // Where the first output pixel comes from, and how the source moves per output column and row.
+            int start, perColumn, perRow;
+            switch (quarterTurns)
+            {
+                case 1: start = topLeft + (height - 1) * rowStep; perColumn = -rowStep; perRow = 1; break;
+                case 2: start = topLeft + (height - 1) * rowStep + width - 1; perColumn = -1; perRow = -rowStep; break;
+                default: start = topLeft + width - 1; perColumn = rowStep; perRow = -1; break;
+            }
+            bool sideways = (quarterTurns & 1) == 1;
+            int columns = sideways ? height : width, rows = sideways ? width : height;
+            int index = 0;
+            for (int y = 0; y < rows; y++)
+                for (int x = 0, from = start + y * perRow; x < columns; x++, from += perColumn)
+                    target[index++] = source[from];
         }
 
         // Runs on a MediaPipe thread.
