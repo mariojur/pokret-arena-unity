@@ -15,7 +15,7 @@ namespace PokretArena.Game
     {
         const int ShotCount = 10;
         const float RunSpeed = 3.4f, BallRadius = 0.11f, GoalHalfWidth = 3.66f, GoalHeight = 2.44f;
-        const float CalibrationTime = 1.5f, ReadyTime = 1.8f, ResultTime = 2.4f;
+        const float CalibrationTime = 1f, SkipOfferTime = 8f, ReadyTime = 1.8f, ResultTime = 2.4f;
 
         enum Phase { Calibrate, Ready, RunUp, Flight, Result, Done }
 
@@ -38,6 +38,8 @@ namespace PokretArena.Game
         readonly List<bool> _results = new List<bool>();
         Phase _phase;
         float _phaseTime, _calibrated, _crowdJump, _crowdTime;
+        /// <summary>0: stand where the camera sees you, 1: raise the right hand, 2: lower it.</summary>
+        int _calibrationStep;
         int _shotIndex;
         Shot _shot;
         Vector3 _ballVelocity, _cameraHome;
@@ -47,7 +49,8 @@ namespace PokretArena.Game
         PoseSimulator _simulator;
 
         // Screen
-        Text _score, _message, _shotLabel, _calibrationText, _resultTitle, _resultText;
+        Text _score, _message, _shotLabel, _calibrationText, _calibrationTitle, _resultTitle, _resultText;
+        Button _skip;
         Image _calibrationBar;
         RectTransform _calibrationPanel, _resultPanel;
         Image[] _dots;
@@ -109,6 +112,12 @@ namespace PokretArena.Game
             _phase = phase;
             _phaseTime = 0f;
             _calibrationPanel.gameObject.SetActive(phase == Phase.Calibrate);
+            if (phase == Phase.Calibrate)
+            {
+                _calibrationStep = 0;
+                _calibrated = 0f;
+                _skip.gameObject.SetActive(false);
+            }
             if (HandCursor.Instance != null) HandCursor.Instance.Active = phase == Phase.Calibrate || phase == Phase.Done;
 
             switch (phase)
@@ -163,32 +172,86 @@ namespace PokretArena.Game
             _preview.transform.parent.gameObject.SetActive(_phase == Phase.Calibrate && _preview.enabled);
         }
 
+        /// <summary>
+        /// Waits until the camera sees the player, then asks for the right hand to find out whether the picture is a
+        /// mirror image. It never blocks the game: after a while, or with a tap, the player can start anyway.
+        /// </summary>
         void UpdateCalibration()
         {
             var tracker = PoseTracker.Instance;
-            bool head = false, arms = false, legs = false;
-            if (tracker != null && tracker.HasPose)
+            bool pose = tracker != null && tracker.HasPose;
+            bool head = false, body = false, legs = false;
+            if (pose)
             {
                 var v = tracker.Visibility;
-                head = v[0] > 0.6f;
-                arms = Mathf.Min(Mathf.Min(v[11], v[12]), Mathf.Min(v[15], v[16])) > 0.6f;
-                legs = Mathf.Min(Mathf.Min(v[23], v[24]), Mathf.Min(v[27], v[28])) > 0.6f;
+                head = v[0] > 0.5f;
+                body = Mathf.Min(Mathf.Min(v[11], v[12]), Mathf.Min(v[23], v[24])) > 0.5f;
+                legs = Mathf.Min(v[27], v[28]) > 0.5f;
             }
-            bool ready = head && arms && legs;
-            _calibrated = ready ? _calibrated + Time.deltaTime : Mathf.Max(0f, _calibrated - Time.deltaTime * 2f);
-            _calibrationBar.fillAmount = _calibrated / CalibrationTime;
-            // The built-in font has no check marks, so the colour shows what the camera sees.
-            string Tick(bool ok, string part) => ok ? $"<color=#C6EE1F>{part.ToUpper()}  OK</color>" : $"<color=#FFFFFF77>{part.ToUpper()}  ?</color>";
-            _calibrationText.text = $"{Tick(head, "Glava")}     {Tick(arms, "Ruke")}     {Tick(legs, "Noge")}";
-            if (tracker != null && !tracker.HasPose && tracker.Status != "Tražim osobu…" && tracker.Status != "Pratim")
-                _calibrationText.text = tracker.Status;
 
-            if (_calibrated >= CalibrationTime)
+            if (_phaseTime > SkipOfferTime && !_skip.gameObject.activeSelf) _skip.gameObject.SetActive(true);
+            if (Input.GetMouseButtonDown(0) || (Input.touchCount > 0 && Input.GetTouch(0).phase == TouchPhase.Began))
             {
-                keeper.Calibrate();
-                Sfx.Play(Sfx.Click, 0.8f);
-                Enter(Phase.Ready);
+                // A tap anywhere starts the game; the skip button handles itself.
+                if (_phaseTime > 0.5f) FinishCalibration();
+                return;
             }
+
+            string Tick(bool ok, string part) => ok ? $"<color=#C6EE1F>{part.ToUpper()}  OK</color>" : $"<color=#FFFFFF77>{part.ToUpper()}  ?</color>";
+            switch (_calibrationStep)
+            {
+                case 0:
+                    _calibrationTitle.text = "Stani tako da te kamera vidi cijelog";
+                    bool ready = head && body;
+                    _calibrated = ready ? _calibrated + Time.deltaTime : Mathf.Max(0f, _calibrated - Time.deltaTime);
+                    SetBar(_calibrated / CalibrationTime * 0.5f);
+                    _calibrationText.text = pose
+                        ? $"{Tick(head, "Glava")}     {Tick(body, "Tijelo")}     {Tick(legs, "Noge")}"
+                        : tracker != null ? tracker.Status : "Nema kamere";
+                    if (_calibrated >= CalibrationTime)
+                    {
+                        keeper.Calibrate();
+                        Sfx.Play(Sfx.Click, 0.8f);
+                        _calibrationStep = 1;
+                        _calibrated = 0f;
+                    }
+                    break;
+                case 1:
+                    _calibrationTitle.text = "Podigni DESNU ruku iznad glave";
+                    SetBar(0.5f + Mathf.Min(_calibrated, 1f) * 0.25f);
+                    _calibrationText.text = pose ? "Desnu ruku gore!" : "Ne vidim te, vrati se ispred kamere";
+                    if (pose && tracker.FixSidesFromRaisedRightHand())
+                    {
+                        Sfx.Play(Sfx.Click, 0.8f);
+                        _calibrationStep = 2;
+                        _calibrated = 0f;
+                    }
+                    break;
+                default:
+                    _calibrationTitle.text = "Super! Spusti ruku i stani u sredinu";
+                    _calibrated += Time.deltaTime;
+                    SetBar(0.75f + Mathf.Min(_calibrated / 1.2f, 1f) * 0.25f);
+                    _calibrationText.text = "Krećemo…";
+                    if (_calibrated >= 1.2f) FinishCalibration();
+                    break;
+            }
+        }
+
+        /// <summary>Shows calibration progress by the width of the bar, 0 to 1.</summary>
+        void SetBar(float amount)
+        {
+            var rect = _calibrationBar.rectTransform;
+            rect.anchorMax = new Vector2(Mathf.Clamp01(amount), 1f);
+            rect.gameObject.SetActive(amount > 0.03f);
+        }
+
+        void FinishCalibration()
+        {
+            if (_phase != Phase.Calibrate) return;
+            // Standing height and the middle of the goal are measured again, now that the hands are down.
+            keeper.Calibrate();
+            Sfx.Play(Sfx.Click, 0.8f);
+            Enter(Phase.Ready);
         }
 
         void UpdateRunUp()
@@ -332,7 +395,13 @@ namespace PokretArena.Game
         /// <summary>Without a camera, a simulated keeper moves towards the ball, so the game can be tested and filmed.</summary>
         void Simulate()
         {
-            if (_phase == Phase.Calibrate) return;
+            if (_phase == Phase.Calibrate)
+            {
+                // The player's right arm points up and a little to their right (-x).
+                _simulator.RightReach = _calibrationStep == 1 ? new Vector3(-0.25f, 1f, -0.1f).normalized : (Vector3?)null;
+                _simulator.LeftReach = null;
+                return;
+            }
             float goalX = 0f;
             Vector3? reach = null;
             if (_phase == Phase.Flight || _phase == Phase.RunUp)
@@ -358,8 +427,7 @@ namespace PokretArena.Game
         public void SkipCalibration()
         {
             if (_phase != Phase.Calibrate) return;
-            keeper.Calibrate();
-            Enter(Phase.Ready);
+            FinishCalibration();
         }
 
         // Screen
@@ -403,9 +471,9 @@ namespace PokretArena.Game
             var calibration = UiKit.Panel(canvas, "Calibration", UiKit.Navy);
             _calibrationPanel = calibration.rectTransform;
             UiKit.Place(_calibrationPanel, new Vector2(0.5f, 0.5f), new Vector2(0f, -20f), new Vector2(1240f, 700f));
-            var title = UiKit.Label(calibration.transform, "Stani tako da te kamera vidi cijelog", 54, Color.white);
-            UiKit.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(1180f, 80f));
-            var hint = UiKit.Label(calibration.transform, "Od glave do stopala, 2 do 3 metra od mobitela. Ondje stani i u igri:\nkorak lijevo-desno, skok i ruke brane gol.", 30,
+            _calibrationTitle = UiKit.Label(calibration.transform, "Stani tako da te kamera vidi cijelog", 54, Color.white);
+            UiKit.Place(_calibrationTitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(1180f, 80f));
+            var hint = UiKit.Label(calibration.transform, "2 do 3 metra od mobitela. U igri: korak lijevo-desno, skok i ruke brane gol.\nDodirni ekran za početak bez ovoga.", 30,
                 new Color(1f, 1f, 1f, 0.8f), TextAnchor.UpperCenter, false);
             UiKit.Place(hint.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -130f), new Vector2(1180f, 100f));
 
@@ -422,10 +490,11 @@ namespace PokretArena.Game
             var barBack = UiKit.Panel(calibration.transform, "Bar", new Color(1f, 1f, 1f, 0.15f));
             UiKit.Place(barBack.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 46f), new Vector2(900f, 34f));
             _calibrationBar = UiKit.Panel(barBack.transform, "Fill", UiKit.Lime);
-            _calibrationBar.type = Image.Type.Filled;
-            _calibrationBar.fillMethod = Image.FillMethod.Horizontal;
-            _calibrationBar.sprite = null;
             UiKit.Fill(_calibrationBar.rectTransform);
+            SetBar(0f);
+            _skip = UiKit.Button(calibration.transform, "IGRAJ SVEJEDNO", UiKit.Lime, FinishCalibration, 40);
+            UiKit.Place((RectTransform)_skip.transform, new Vector2(1f, 0.5f), new Vector2(-30f, -30f), new Vector2(330f, 130f));
+            _skip.gameObject.SetActive(false);
 
             // Results
             var result = UiKit.Panel(canvas, "Results", UiKit.Navy);

@@ -18,19 +18,31 @@ namespace PokretArena.Pose
     /// Reads the camera and runs MediaPipe Pose on it. One frame is processed at a time and it is
     /// always the newest one, so slow hardware lowers the tracking rate instead of adding delay.
     /// There is one tracker for the whole app; it survives scene changes so the camera keeps running.
+    ///
+    /// Phones deliver the camera picture turned or flipped, and what they report about it is not always right.
+    /// So the tracker tries the eight ways the picture can lie (four turns, each also flipped) until it finds
+    /// a person standing upright, and remembers that way for the camera.
     /// </summary>
     [DefaultExecutionOrder(-100)]
     public sealed class PoseTracker : MonoBehaviour
     {
         public const int LandmarkCount = 33;
+        public const int OrientationCount = 8;
         const int BufferCount = 4;
         const double ResultTimeoutMs = 1000;
-        /// <summary>Results in a row that must agree before the picture is turned.</summary>
-        const int TurnVotes = 6;
+        /// <summary>How long a way of turning the picture is tried before the next one.</summary>
+        const double CandidateMs = 450;
+        const int CandidateResults = 3;
+        /// <summary>Upright results in a row before a way of turning the picture is trusted and remembered.</summary>
+        const int StableResults = 3;
+        /// <summary>Without a person this long, the search for the right way to turn the picture starts.</summary>
+        const double SearchAfterMs = 1000, SearchAfterLockedMs = 4000;
         const string FrontKey = "camera.front";
 
         /// <summary>The landmark that belongs to the other side of the body, for example the right wrist for the left one.</summary>
         static readonly int[] OtherSide = { 0, 4, 5, 6, 1, 2, 3, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17, 20, 19, 22, 21, 24, 23, 26, 25, 28, 27, 30, 29, 32, 31 };
+        /// <summary>The order in which the ways of turning are tried: the likely ones first. Bit 2 is a flip, bits 0-1 quarter turns.</summary>
+        static readonly int[] SearchOrder = { 0, 2, 4, 6, 1, 3, 5, 7 };
 
         [SerializeField] string modelFile = "pose_landmarker_full.bytes";
         [SerializeField] int requestedWidth = 640;
@@ -55,6 +67,8 @@ namespace PokretArena.Pose
         public readonly float[] Visibility = new float[LandmarkCount];
 
         public bool HasPose { get; private set; }
+        /// <summary>The person has been seen upright for several frames in a row, so the pose can be trusted.</summary>
+        public bool Stable => HasPose && _uprightInRow >= StableResults;
         /// <summary>Goes up by one for every processed camera frame.</summary>
         public int ResultId { get; private set; }
         /// <summary>From the frame reaching Unity to its pose being used. Excludes the camera's own delay.</summary>
@@ -65,28 +79,41 @@ namespace PokretArena.Pose
         public string Status { get; private set; } = "Pokrećem kameru…";
         /// <summary>No camera: the pose comes from <see cref="Inject"/>. Used to test the game without a player.</summary>
         public bool Simulated { get; private set; }
-        public Texture PreviewTexture => Simulated ? null : testImage != null ? testImage : _camera;
+        /// <summary>
+        /// Exactly the picture that the pose tracking gets, upright. Its rows are stored top first,
+        /// so it must be shown flipped vertically (see <see cref="CameraPreview"/>).
+        /// </summary>
+        public Texture PreviewTexture => _preview;
         public string CameraName => _camera != null ? _camera.deviceName : testImage != null ? "test" : "";
         public bool HasFrontAndBack { get; private set; }
         public bool UsesFrontCamera { get; private set; }
 
-        /// <summary>Quarter turns clockwise that the camera itself reports. Phones deliver the picture sideways.</summary>
+        /// <summary>Quarter turns clockwise that the camera itself reports.</summary>
         public int ReportedTurns => testImage == null && _camera != null ? Mathf.RoundToInt(_camera.videoRotationAngle / 90f) & 3 : 0;
-        public bool IsUpsideDown => testImage == null && _camera != null && _camera.videoVerticallyMirrored;
-        /// <summary>
-        /// Quarter turns clockwise added after the reported ones. Found by looking at the player: their head must be
-        /// above their hips. It corrects cameras that report a wrong rotation, as some phones do.
-        /// </summary>
-        public int ExtraTurns { get; private set; }
-        public int QuarterTurns => (ReportedTurns + ExtraTurns) & 3;
+        public bool ReportedFlip => testImage == null && _camera != null && _camera.videoVerticallyMirrored;
+        /// <summary>The way the picture is turned on top of what the camera reports, 0..7. Bit 2 flips it, bits 0-1 are quarter turns.</summary>
+        public int Orientation { get; private set; }
+        /// <summary>A person was found upright in this orientation and it is remembered for this camera.</summary>
+        public bool OrientationLocked { get; private set; }
+        /// <summary>Trying one way of turning the picture after another, because nobody is found.</summary>
+        public bool Searching { get; private set; }
+        public int SearchStep => Array.IndexOf(SearchOrder, Orientation) + 1;
+        public int QuarterTurns => (ReportedTurns + Orientation) & 3;
+        public bool FlipRows => ReportedFlip ^ (Orientation & 4) != 0;
         /// <summary>Exchanges the player's left and right, for cameras that deliver a mirror image.</summary>
         public bool SwapSides { get; private set; }
 
         public string DebugText =>
             $"Kamera: {(Simulated ? "simulacija" : CameraName)} ({(UsesFrontCamera ? "prednja" : "stražnja")}), {(_camera != null ? $"{_camera.width}x{_camera.height}" : "-")}\n" +
-            $"Kut kamere: {(_camera != null ? _camera.videoRotationAngle : 0)}°, okrenuta naopako: {(IsUpsideDown ? "da" : "ne")}\n" +
-            $"Ispravak: +{ExtraTurns * 90}°, ukupno {QuarterTurns * 90}°, lijevo-desno zamijenjeno: {(SwapSides ? "da" : "ne")}\n" +
-            $"Kamera {CameraFps:0} FPS, praćenje {TrackingFps:0} FPS, kašnjenje {LatencyMs:0} ms\n{Status}";
+            $"Kamera javlja: kut {(_camera != null ? _camera.videoRotationAngle : 0)}°, okrenuta {(ReportedFlip ? "da" : "ne")}\n" +
+            $"Slika: okret {Orientation & 3}x90°{((Orientation & 4) != 0 ? " + preokret" : "")} ({(OrientationLocked ? "zapamćeno" : "nije zapamćeno")}{(Searching ? $", tražim {SearchStep}/8" : "")}), lijevo-desno {(SwapSides ? "zamijenjeno" : "normalno")}\n" +
+            $"Kamera {CameraFps:0} FPS, praćenje {TrackingFps:0} FPS, kašnjenje {LatencyMs:0} ms, osoba: {(HasPose ? "da" : "ne")}\n{Status}";
+
+        /// <summary>One line for the log file.</summary>
+        public string LogLine =>
+            $"camera={(Simulated ? "simulated" : CameraName)} front={UsesFrontCamera} size={(_camera != null ? $"{_camera.width}x{_camera.height}" : "-")} " +
+            $"angle={(_camera != null ? _camera.videoRotationAngle : 0)} vflip={ReportedFlip} orientation={Orientation} locked={OrientationLocked} searching={Searching} " +
+            $"swap={SwapSides} pose={HasPose} cameraFps={CameraFps:0} trackingFps={TrackingFps:0} latency={LatencyMs:0} status={Status}";
 
         readonly Stopwatch _clock = Stopwatch.StartNew();
         readonly object _lock = new object();
@@ -101,9 +128,10 @@ namespace PokretArena.Pose
         PoseLandmarker _landmarker;
         NativeArray<Color32>[] _buffers;
         Color32[] _pixels;
-        int _bufferIndex, _turnVote, _turnVotes;
+        Texture2D _preview;
+        int _bufferIndex, _sentOrientation, _resultsInCandidate, _uprightInRow, _framesSent;
         bool _frameWaiting, _busy, _starting;
-        double _frameArrivedMs, _sentArrivedMs, _sentAtMs, _lastResultMs;
+        double _frameArrivedMs, _sentArrivedMs, _sentAtMs, _lastResultMs, _lastPersonMs, _candidateStartMs;
         long _lastTimestamp = -1;
 
         static string TestFolder => Path.Combine(Application.dataPath, "..", "Temp");
@@ -112,6 +140,8 @@ namespace PokretArena.Pose
         {
             if (Instance != null && Instance != this)
             {
+                // Each scene has a tracker so that it can be played on its own. The one from the earlier scene stays.
+                enabled = false;
                 Destroy(gameObject);
                 return;
             }
@@ -121,11 +151,16 @@ namespace PokretArena.Pose
                 transform.SetParent(null);
                 DontDestroyOnLoad(gameObject);
             }
+            FileLog.Start();
 #if UNITY_EDITOR
             // Editor tests: a fake player, or a still picture that may be stored turned on purpose.
             Simulated = File.Exists(Path.Combine(TestFolder, "pose-simulate.flag"));
             string picture = Path.Combine(TestFolder, "pose-test.png");
-            if (!Simulated && File.Exists(picture)) testImage = LoadTestImage(picture);
+            if (!Simulated && File.Exists(picture))
+            {
+                string orientationFile = Path.Combine(TestFolder, "pose-test-orientation.txt");
+                SetTestImage(LoadPicture(picture), File.Exists(orientationFile) ? int.Parse(File.ReadAllText(orientationFile).Trim()) : 0);
+            }
 #endif
             if (Simulated) gameObject.AddComponent<PoseSimulator>();
             UsesFrontCamera = PlayerPrefs.GetInt(FrontKey, 0) == 1;
@@ -133,6 +168,7 @@ namespace PokretArena.Pose
 
         IEnumerator Start()
         {
+            if (Instance != this) yield break;
             if (Simulated)
             {
                 Status = "Simulacija";
@@ -176,6 +212,17 @@ namespace PokretArena.Pose
             }
 
             Status = "Tražim osobu…";
+            StartCoroutine(WriteStatus());
+        }
+
+        IEnumerator WriteStatus()
+        {
+            var wait = new WaitForSecondsRealtime(2f);
+            while (true)
+            {
+                FileLog.Write("status " + LogLine);
+                yield return wait;
+            }
         }
 
         /// <summary>Changes between the camera on the front and the one on the back. The choice is remembered.</summary>
@@ -193,6 +240,28 @@ namespace PokretArena.Pose
             SwapSides = swap;
             PlayerPrefs.SetInt(SettingsKey("swap"), swap ? 1 : 0);
             PlayerPrefs.Save();
+            Debug.Log($"[PoseTracker] Left and right {(swap ? "exchanged" : "normal")} for camera {CameraName}");
+        }
+
+        /// <summary>
+        /// The player was asked to raise their right hand. A camera that looks at the player shows that hand on the left
+        /// of the picture; if it shows on the right, the picture is a mirror image and left and right are exchanged.
+        /// Returns false while no hand is clearly raised.
+        /// </summary>
+        public bool FixSidesFromRaisedRightHand()
+        {
+            if (!Stable) return false;
+            Vector2 shoulders = (Picture[11] + Picture[12]) * 0.5f;
+            float width = Mathf.Abs(Picture[11].x - Picture[12].x);
+            int raised = -1;
+            foreach (int wrist in new[] { 15, 16 })
+                if (Visibility[wrist] > 0.5f && Picture[wrist].y < Picture[0].y && (raised < 0 || Picture[wrist].y < Picture[raised].y))
+                    raised = wrist;
+            if (raised < 0 || Mathf.Abs(Picture[raised].x - shoulders.x) < width * 0.3f) return false;
+            bool mirrored = Picture[raised].x > shoulders.x;
+            Debug.Log($"[PoseTracker] Raised right hand (landmark {raised}) shows on the {(mirrored ? "right" : "left")} of the picture");
+            if (mirrored) SetSwapSides(!SwapSides);
+            return true;
         }
 
         IEnumerator StartCamera()
@@ -207,6 +276,7 @@ namespace PokretArena.Pose
             HasPose = false;
 
             var devices = WebCamTexture.devices;
+            foreach (var device in devices) Debug.Log($"[PoseTracker] Camera found: {device.name}, front {device.isFrontFacing}, kind {device.kind}");
             if (devices.Length == 0)
             {
                 Fail("Kamera nije pronađena");
@@ -221,13 +291,11 @@ namespace PokretArena.Pose
             }
             HasFrontAndBack = hasFront && hasBack;
 
+            // The plain wide camera is preferred; phones also list combined and zoom cameras.
+            int Score(WebCamDevice device) => (device.isFrontFacing == UsesFrontCamera ? 10 : 0) + (device.kind == WebCamKind.WideAngle ? 1 : 0);
             var chosen = devices[0];
             foreach (var device in devices)
-                if (device.isFrontFacing == UsesFrontCamera)
-                {
-                    chosen = device;
-                    break;
-                }
+                if (Score(device) > Score(chosen)) chosen = device;
             UsesFrontCamera = chosen.isFrontFacing;
 
             Status = "Pokrećem kameru…";
@@ -247,7 +315,7 @@ namespace PokretArena.Pose
                 }
                 yield return null;
             }
-            Debug.Log($"[PoseTracker] Camera {_camera.deviceName} {_camera.width}x{_camera.height}, rotation {_camera.videoRotationAngle}, vertically mirrored {_camera.videoVerticallyMirrored}, extra turns {ExtraTurns}");
+            Debug.Log($"[PoseTracker] Camera {_camera.deviceName} {_camera.width}x{_camera.height}, rotation {_camera.videoRotationAngle}, vertically mirrored {_camera.videoVerticallyMirrored}, orientation {Orientation} (saved: {OrientationLocked}), sides exchanged {SwapSides}");
             Status = "Tražim osobu…";
             _starting = false;
         }
@@ -256,9 +324,29 @@ namespace PokretArena.Pose
 
         void LoadSettings()
         {
-            ExtraTurns = PlayerPrefs.GetInt(SettingsKey("turns"), 0) & 3;
+            string key = SettingsKey("orientation");
+            OrientationLocked = PlayerPrefs.HasKey(key);
+            Orientation = PlayerPrefs.GetInt(key, 0) & 7;
             SwapSides = PlayerPrefs.GetInt(SettingsKey("swap"), 0) == 1;
-            _turnVotes = 0;
+            ResetSearch();
+        }
+
+        void ResetSearch()
+        {
+            Searching = false;
+            _uprightInRow = 0;
+            _resultsInCandidate = 0;
+            _lastPersonMs = _candidateStartMs = _clock.Elapsed.TotalMilliseconds;
+        }
+
+        /// <summary>Forgets the remembered way of turning the picture, so that it is searched again.</summary>
+        public void ForgetOrientation()
+        {
+            PlayerPrefs.DeleteKey(SettingsKey("orientation"));
+            PlayerPrefs.DeleteKey(SettingsKey("swap"));
+            PlayerPrefs.Save();
+            LoadSettings();
+            HasPose = false;
         }
 
         void Fail(string message)
@@ -295,27 +383,53 @@ namespace PokretArena.Pose
             }
 
             ConsumeResult(now);
+            Search(now);
 
             if (_busy && now - _sentAtMs > ResultTimeoutMs) _busy = false;
             if (_frameWaiting && !_busy) SendFrame(now);
         }
 
+        /// <summary>Without a person for a while, tries the next way of turning the picture.</summary>
+        void Search(double now)
+        {
+            Searching = now - _lastPersonMs > (OrientationLocked ? SearchAfterLockedMs : SearchAfterMs);
+            if (!Searching || now - _candidateStartMs < CandidateMs || _resultsInCandidate < CandidateResults) return;
+
+            int saved = PlayerPrefs.GetInt(SettingsKey("orientation"), 0) & 7;
+            int next;
+            // A remembered way is tried every other time: the player may just have stepped away.
+            if (OrientationLocked && Orientation != saved) next = saved;
+            else
+            {
+                int index = Array.IndexOf(SearchOrder, Orientation);
+                next = SearchOrder[(index + 1) % SearchOrder.Length];
+                if (OrientationLocked && next == saved) next = SearchOrder[(index + 2) % SearchOrder.Length];
+            }
+            SetOrientation(next, now);
+            Status = $"Tražim osobu… (okrećem sliku {SearchStep}/8)";
+        }
+
+        void SetOrientation(int orientation, double now)
+        {
+            Orientation = orientation & 7;
+            _candidateStartMs = now;
+            _resultsInCandidate = 0;
+            _uprightInRow = 0;
+        }
+
         void ConsumeResult(double now)
         {
+            int used;
             lock (_lock)
             {
                 if (!_resultReady) return;
                 _resultReady = false;
                 // A late answer to a frame we already gave up on.
                 if (_pendingTimestamp != _lastTimestamp) return;
+                used = _sentOrientation;
 
                 HasPose = _pendingHasPose;
-                if (HasPose && !CheckUpright())
-                {
-                    // The picture was the wrong way round. The pose is thrown away and the next picture is turned.
-                    HasPose = false;
-                }
-                else if (HasPose)
+                if (HasPose)
                 {
                     for (int i = 0; i < LandmarkCount; i++)
                     {
@@ -333,21 +447,30 @@ namespace PokretArena.Pose
 
             _busy = false;
             ResultId++;
-            Status = HasPose ? "Pratim" : "Tražim osobu…";
+            if (used == Orientation) _resultsInCandidate++;
+            if (HasPose) CheckUpright(used, now);
+            else _uprightInRow = 0;
+            if (!Searching) Status = HasPose ? "Pratim" : "Tražim osobu…";
             LatencyMs = Smooth(LatencyMs, (float)(now - _sentArrivedMs));
             if (_lastResultMs > 0) TrackingFps = SmoothRate(TrackingFps, now - _lastResultMs);
             _lastResultMs = now;
         }
 
         /// <summary>
-        /// Checks that the head is above the hips in the picture. When several results in a row say that the
-        /// picture lies on its side or upside down, it is turned from then on. Returns false for a wrong picture.
+        /// Checks that the head is above the hips. A person lying on their side or upside down in the picture means the
+        /// picture is turned wrong: the pose is thrown away and the picture is turned. An upright person fixes the way.
         /// </summary>
-        bool CheckUpright()
+        void CheckUpright(int used, double now)
         {
-            float seen = Mathf.Min(Mathf.Min(_pendingVisibility[11], _pendingVisibility[12]), Mathf.Min(_pendingVisibility[23], _pendingVisibility[24]));
-            Vector2 torso = (_pendingPicture[11] + _pendingPicture[12] - _pendingPicture[23] - _pendingPicture[24]) * 0.5f;
-            if (seen < 0.5f || torso.magnitude < 0.04f) return true;
+            float seen = Mathf.Min(Mathf.Min(Visibility[11], Visibility[12]), Mathf.Min(Visibility[23], Visibility[24]));
+            Vector2 torso = (Picture[11] + Picture[12] - Picture[23] - Picture[24]) * 0.5f;
+            if (seen < 0.5f || torso.magnitude < 0.04f)
+            {
+                _uprightInRow = 0;
+                // Too little of the body to judge; the picture is kept while some of the person is seen.
+                if (seen >= 0.3f || Visibility[0] > 0.6f) _lastPersonMs = now;
+                return;
+            }
 
             // Quarter turns clockwise that would bring the head to the top. The picture's y points down.
             int needed;
@@ -355,22 +478,29 @@ namespace PokretArena.Pose
             else if (torso.y >= Mathf.Abs(torso.x)) needed = 2;
             else needed = torso.x > 0f ? 3 : 1;
 
-            if (needed == 0)
+            if (needed != 0)
             {
-                _turnVotes = 0;
-                return true;
+                HasPose = false;
+                _uprightInRow = 0;
+                if (used == Orientation)
+                {
+                    Debug.Log($"[PoseTracker] Person found lying turned in orientation {used}; turning by a further {needed * 90}°");
+                    SetOrientation((used & 4) | ((used + needed) & 3), now);
+                    _lastPersonMs = now;
+                }
+                return;
             }
-            _turnVotes = needed == _turnVote ? _turnVotes + 1 : 1;
-            _turnVote = needed;
-            if (_turnVotes >= TurnVotes)
+
+            _lastPersonMs = now;
+            Searching = false;
+            if (used != Orientation) return;
+            if (++_uprightInRow >= StableResults && (!OrientationLocked || PlayerPrefs.GetInt(SettingsKey("orientation"), -1) != used))
             {
-                ExtraTurns = (ExtraTurns + needed) & 3;
-                _turnVotes = 0;
-                PlayerPrefs.SetInt(SettingsKey("turns"), ExtraTurns);
+                OrientationLocked = true;
+                PlayerPrefs.SetInt(SettingsKey("orientation"), used);
                 PlayerPrefs.Save();
-                Debug.Log($"[PoseTracker] The player was not upright; the picture is now turned by a further {ExtraTurns * 90}°");
+                Debug.Log($"[PoseTracker] Person found upright: orientation {used} remembered for camera {CameraName} (camera reports angle {(_camera != null ? _camera.videoRotationAngle : 0)}, vertically mirrored {ReportedFlip})");
             }
-            return false;
         }
 
         static float Smooth(float current, float sample) => current <= 0 ? sample : Mathf.Lerp(current, sample, 0.1f);
@@ -399,11 +529,13 @@ namespace PokretArena.Pose
             var buffer = _buffers[_bufferIndex];
             _bufferIndex = (_bufferIndex + 1) % BufferCount;
             int turns = QuarterTurns;
-            CopyUpright(_pixels, width, height, IsUpsideDown, turns, buffer);
+            CopyUpright(_pixels, width, height, FlipRows, turns, buffer);
             if ((turns & 1) == 1) (width, height) = (height, width);
+            if (_framesSent++ % 2 == 0) UpdatePreview(buffer, width, height);
 
             long timestamp = Math.Max(_lastTimestamp + 1, (long)now);
             _lastTimestamp = timestamp;
+            _sentOrientation = Orientation;
             _frameWaiting = false;
             _busy = true;
             _sentAtMs = now;
@@ -413,14 +545,26 @@ namespace PokretArena.Pose
             _landmarker.DetectAsync(image, timestamp);
         }
 
+        /// <summary>Copies the picture that goes to the pose tracking into a texture, so the player sees exactly that.</summary>
+        void UpdatePreview(NativeArray<Color32> upright, int width, int height)
+        {
+            if (_preview == null || _preview.width != width || _preview.height != height)
+            {
+                if (_preview != null) Destroy(_preview);
+                _preview = new Texture2D(width, height, TextureFormat.RGBA32, false) { name = "Tracking Picture", wrapMode = TextureWrapMode.Clamp };
+            }
+            _preview.SetPixelData(upright, 0);
+            _preview.Apply(false);
+        }
+
         /// <summary>
         /// Writes the picture upright with the top row first, as MediaPipe expects.
-        /// Unity stores the bottom row first unless the camera reports a vertically mirrored picture.
+        /// Unity stores the bottom row first unless the picture is flipped (<paramref name="topRowFirst"/>).
         /// </summary>
-        public static void CopyUpright(Color32[] source, int width, int height, bool upsideDown, int quarterTurns, NativeArray<Color32> target)
+        public static void CopyUpright(Color32[] source, int width, int height, bool topRowFirst, int quarterTurns, NativeArray<Color32> target)
         {
-            int rowStep = upsideDown ? width : -width;
-            int topLeft = upsideDown ? 0 : (height - 1) * width;
+            int rowStep = topRowFirst ? width : -width;
+            int topLeft = topRowFirst ? 0 : (height - 1) * width;
             if (quarterTurns == 0)
             {
                 for (int y = 0; y < height; y++)
@@ -444,34 +588,48 @@ namespace PokretArena.Pose
                     target[index++] = source[from];
         }
 
-#if UNITY_EDITOR
-        /// <summary>Loads a picture of a person for tests. A file next to it can turn it, as a camera that reports a wrong rotation would.</summary>
-        static Texture2D LoadTestImage(string path)
+        /// <summary>
+        /// For tests: uses a still picture instead of the camera, stored the way a camera might deliver it:
+        /// turned clockwise by <c>orientation &amp; 3</c> quarter turns, then flipped upside down when bit 2 is set.
+        /// </summary>
+        public void SetTestImage(Texture2D picture, int orientation)
+        {
+            int turns = orientation & 3;
+            bool flip = (orientation & 4) != 0;
+            var pixels = picture.GetPixels32();
+            int width = picture.width, height = picture.height;
+            for (int t = 0; t < turns; t++)
+            {
+                // Clockwise, with y up: the output pixel (x, y) comes from (width - 1 - y, x).
+                var turned = new Color32[pixels.Length];
+                int newWidth = height, newHeight = width;
+                for (int y = 0; y < newHeight; y++)
+                    for (int x = 0; x < newWidth; x++)
+                        turned[y * newWidth + x] = pixels[x * width + (width - 1 - y)];
+                pixels = turned;
+                width = newWidth;
+                height = newHeight;
+            }
+            if (flip)
+            {
+                var flipped = new Color32[pixels.Length];
+                for (int y = 0; y < height; y++) Array.Copy(pixels, y * width, flipped, (height - 1 - y) * width, width);
+                pixels = flipped;
+            }
+            var result = new Texture2D(width, height, TextureFormat.RGBA32, false) { name = $"Test picture {orientation}" };
+            result.SetPixels32(pixels);
+            result.Apply();
+            if (testImage != null) Destroy(testImage);
+            testImage = result;
+            Debug.Log($"[PoseTracker] Test picture stored turned {turns * 90}°{(flip ? " and flipped" : "")}");
+        }
+
+        public static Texture2D LoadPicture(string path)
         {
             var loaded = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             loaded.LoadImage(File.ReadAllBytes(path));
-            string turnsFile = Path.Combine(TestFolder, "pose-test-turns.txt");
-            int turns = File.Exists(turnsFile) ? int.Parse(File.ReadAllText(turnsFile).Trim()) & 3 : 0;
-            if (turns == 0) return loaded;
-
-            var pixels = loaded.GetPixels32();
-            var turned = new NativeArray<Color32>(pixels.Length, Allocator.Temp);
-            CopyUpright(pixels, loaded.width, loaded.height, false, turns, turned);
-            bool sideways = (turns & 1) == 1;
-            int width = sideways ? loaded.height : loaded.width, height = sideways ? loaded.width : loaded.height;
-            // CopyUpright writes the top row first; a texture keeps the bottom row first.
-            var rows = new Color32[turned.Length];
-            for (int y = 0; y < height; y++)
-                NativeArray<Color32>.Copy(turned, y * width, rows, (height - 1 - y) * width, width);
-            turned.Dispose();
-            var result = new Texture2D(width, height, TextureFormat.RGBA32, false);
-            result.SetPixels32(rows);
-            result.Apply();
-            Destroy(loaded);
-            Debug.Log($"[PoseTracker] Test picture {path}, stored turned by {turns * 90}°");
-            return result;
+            return loaded;
         }
-#endif
 
         // Runs on a MediaPipe thread.
         void OnResult(PoseLandmarkerResult result, MpImage image, long timestamp)

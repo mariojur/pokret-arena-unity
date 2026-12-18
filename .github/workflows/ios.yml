@@ -113,6 +113,7 @@ jobs:
           test -n "$app" || { echo "::error::No .app in the archive"; exit 1; }
           test -d "$app/Frameworks/MediaPipeUnity.framework" || { echo "::error::MediaPipe is missing from the app"; exit 1; }
           /usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$app/Info.plist" || { echo "::error::The log file would not show in the Files app"; exit 1; }
           mkdir Payload
           ditto "$app" "Payload/$(basename "$app")"
           zip -qry PokretArena.ipa Payload

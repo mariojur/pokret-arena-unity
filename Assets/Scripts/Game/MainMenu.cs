@@ -56,6 +56,8 @@ namespace PokretArena.Game
             UiKit.Place((RectTransform)_sides.transform, new Vector2(0f, 1f), new Vector2(80f, -700f), new Vector2(660f, 110f));
             _info = UiKit.Button(canvas, "", UiKit.NavyLight, ToggleInfo, 34);
             UiKit.Place((RectTransform)_info.transform, new Vector2(0f, 1f), new Vector2(80f, -830f), new Vector2(320f, 100f));
+            var search = UiKit.Button(canvas, "OKRENI SLIKU", UiKit.NavyLight, SearchAgain, 34);
+            UiKit.Place((RectTransform)search.transform, new Vector2(0f, 1f), new Vector2(420f, -830f), new Vector2(320f, 100f));
 
             var frame = UiKit.Panel(canvas, "Camera", UiKit.Navy);
             UiKit.Place(frame.rectTransform, new Vector2(1f, 1f), new Vector2(-70f, -70f), new Vector2(600f, 440f));
@@ -85,6 +87,14 @@ namespace PokretArena.Game
         {
             var tracker = PoseTracker.Instance;
             if (tracker != null) tracker.SetSwapSides(!tracker.SwapSides);
+            Refresh();
+        }
+
+        /// <summary>Forgets how the camera picture was turned, so that it is searched again.</summary>
+        void SearchAgain()
+        {
+            var tracker = PoseTracker.Instance;
+            if (tracker != null) tracker.ForgetOrientation();
             Refresh();
         }
 

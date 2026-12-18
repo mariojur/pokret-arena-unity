@@ -136,8 +136,11 @@ namespace PokretArena.Game
             }
 
             Vector3 bodyShift = down;
-            ReachArm(AvatarIKGoal.LeftHand, AvatarIKHint.LeftElbow, _leftShoulder.position + bodyShift, 11, 13, 15, turn, tracker);
-            ReachArm(AvatarIKGoal.RightHand, AvatarIKHint.RightElbow, _rightShoulder.position + bodyShift, 12, 14, 16, turn, tracker);
+            // The arm on the player's left (+x) drives the keeper's left arm. The tracking sometimes names the
+            // two arms the other way round, so the side is taken from where the shoulders are.
+            bool named = _joints[11].x >= _joints[12].x;
+            ReachArm(AvatarIKGoal.LeftHand, AvatarIKHint.LeftElbow, _leftShoulder.position + bodyShift, named ? 11 : 12, named ? 13 : 14, named ? 15 : 16, turn, tracker);
+            ReachArm(AvatarIKGoal.RightHand, AvatarIKHint.RightElbow, _rightShoulder.position + bodyShift, named ? 12 : 11, named ? 14 : 13, named ? 16 : 15, turn, tracker);
         }
 
         /// <summary>Points the arm the way the player's arm points, at the character's own arm length.</summary>
