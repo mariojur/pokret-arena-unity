@@ -14,9 +14,9 @@ namespace PokretArena.EditorTools
     public static class LookTestSetup
     {
         const string ScenePath = "Assets/Scenes/LookTest.unity";
-        const string Models = "Assets/ThirdParty/Quaternius";
+        internal const string Models = "Assets/ThirdParty/Quaternius";
         const string SkyPath = "Assets/ThirdParty/PolyHaven/kloofendal_43d_clear_puresky_2k.hdr";
-        const string Materials = "Assets/Materials/LookTest", Meshes = "Assets/Meshes/LookTest", Animations = "Assets/Animations/Football";
+        internal const string Materials = "Assets/Materials/LookTest", Meshes = "Assets/Meshes/LookTest", Animations = "Assets/Animations/Football";
         const string Rendering = "Assets/Settings/Rendering";
 
         [MenuItem("Pokret Arena/Složi LookTest scenu")]
@@ -58,7 +58,7 @@ namespace PokretArena.EditorTools
         }
 
         /// <summary>Better shadows, and contact shading in corners.</summary>
-        static void ImproveRendering()
+        internal static void ImproveRendering()
         {
             var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(Rendering + "/PokretArena_URP.asset");
             var settings = new SerializedObject(pipeline);
@@ -80,7 +80,7 @@ namespace PokretArena.EditorTools
             AssetDatabase.SaveAssets();
         }
 
-        static void BuildLighting()
+        internal static void BuildLighting()
         {
             var sky = AssetDatabase.LoadAssetAtPath<Cubemap>(SkyPath);
             string skyPath = Materials + "/Sky.mat";
@@ -142,7 +142,7 @@ namespace PokretArena.EditorTools
             volume.sharedProfile = profile;
         }
 
-        static Animator BuildShooter(GameObject model, Dictionary<string, AnimationClip> library)
+        internal static Animator BuildShooter(GameObject model, Dictionary<string, AnimationClip> library)
         {
             var player = BuildPlayer("Shooter", model, "Male", "T_Superhero_Male_Ligh", "Hair_SimpleParted", new Color(0.3f, 0.17f, 0.09f), "Home",
                 Color.white, new Color(0.82f, 0.1f, 0.15f), new Color(0.05f, 0.06f, 0.1f));
@@ -171,7 +171,7 @@ namespace PokretArena.EditorTools
             return player;
         }
 
-        static Animator BuildPlayer(string name, GameObject model, string skinName, string skinTexture, string hair, Color hairColour, string jersey, Color shorts, Color socks, Color boots)
+        internal static Animator BuildPlayer(string name, GameObject model, string skinName, string skinTexture, string hair, Color hairColour, string jersey, Color shorts, Color socks, Color boots)
         {
             Texture2D Load(string file) => AssetDatabase.LoadAssetAtPath<Texture2D>($"{Models}/Textures/{file}.png");
             var materials = new MaterialSource(Materials);
@@ -219,7 +219,7 @@ namespace PokretArena.EditorTools
             material.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
         }
 
-        static AnimatorController BuildController(string name, Dictionary<string, AnimationClip> clips)
+        internal static AnimatorController BuildController(string name, Dictionary<string, AnimationClip> clips)
         {
             string path = $"{Animations}/{name}.controller";
             AssetDatabase.DeleteAsset(path);
@@ -228,7 +228,7 @@ namespace PokretArena.EditorTools
             return controller;
         }
 
-        static Transform BuildBall()
+        internal static Transform BuildBall()
         {
             var ball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             Object.DestroyImmediate(ball.GetComponent<Collider>());
@@ -239,7 +239,7 @@ namespace PokretArena.EditorTools
         }
 
         /// <summary>Where the shooter has to stand for the foot to be at the ball at the moment of contact.</summary>
-        static Vector3 KickSpot(Animator shooter, Vector3 ball)
+        internal static Vector3 KickSpot(Animator shooter, Vector3 ball)
         {
             var model = Object.Instantiate(shooter.gameObject, Vector3.zero, shooter.transform.rotation);
             var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(Animations + "/Kick.anim");

@@ -32,31 +32,11 @@ namespace PokretArena.Pose
             float dt = Time.unscaledDeltaTime;
             _frameTime = _frameTime <= 0f ? dt : Mathf.Lerp(_frameTime, dt, 0.05f);
 
-            var source = tracker.PreviewTexture;
-            if (source != null && source.width > 16) ShowPreview(source);
+            CameraPreview.Show(preview, tracker);
 
             if (Time.unscaledTime < _nextRefresh) return;
             _nextRefresh = Time.unscaledTime + 0.25f;
             text.text = Summary;
-        }
-
-        /// <summary>Turns the camera picture upright, mirrors it left to right and fits it into its frame.</summary>
-        void ShowPreview(Texture source)
-        {
-            preview.texture = source;
-            preview.color = Color.white;
-
-            int turns = tracker.QuarterTurns;
-            bool sideways = (turns & 1) == 1;
-            // On a sideways picture, left and right on the screen are up and down in the texture.
-            bool flipX = !sideways, flipY = tracker.IsUpsideDown ^ sideways;
-            preview.uvRect = new Rect(flipX ? 1f : 0f, flipY ? 1f : 0f, flipX ? -1f : 1f, flipY ? -1f : 1f);
-
-            Vector2 frame = ((RectTransform)preview.transform.parent).rect.size;
-            Vector2 upright = sideways ? new Vector2(source.height, source.width) : new Vector2(source.width, source.height);
-            upright *= Mathf.Min(frame.x / upright.x, frame.y / upright.y);
-            preview.rectTransform.sizeDelta = sideways ? new Vector2(upright.y, upright.x) : upright;
-            preview.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -90f * turns);
         }
 
         /// <summary>Saves the Game view to the project's Screenshots folder.</summary>

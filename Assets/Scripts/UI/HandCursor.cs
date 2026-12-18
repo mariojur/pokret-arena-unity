@@ -1,0 +1,152 @@
+using System.Collections.Generic;
+using PokretArena.Game;
+using PokretArena.Pose;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace PokretArena.UI
+{
+    /// <summary>
+    /// A pointer that follows the player's raised hand. Holding it still on a button for a moment presses it,
+    /// so the phone under the TV never has to be touched.
+    /// </summary>
+    public sealed class HandCursor : MonoBehaviour
+    {
+        const float DwellTime = 1.1f, Cooldown = 0.9f;
+
+        public static HandCursor Instance { get; private set; }
+
+        /// <summary>Shows the pointer and lets it press buttons.</summary>
+        public bool Active { get; set; } = true;
+        /// <summary>For tests without a player: a point on the screen, 0..1 from the bottom left.</summary>
+        public Vector2? SimulatedPoint { get; set; }
+
+        readonly List<RaycastResult> _hits = new List<RaycastResult>();
+        RectTransform _cursor;
+        Image _fill, _dot;
+        Vector2 _position;
+        Button _hovered;
+        float _dwell, _cooldownUntil, _seenUntil;
+        bool _placed;
+
+        void Awake()
+        {
+            Instance = this;
+            var canvas = UiKit.Canvas("Hand Cursor", 100, transform);
+            _cursor = new GameObject("Cursor", typeof(RectTransform)).GetComponent<RectTransform>();
+            _cursor.SetParent(canvas.transform, false);
+            UiKit.Place(_cursor, Vector2.zero, Vector2.zero, new Vector2(120f, 120f));
+
+            var back = UiKit.Panel(_cursor, "Ring", new Color(0f, 0f, 0f, 0.35f), false);
+            back.sprite = UiKit.Ring;
+            UiKit.Fill(back.rectTransform);
+            _fill = UiKit.Panel(_cursor, "Progress", UiKit.Lime, false);
+            _fill.sprite = UiKit.Ring;
+            _fill.type = Image.Type.Filled;
+            _fill.fillMethod = Image.FillMethod.Radial360;
+            _fill.fillOrigin = (int)Image.Origin360.Top;
+            _fill.fillAmount = 0f;
+            UiKit.Fill(_fill.rectTransform);
+            _dot = UiKit.Panel(_cursor, "Hand", Color.white, false);
+            _dot.sprite = UiKit.Circle;
+            UiKit.Place(_dot.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(56f, 56f));
+            _cursor.gameObject.SetActive(false);
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        void Update()
+        {
+            var canvasRect = (RectTransform)_cursor.parent;
+            Vector2? target = Active ? FindHand() : null;
+            if (target.HasValue)
+            {
+                Vector2 screen = Vector2.Scale(target.Value, new Vector2(Screen.width, Screen.height));
+                _position = _placed ? Vector2.Lerp(_position, screen, 1f - Mathf.Exp(-Time.unscaledDeltaTime / 0.07f)) : screen;
+                _placed = true;
+                _seenUntil = Time.unscaledTime + 0.4f;
+            }
+
+            bool visible = Active && _placed && Time.unscaledTime < _seenUntil;
+            _cursor.gameObject.SetActive(visible);
+            if (!visible)
+            {
+                Hover(null);
+                return;
+            }
+
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, _position, null, out var local);
+            _cursor.anchoredPosition = local + canvasRect.rect.size * 0.5f;
+
+            Hover(Time.unscaledTime < _cooldownUntil ? null : ButtonAt(_position));
+            if (_hovered != null)
+            {
+                _dwell += Time.unscaledDeltaTime;
+                if (_dwell >= DwellTime)
+                {
+                    var pressed = _hovered;
+                    Hover(null);
+                    _cooldownUntil = Time.unscaledTime + Cooldown;
+                    Sfx.Play(Sfx.Click, 0.8f);
+                    pressed.onClick.Invoke();
+                }
+            }
+            _fill.fillAmount = _hovered != null ? _dwell / DwellTime : 0f;
+            _dot.color = _hovered != null ? UiKit.Lime : Color.white;
+            _cursor.localScale = Vector3.one * (_hovered != null ? 1.1f : 1f);
+        }
+
+        void Hover(Button button)
+        {
+            if (button == _hovered) return;
+            if (_hovered != null) _hovered.transform.localScale = Vector3.one;
+            _hovered = button;
+            _dwell = 0f;
+            if (_hovered != null) _hovered.transform.localScale = Vector3.one * 1.06f;
+        }
+
+        Button ButtonAt(Vector2 screen)
+        {
+            var events = EventSystem.current;
+            if (events == null) return null;
+            _hits.Clear();
+            events.RaycastAll(new PointerEventData(events) { position = screen }, _hits);
+            foreach (var hit in _hits)
+            {
+                var button = hit.gameObject.GetComponentInParent<Button>();
+                if (button != null && button.IsInteractable()) return button;
+            }
+            return null;
+        }
+
+        /// <summary>The raised hand as a point on the screen, 0..1 from the bottom left, measured against the player's shoulders.</summary>
+        Vector2? FindHand()
+        {
+            if (SimulatedPoint.HasValue) return SimulatedPoint;
+            var tracker = PoseTracker.Instance;
+            if (tracker == null || !tracker.HasPose || tracker.Simulated) return null;
+
+            var p = tracker.Picture;
+            var seen = tracker.Visibility;
+            if (Mathf.Min(seen[11], seen[12]) < 0.5f) return null;
+            Vector2 shoulders = (p[11] + p[12]) * 0.5f;
+            float unit = Mathf.Max(Vector2.Distance(p[11], p[12]), 0.04f);
+
+            // The hand that is higher counts, if it is above the waist.
+            int hand = -1;
+            foreach (int wrist in new[] { 15, 16 })
+                if (seen[wrist] > 0.5f && p[wrist].y < shoulders.y + unit * 1.3f && (hand < 0 || p[wrist].y < p[hand].y))
+                    hand = wrist;
+            if (hand < 0) return null;
+
+            // The picture is seen as in a mirror, so moving the hand to the right moves the pointer to the right.
+            float x = 0.5f + (shoulders.x - p[hand].x) / (unit * 3.4f);
+            float y = 0.5f - (p[hand].y - (shoulders.y + unit * 0.2f)) / (unit * 2.6f);
+            return new Vector2(Mathf.Clamp01(x), Mathf.Clamp01(y));
+        }
+    }
+}

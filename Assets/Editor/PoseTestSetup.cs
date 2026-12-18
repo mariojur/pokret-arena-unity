@@ -106,7 +106,7 @@ namespace PokretArena.EditorTools
             BuildHud(tracker);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
-            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            // The game scenes are set in the build by GameSetup; PoseTest stays a tool for the editor.
         }
 
         static void BuildStage()

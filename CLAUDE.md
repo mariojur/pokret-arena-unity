@@ -14,13 +14,17 @@ Talk to Mario in simple Croatian, step by step. Code and comments are in English
 ## Running it
 1. Fresh clone only: `bash Tools/fetch-mediapipe.sh` (Git Bash). The MediaPipe package (290 MB) is not in git.
 2. Open the folder in Unity Hub with Unity 6000.7.0f1.
-3. Open `Assets/Scenes/PoseTest` (avatar mirrors the player, needs a webcam) or `Assets/Scenes/LookTest` (stadium preview) and press Play.
+3. Open `Assets/Scenes/MainMenu` (the game: menu, then Penali) and press Play. `PoseTest` (avatar mirrors the player) and `LookTest` (stadium preview) are older tools.
+4. Without a webcam: menu `Pokret Arena/Test: simulirani igrač (bez kamere)` adds a fake player; `Snimi sliku igre` saves a screenshot (only with the fake player).
 
 ## Technology and code
 Unity 6 with URP and the Input System, MediaPipe Pose (MediaPipeUnityPlugin 0.16.3), MCP Unity for driving the editor.
 - `Assets/Scripts/Pose`: camera, pose tracking, smoothing, mirrored avatar.
+- `Assets/Scripts/Game`: main menu, the penalty game, the keeper driven by the body (`KeeperRig`), sounds made in code.
+- `Assets/Scripts/UI`: hand cursor (hold the hand on a button about 1 s), screen building, info overlay.
 - `Assets/Scripts/LookTest`: plays the penalty and takes the screenshots.
 - `Assets/Editor`: generates both scenes. Change the code there and rerun the menu `Pokret Arena`; manual scene edits are lost.
+  - `GameSetup`: menu `Pokret Arena/Složi igru`, builds MainMenu and Penali and sets the build to these two scenes.
   - `PoseTestSetup`: project and iOS settings, PoseTest scene.
   - `LookTest/`: stadium, football kits, kick and goalkeeper animations, lighting.
 - `Assets/ThirdParty`: Quaternius characters and animations, Poly Haven sky, all CC0.
@@ -37,25 +41,24 @@ Mario installs it with Sideloadly and a free Apple ID; it expires after 7 days.
 Mario adds the secrets `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` on GitHub himself.
 
 ## Done
-- Body tracking with a mirrored 3D avatar. On the PC: 60 FPS, about 33 ms delay; Mario confirmed it works.
-- LookTest: stadium with crowd, shooter (idle, run, kick), diving goalkeeper. 60 FPS on the PC.
-- iOS settings, rear camera, correction of the rotated camera picture, build workflow.
+- Body tracking. `PoseTracker` is one object for the whole app: rear camera by default, front/back switch saved in PlayerPrefs, and it turns the picture by itself when the player shows upside down or sideways (saved per camera). A "lijevo-desno" switch fixes mirrored cameras.
+- Main menu with the hand cursor: Penali, camera, left-right, info overlay.
+- Penali: player is the keeper (arms by IK, step sideways, jump, squat), 10 shots getting faster and more curved, saves by hand and body, crowd and sounds, score, results with "Igraj ponovo" / "Izbornik", calibration "stani da te kamera vidi cijelog".
+- iOS build works (GitHub Actions, "iPhone app"); Mario installs with Sideloadly. The iPhone needs Developer Mode.
 
 ## Last worked on
-LookTest and the iOS workflow, both pushed. Waiting for Mario to create the Unity licence file (Unity Hub > Preferences > Licenses > Add > free personal license, then `C:\ProgramData\Unity\Unity_lic.ulf`), add the three secrets and run "iPhone app" under Actions.
+18.12.: Mario's first iPhone test showed the person upside down, no front camera, only a dummy. Fixed with the above and pushed; tested in the editor with the fake player only.
 
 ## Known problems and unknowns
-- The iOS workflow has never run. Nothing has been tried on a real iPhone: camera rotation, speed, AirPlay delay.
-- Tracking of a standing person, legs included, is not confirmed. Jumps are not detected.
-- LookTest is only a preview: the players do not react to the camera.
+- Not yet tried on the iPhone: automatic turning of the picture, jump and squat thresholds, the hand cursor, speed, AirPlay delay.
+- Jump/sideways strength (`KeeperRig` sidewaysGain, lift) may need tuning for a real player at 2-3 m.
+- If Unity says "No valid Unity Editor license": Unity Hub > Licenses > Refresh.
 - Text on the shirts is slightly distorted, and the boots are plain shapes.
-- The webcam gives only 15 FPS on the PC, probably because of poor light.
 - `Assets/save scene.unity` is an empty scene saved by accident; Mario may delete it.
 
 ## Next steps, in order
-1. Get the iOS build working and try it on the iPhone.
-2. Penalties in full quality, controlled by the body, jump detection included.
-3. Hand-cursor menus and a full-screen option.
-4. Volleyball, athletics, main menu.
+1. Mario tries the new build; tune tracking and difficulty from his feedback.
+2. Better keeper moves (dive animation blended with the body), replays, sound files (CC0).
+3. Volleyball, athletics.
 
 The earlier web prototype (`mariojur/pokret-arena`) is for reference only; Mario did not like its look.
