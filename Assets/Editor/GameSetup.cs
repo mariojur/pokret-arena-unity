@@ -304,7 +304,7 @@ namespace PokretArena.EditorTools
             ball.position = ballSpot;
 
             // Behind and above the keeper: the player sees the keeper from behind and the shooter above the keeper's head.
-            var camera = BuildCamera(new Vector3(0f, 5f, 7f), new Vector3(0f, 0f, -5.4f), 44f);
+            var camera = BuildCamera(new Vector3(0f, 5f, 7f), new Vector3(0f, 0f, -5.4f), 38f);
             // The net would cover the whole view from behind the goal. The ball still stops where the net is.
             const int hidden = 1;
             GameObject.Find("Stadium/Goal/Net").layer = hidden;

@@ -388,7 +388,7 @@ namespace PokretArena.Game
         void UpdateCamera()
         {
             // The camera follows the keeper a little to the side.
-            Vector3 target = _cameraHome + Vector3.right * (keeper.transform.position.x * 0.25f);
+            Vector3 target = _cameraHome + Vector3.right * (keeper.transform.position.x * 0.4f);
             view.transform.position = Vector3.Lerp(view.transform.position, target, 1f - Mathf.Exp(-Time.deltaTime / 0.3f));
         }
 

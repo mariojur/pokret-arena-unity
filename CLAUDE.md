@@ -16,7 +16,8 @@ Talk to Mario in simple Croatian, step by step. Code and comments are in English
 2. Open the folder in Unity Hub with Unity 6000.7.0f1.
 3. Open `Assets/Scenes/MainMenu` (the game: menu, then Penali) and press Play. `PoseTest` (avatar mirrors the player) and `LookTest` (stadium preview) are older tools.
 4. Without a webcam: menu `Pokret Arena/Test: simulirani igrač (bez kamere)` adds a fake player; `Snimi sliku igre` saves a screenshot (only with the fake player or the test picture).
-5. Orientation test: `Test: napravi sliku osobe` renders a person into `Temp/pose-test.png` (Play then uses it instead of the camera), press Play, run `Test: orijentacija (8 slučajeva)`; the result is in `Temp/orientation-test.txt`. `Test: makni sliku osobe` goes back to the camera.
+5. Tracking tests (Play with the test picture, then run the menu item; results in `Temp/*.txt`): `Test: otpornost praćenja (slika)` (glitches, stops, scene loads, absence, button), `Test: kamere (prava kamera)` (needs no test picture: camera switch and restart), `Test: napravi video osobe` + `Test: golman prati video osobe` (a rendered person steps, jumps and raises the right hand through the real tracker; the keeper must follow).
+6. Orientation test: `Test: napravi sliku osobe` renders a person into `Temp/pose-test.png` (Play then uses it instead of the camera), press Play, run `Test: orijentacija (8 slučajeva)`; the result is in `Temp/orientation-test.txt`. `Test: makni sliku osobe` goes back to the camera.
 
 ## Technology and code
 Unity 6 with URP and the Input System, MediaPipe Pose (MediaPipeUnityPlugin 0.16.3), MCP Unity for driving the editor.
@@ -42,20 +43,22 @@ Mario installs it with Sideloadly and a free Apple ID; it expires after 7 days.
 Mario adds the secrets `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` on GitHub himself.
 
 ## Done
-- Body tracking. `PoseTracker` is one object for the whole app: rear camera by default, front/back switch saved in PlayerPrefs.
-- Picture orientation: phones report rotation and flipping unreliably, so the tracker tries all 8 ways (4 turns x flip) until a person is found upright, and remembers it per camera (menu button "OKRENI SLIKU" forgets it). Calibration asks for the right hand to detect a mirror image. The game uses positions, not MediaPipe's left/right names, for the keeper's arms. Editor test: 8 of 8 orientations OK.
+- Body tracking. `PoseTracker` is one object for the whole app. Camera choice (menu, saved): rear ultra-wide (default), rear wide, front. Camera start tries each camera at 640x480 and 1280x720. Watchdogs restart the camera (no picture 2.5 s) and the tracking (no answer 2 s).
+- Picture orientation: phones report rotation and flipping unreliably, so the tracker tries all 8 ways (4 turns x flip) until a person is found upright, and remembers it per camera (menu button "OKRENI SLIKU" forgets it). A remembered way is never changed by glitches; only 5 s without anybody (while pictures arrive) or the button searches again. Calibration asks for the right hand to detect a mirror image. The game uses positions, not MediaPipe's left/right names, for the keeper's arms. Editor test: 8 of 8 orientations OK.
 - The preview shows exactly the picture that goes to MediaPipe.
 - Log file `pokret-log.txt` (status every 2 s, errors, camera values) in the app's documents; on the iPhone: Files > Na mom iPhoneu > Pokret Arena.
-- Main menu with the hand cursor: Penali, camera, left-right, info overlay.
-- Penali: player is the keeper (arms by IK, step sideways, jump, squat), 10 shots getting faster and more curved, saves by hand and body, crowd and sounds, score, results with "Igraj ponovo" / "Izbornik". Calibration never blocks: "IGRAJ SVEJEDNO" after 8 s, or tap anywhere.
+- Main menu with the hand cursor: Penali, camera, left-right, info overlay. Settings buttons need a longer hold (2.2 s) so they do not change by accident.
+- Penali: player is the keeper (arms by IK, step sideways, jump, squat), 10 shots getting faster and more curved, saves by hand and body, crowd and sounds, score, results with "Igraj ponovo" / "Izbornik". Keeper steps are scaled by the player's torso (about 3 m per metre stepped); it calibrates itself from the first good pose. Calibration never blocks: "IGRAJ SVEJEDNO" after 8 s, or tap anywhere.
 - iOS build works (GitHub Actions, "iPhone app"); Mario installs with Sideloadly. The iPhone needs Developer Mode.
 
 ## Last worked on
-18.12. evening: Mario's test of bc5d672: picture upside down, no movement, Penali stuck in calibration. Cause: the old auto-turn needed a detected pose, and MediaPipe does not detect upside-down people; calibration waited forever. Fixed with the 8-way search, non-blocking calibration and the log file.
+19.12. night: Mario's log of 02d10b0 showed tracking stuck after a scene load (picture turned again, then no new frames) and the front camera never starting. Fixed in a5f4686 (watchdogs, kept orientation, camera retries, camera choice) and 51d9b73 (keeper follows a real player, tested with a rendered moving person). Mario dislikes the graphics; that comes after the movement works.
 
 ## Known problems and unknowns
-- Not yet tried on the iPhone: the 8-way search, jump and squat thresholds, the hand cursor, speed, AirPlay delay. Ask Mario for pokret-log.txt if something is wrong.
-- With the still test picture the editor tracks only about 7 FPS (Unity in the background); not measured with a webcam this time.
+- The cause of the iPhone freeze after a scene load is unknown (no frames or no answers); the watchdogs restart whatever stopped. Check `restarts=` in pokret-log.txt.
+- If Unity says "No valid Unity Editor license", Unity Hub must be running and signed in (it is an MSIX app: `shell:AppsFolder\UnityTechnologies.UnityHub_2vrhnee42bhxm!UnityHub`).
+- Not yet tried on the iPhone: the ultra-wide camera, the 8-way search, jump and squat thresholds, the hand cursor, speed, AirPlay delay. Ask Mario for pokret-log.txt if something is wrong.
+- Keeper delay in the editor test is about 200 ms (smoothing plus tracking).
 - Jump/sideways strength (`KeeperRig` sidewaysGain, lift) may need tuning for a real player at 2-3 m.
 - If Unity says "No valid Unity Editor license": Unity Hub > Licenses > Refresh.
 - Text on the shirts is slightly distorted, and the boots are plain shapes.

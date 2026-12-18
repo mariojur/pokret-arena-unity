@@ -135,7 +135,7 @@ namespace PokretArena.Pose
         public string LogLine =>
             $"camera={(Simulated ? "simulated" : CameraName)} choice={Choice} front={UsesFrontCamera} restarts={CameraRestarts}/{TrackingRestarts} size={(_camera != null ? $"{_camera.width}x{_camera.height}" : "-")} " +
             $"angle={(_camera != null ? _camera.videoRotationAngle : 0)} vflip={ReportedFlip} orientation={Orientation} locked={OrientationLocked} searching={Searching} " +
-            $"swap={SwapSides} pose={HasPose} cameraFps={CameraFps:0} trackingFps={TrackingFps:0} latency={LatencyMs:0} status={Status}";
+            $"swap={SwapSides} pose={HasPose} cameraFps={CameraFps:0} trackingFps={TrackingFps:0} latency={LatencyMs:0} screenFps={1f / Mathf.Max(Time.smoothDeltaTime, 0.001f):0} status={Status}";
 
         readonly Stopwatch _clock = Stopwatch.StartNew();
         readonly object _lock = new object();

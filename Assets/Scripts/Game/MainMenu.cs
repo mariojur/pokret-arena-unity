@@ -51,12 +51,15 @@ namespace PokretArena.Game
             UiKit.Place((RectTransform)play.transform, new Vector2(0f, 1f), new Vector2(80f, -300f), new Vector2(660f, 230f));
 
             _camera = UiKit.Button(canvas, "", UiKit.NavyLight, ToggleCamera, 40);
+            _camera.gameObject.AddComponent<SlowPress>();
             UiKit.Place((RectTransform)_camera.transform, new Vector2(0f, 1f), new Vector2(80f, -570f), new Vector2(660f, 110f));
             _sides = UiKit.Button(canvas, "", UiKit.NavyLight, ToggleSides, 34);
+            _sides.gameObject.AddComponent<SlowPress>();
             UiKit.Place((RectTransform)_sides.transform, new Vector2(0f, 1f), new Vector2(80f, -700f), new Vector2(660f, 110f));
             _info = UiKit.Button(canvas, "", UiKit.NavyLight, ToggleInfo, 34);
             UiKit.Place((RectTransform)_info.transform, new Vector2(0f, 1f), new Vector2(80f, -830f), new Vector2(320f, 100f));
             var search = UiKit.Button(canvas, "OKRENI SLIKU", UiKit.NavyLight, SearchAgain, 34);
+            search.gameObject.AddComponent<SlowPress>();
             UiKit.Place((RectTransform)search.transform, new Vector2(0f, 1f), new Vector2(420f, -830f), new Vector2(320f, 100f));
 
             var frame = UiKit.Panel(canvas, "Camera", UiKit.Navy);

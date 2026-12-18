@@ -88,7 +88,7 @@ namespace PokretArena.UI
             if (_hovered != null)
             {
                 _dwell += Time.unscaledDeltaTime;
-                if (_dwell >= DwellTime)
+                if (_dwell >= HoldTime)
                 {
                     var pressed = _hovered;
                     Hover(null);
@@ -97,10 +97,12 @@ namespace PokretArena.UI
                     pressed.onClick.Invoke();
                 }
             }
-            _fill.fillAmount = _hovered != null ? _dwell / DwellTime : 0f;
+            _fill.fillAmount = _hovered != null ? _dwell / HoldTime : 0f;
             _dot.color = _hovered != null ? UiKit.Lime : Color.white;
             _cursor.localScale = Vector3.one * (_hovered != null ? 1.1f : 1f);
         }
+
+        float HoldTime => _hovered != null && _hovered.TryGetComponent(out SlowPress slow) ? slow.seconds : DwellTime;
 
         void Hover(Button button)
         {
