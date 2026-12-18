@@ -29,6 +29,8 @@ namespace PokretArena.UI
         Button _hovered;
         float _dwell, _cooldownUntil, _seenUntil;
         bool _placed;
+        OneEuroFilter _filter;
+        float _lastHandTime;
 
         void Awake()
         {
@@ -66,7 +68,7 @@ namespace PokretArena.UI
             if (target.HasValue)
             {
                 Vector2 screen = Vector2.Scale(target.Value, new Vector2(Screen.width, Screen.height));
-                _position = _placed ? Vector2.Lerp(_position, screen, 1f - Mathf.Exp(-Time.unscaledDeltaTime / 0.07f)) : screen;
+                _position = _placed ? Vector2.Lerp(_position, screen, 1f - Mathf.Exp(-Time.unscaledDeltaTime / 0.03f)) : screen;
                 _placed = true;
                 _seenUntil = Time.unscaledTime + 0.4f;
             }
@@ -133,20 +135,26 @@ namespace PokretArena.UI
             var p = tracker.Picture;
             var seen = tracker.Visibility;
             if (Mathf.Min(seen[11], seen[12]) < 0.5f) return null;
-            Vector2 shoulders = (p[11] + p[12]) * 0.5f;
-            float unit = Mathf.Max(Vector2.Distance(p[11], p[12]), 0.04f);
+            Vector2 shoulders = (p[11] + p[12]) * 0.5f, hips = (p[23] + p[24]) * 0.5f;
+            // The torso is the unit: it changes little when the player turns, unlike the width of the shoulders.
+            float unit = Mathf.Max(Vector2.Distance(shoulders, hips), Vector2.Distance(p[11], p[12]) * 1.2f, 0.04f);
 
-            // The hand that is higher counts, if it is above the waist.
+            // The higher hand counts, if it is above the hips.
             int hand = -1;
             foreach (int wrist in new[] { 15, 16 })
-                if (seen[wrist] > 0.5f && p[wrist].y < shoulders.y + unit * 1.3f && (hand < 0 || p[wrist].y < p[hand].y))
+                if (seen[wrist] > 0.5f && p[wrist].y < shoulders.y + unit * 0.8f && (hand < 0 || p[wrist].y < p[hand].y))
                     hand = wrist;
             if (hand < 0) return null;
 
             // The picture is seen as in a mirror, so moving the hand to the right moves the pointer to the right.
-            float x = 0.5f + (shoulders.x - p[hand].x) / (unit * 3.4f);
-            float y = 0.5f - (p[hand].y - (shoulders.y + unit * 0.2f)) / (unit * 2.6f);
-            return new Vector2(Mathf.Clamp01(x), Mathf.Clamp01(y));
+            // About one torso to either side, and from the waist to above the head, covers the screen.
+            float x = 0.5f + (shoulders.x - p[hand].x) / (unit * 2.2f);
+            float y = 0.6f + (shoulders.y - p[hand].y) / (unit * 2f);
+            float dt = Mathf.Clamp(Time.unscaledTime - _lastHandTime, 0.001f, 0.2f);
+            _lastHandTime = Time.unscaledTime;
+            // Smooth while the hand is still, so the pointer rests on a button; quick when it moves.
+            Vector3 smooth = _filter.Filter(new Vector3(Mathf.Clamp01(x), Mathf.Clamp01(y), 0f), dt, 0.8f, 3f);
+            return new Vector2(smooth.x, smooth.y);
         }
     }
 }

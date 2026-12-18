@@ -415,8 +415,9 @@ namespace PokretArena.Game
                     reach = (ShotPosition(Mathf.Clamp01(_phaseTime / _shot.time + 0.15f)) - shoulder).normalized;
                 }
             }
-            float pictureToKeeper = PoseSimulator.PictureScale * keeper.SidewaysGain;
-            _simulator.BodyX = Mathf.MoveTowards(_simulator.BodyX, goalX / pictureToKeeper, Time.deltaTime * 1.6f);
+            // The simulated torso is 0.48 m, so a step moves the keeper about StepGain metres per metre.
+            float keeperPerStep = keeper.StepGain * 0.5f / 0.48f;
+            _simulator.BodyX = Mathf.MoveTowards(_simulator.BodyX, goalX / keeperPerStep, Time.deltaTime * 1.6f);
             bool high = _phase == Phase.Flight && _shot.target.y > 1.6f;
             _simulator.Lift = high ? 0.2f : 0f;
             _simulator.LeftReach = reach.HasValue && _shot.target.x >= 0f ? reach : null;

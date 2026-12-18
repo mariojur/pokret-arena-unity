@@ -11,8 +11,10 @@ namespace PokretArena.Game
     [RequireComponent(typeof(Animator))]
     public sealed class KeeperRig : MonoBehaviour
     {
-        [Tooltip("Metres the keeper moves per unit of the player's movement across the camera picture.")]
-        [SerializeField] float sidewaysGain = 10f;
+        [Tooltip("Metres the keeper moves per metre the player steps. Measured against the player's own torso, so it does not depend on the camera or the distance.")]
+        [SerializeField] float stepGain = 3f;
+        /// <summary>A grown-up's torso, shoulders to hips, in metres. The player's torso in the picture gives the scale.</summary>
+        const float TorsoMetres = 0.5f;
         [SerializeField] float sidewaysLimit = 3.3f;
         [SerializeField] float minCutoff = 1.2f, beta = 4f;
 
@@ -32,7 +34,7 @@ namespace PokretArena.Game
         public Vector3 LookTarget { get; set; }
         /// <summary>How much the player's pose is applied, 0 to 1. It fades when the player is lost.</summary>
         public float Weight => _weight;
-        public float SidewaysGain => sidewaysGain;
+        public float StepGain => stepGain;
 
         void Awake()
         {
@@ -61,6 +63,7 @@ namespace PokretArena.Game
             var tracker = PoseTracker.Instance;
             if (tracker == null || !tracker.HasPose) return;
             var p = tracker.Picture;
+            Debug.Log("[KeeperRig] Calibrated: the player's position is the middle of the goal");
             Vector2 hips = (p[23] + p[24]) * 0.5f, shoulders = (p[11] + p[12]) * 0.5f;
             _centreX = hips.x;
             _baseHipY = hips.y;
@@ -74,10 +77,13 @@ namespace PokretArena.Game
             var tracker = PoseTracker.Instance;
             bool tracked = tracker != null && tracker.HasPose;
             if (tracked && tracker.ResultId != _lastResultId) ReadTracker(tracker);
+            // When the start screen was skipped, the first trusted pose sets where the player stands.
+            if (!Calibrated && tracker != null && tracker.Stable) Calibrate();
 
             float dt = Time.deltaTime;
             _weight = Mathf.MoveTowards(_weight, tracked ? 1f : 0f, dt * 3f);
-            float sideways = tracked && Calibrated ? Mathf.Clamp((_hipPicture.x - _centreX) * sidewaysGain, -sidewaysLimit, sidewaysLimit) : 0f;
+            // A step of one metre is about two torsos; the keeper moves stepGain metres for it.
+            float sideways = tracked && Calibrated ? Mathf.Clamp((_hipPicture.x - _centreX) / _torso * TorsoMetres * stepGain, -sidewaysLimit, sidewaysLimit) : 0f;
             float rise = tracked && Calibrated ? (_baseHipY - _hipPicture.y) / _torso : 0f;
 
             // Small changes of height are the player breathing or shifting weight. They are ignored.
@@ -188,10 +194,11 @@ namespace PokretArena.Game
                 }
             }
             // The hands get a generous reach: a fingertip save should count.
-            Check(_leftHand.position, _leftHand.position, 0.2f);
-            Check(_rightHand.position, _rightHand.position, 0.2f);
-            Check(_head.position, _head.position, 0.14f);
-            Check(_hips.position, _neck.position, 0.19f);
+            // Generous: on a TV, at this speed, a ball that grazes the glove should count as saved.
+            Check(_leftHand.position, _leftHand.position, 0.3f);
+            Check(_rightHand.position, _rightHand.position, 0.3f);
+            Check(_head.position, _head.position, 0.18f);
+            Check(_hips.position, _neck.position, 0.24f);
             Check(_leftShoulder.position, _leftHand.position, 0.08f);
             Check(_rightShoulder.position, _rightHand.position, 0.08f);
             Check(_hips.position, _leftKnee.position, 0.1f);

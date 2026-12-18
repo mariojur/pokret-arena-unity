@@ -152,7 +152,89 @@ namespace PokretArena.EditorTools
             Debug.Log("[Game] Test picture saved to Temp/pose-test.png; Play now uses it instead of the camera");
         }
 
-        [MenuItem("Pokret Arena/Test: makni sliku osobe (koristi kameru)")]
+/// <summary>
+        /// Renders the test person moving (see <see cref="TestMotion"/>) into Temp/pose-video. The keeper test plays it to
+        /// the tracking as if it came from the camera.
+        /// </summary>
+        [MenuItem("Pokret Arena/Test: napravi video osobe")]
+        static void MakeTestVideo()
+        {
+            if (Application.isPlaying)
+            {
+                Debug.LogWarning("[Game] Stop Play mode first");
+                return;
+            }
+            string previous = EditorSceneManager.GetActiveScene().path;
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var library = AssetDatabase.LoadAllAssetsAtPath(LookTestSetup.Models + "/Animations/UAL1_Standard.fbx").OfType<AnimationClip>().ToDictionary(clip => clip.name);
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Male_FullBody.fbx");
+            var person = LookTestSetup.BuildPlayer("Keeper", model, "MaleDark", "T_Superhero_Male_Dark", "Hair_Buzzed", new Color(0.07f, 0.05f, 0.04f), "Keeper",
+                new Color(0.08f, 0.1f, 0.14f), new Color(0.66f, 0.85f, 0.1f), new Color(1f, 0.45f, 0.1f));
+            var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            ground.transform.localScale = Vector3.one * 3f;
+            ground.GetComponent<Renderer>().sharedMaterial = new MaterialSource(LookTestSetup.Materials).Get("Test Floor", new Color(0.45f, 0.42f, 0.38f), 0.1f);
+            var light = new GameObject("Light").AddComponent<Light>();
+            light.type = LightType.Directional;
+            light.intensity = 1.6f;
+            light.transform.rotation = Quaternion.Euler(35f, 20f, 0f);
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.55f, 0.55f, 0.6f);
+            var camera = new GameObject("Camera").AddComponent<Camera>();
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = new Color(0.62f, 0.66f, 0.7f);
+            camera.fieldOfView = 60f;
+            camera.transform.position = new Vector3(0f, 1.1f, -3.8f);
+            camera.transform.LookAt(new Vector3(0f, 1.1f, 0f));
+            var target = new RenderTexture(640, 480, 24);
+            camera.targetTexture = target;
+            var picture = new Texture2D(640, 480, TextureFormat.RGBA32, false);
+            string folder = "Temp/pose-video";
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            Directory.CreateDirectory(folder);
+
+            // In the editor the skinned meshes keep their first pose unless told to follow the bones at every render.
+            foreach (var skin in person.GetComponentsInChildren<SkinnedMeshRenderer>()) skin.forceMatrixRecalculationPerRender = true;
+            var upper = person.GetBoneTransform(HumanBodyBones.RightUpperArm);
+            var hand = person.GetBoneTransform(HumanBodyBones.RightHand);
+            for (int frame = 0; frame < TestMotion.FrameCount; frame++)
+            {
+                float t = frame / TestMotion.Fps;
+                person.transform.position = Vector3.zero;
+                library["Idle_Loop"].SampleAnimation(person.gameObject, 0.5f);
+                // The person faces -z: their left is +x, their right -x.
+                person.transform.position = new Vector3(TestMotion.X(t), TestMotion.Lift(t), 0f);
+                float up = TestMotion.RightArmUp(t);
+                if (up > 0f)
+                {
+                    Vector3 down = (hand.position - upper.position).normalized;
+                    Vector3 raised = Vector3.Slerp(down, new Vector3(-0.3f, 1f, -0.1f).normalized, up);
+                    upper.rotation = Quaternion.FromToRotation(down, raised) * upper.rotation;
+                }
+                camera.Render();
+                RenderTexture.active = target;
+                picture.ReadPixels(new Rect(0, 0, 640, 480), 0, 0);
+                picture.Apply();
+                RenderTexture.active = null;
+                File.WriteAllBytes($"{folder}/{frame:000}.png", picture.EncodeToPNG());
+            }
+            camera.targetTexture = null;
+            Object.DestroyImmediate(target);
+            if (!string.IsNullOrEmpty(previous)) EditorSceneManager.OpenScene(previous);
+            Debug.Log($"[Game] Test video saved to {folder} ({TestMotion.FrameCount} frames)");
+        }
+
+        [MenuItem("Pokret Arena/Test: golman prati video osobe")]
+        static void TestKeeperWithVideo()
+        {
+            if (!Application.isPlaying || PoseTracker.Instance == null || !Directory.Exists("Temp/pose-video"))
+            {
+                Debug.LogWarning("[Game] Make the test video and the test picture, then start Play mode");
+                return;
+            }
+            new GameObject("Keeper Test").AddComponent<KeeperMotionTest>();
+        }
+
+                [MenuItem("Pokret Arena/Test: makni sliku osobe (koristi kameru)")]
         static void RemoveTestPicture()
         {
             File.Delete("Temp/pose-test.png");

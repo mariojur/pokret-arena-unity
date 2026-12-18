@@ -450,6 +450,7 @@ namespace PokretArena.Pose
             if (_landmarker == null || _starting) return;
 
             double now = _clock.Elapsed.TotalMilliseconds;
+            if (_testVideo != null) testImage = _testVideo[(int)(TestVideoTime * _testVideoFps) % _testVideo.Length];
             if (!TestHoldFrames && (testImage != null || (_camera != null && _camera.didUpdateThisFrame)))
             {
                 _frameWaiting = true;
@@ -757,6 +758,19 @@ namespace PokretArena.Pose
             testImage = result;
             Debug.Log($"[PoseTracker] Test picture stored turned {turns * 90}°{(flip ? " and flipped" : "")}");
         }
+
+        Texture2D[] _testVideo;
+        float _testVideoFps, _testVideoStart;
+
+        /// <summary>For tests: plays still pictures in a loop as if the camera delivered them.</summary>
+        public void SetTestVideo(Texture2D[] frames, float fps)
+        {
+            _testVideo = frames;
+            _testVideoFps = fps;
+            _testVideoStart = Time.realtimeSinceStartup;
+        }
+
+        public float TestVideoTime => Time.realtimeSinceStartup - _testVideoStart;
 
         public static Texture2D LoadPicture(string path)
         {
