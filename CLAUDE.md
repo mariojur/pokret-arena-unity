@@ -59,8 +59,7 @@ Mario adds the secrets `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` on Gi
 - If Unity says "No valid Unity Editor license", Unity Hub must be running and signed in (it is an MSIX app: `shell:AppsFolder\UnityTechnologies.UnityHub_2vrhnee42bhxm!UnityHub`).
 - Not yet tried on the iPhone: the ultra-wide camera, the 8-way search, jump and squat thresholds, the hand cursor, speed, AirPlay delay. Ask Mario for pokret-log.txt if something is wrong.
 - Keeper delay in the editor test is about 200 ms (smoothing plus tracking).
-- Jump/sideways strength (`KeeperRig` sidewaysGain, lift) may need tuning for a real player at 2-3 m.
-- If Unity says "No valid Unity Editor license": Unity Hub > Licenses > Refresh.
+- Step and jump strength (`KeeperRig` stepGain, lift thresholds) may need tuning for a real player at 2-3 m.
 - Text on the shirts is slightly distorted, and the boots are plain shapes.
 - `Assets/save scene.unity` is an empty scene saved by accident; Mario may delete it.
 
