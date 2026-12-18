@@ -160,7 +160,23 @@ namespace PokretArena.EditorTools
             Debug.Log("[Game] Test picture removed; Play uses the camera again");
         }
 
-        [MenuItem("Pokret Arena/Test: orijentacija (8 slučajeva)")]
+[MenuItem("Pokret Arena/Test: otpornost praćenja (slika)")]
+        static void TestRobustness() => StartRobustnessTest(false);
+
+        [MenuItem("Pokret Arena/Test: kamere (prava kamera)")]
+        static void TestCameras() => StartRobustnessTest(true);
+
+        static void StartRobustnessTest(bool camera)
+        {
+            if (!Application.isPlaying || PoseTracker.Instance == null)
+            {
+                Debug.LogWarning("[Game] Start Play mode first");
+                return;
+            }
+            new GameObject("Robustness Test").AddComponent<TrackerRobustnessTest>().useCamera = camera;
+        }
+
+                [MenuItem("Pokret Arena/Test: orijentacija (8 slučajeva)")]
         static void TestOrientations()
         {
             if (!Application.isPlaying || PoseTracker.Instance == null || !File.Exists("Temp/pose-test.png"))

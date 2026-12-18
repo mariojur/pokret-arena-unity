@@ -36,8 +36,16 @@ namespace PokretArena.Pose
         /// <summary>Upright results in a row before a way of turning the picture is trusted and remembered.</summary>
         const int StableResults = 3;
         /// <summary>Without a person this long, the search for the right way to turn the picture starts.</summary>
-        const double SearchAfterMs = 1000, SearchAfterLockedMs = 4000;
-        const string FrontKey = "camera.front";
+        const double SearchAfterMs = 1000, SearchAfterLockedMs = 5000;
+        /// <summary>A way of turning is given up after this long even if the tracking gave no answers.</summary>
+        const double CandidateMaxMs = 1500;
+        /// <summary>No camera picture for this long restarts the camera; no tracking answer for this long restarts the tracking.</summary>
+        const double CameraStallMs = 2500, TrackingStallMs = 2000;
+        const string FrontKey = "camera.front", ChoiceKey = "camera.choice";
+        static readonly Vector2Int[] Sizes = { new Vector2Int(640, 480), new Vector2Int(1280, 720) };
+
+        /// <summary>The cameras the player can choose between. The ultra-wide one fits a whole person in a small room.</summary>
+        public enum CameraChoice { RearUltraWide, RearWide, Front }
 
         /// <summary>The landmark that belongs to the other side of the body, for example the right wrist for the left one.</summary>
         static readonly int[] OtherSide = { 0, 4, 5, 6, 1, 2, 3, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17, 20, 19, 22, 21, 24, 23, 26, 25, 28, 27, 30, 29, 32, 31 };
@@ -85,8 +93,22 @@ namespace PokretArena.Pose
         /// </summary>
         public Texture PreviewTexture => _preview;
         public string CameraName => _camera != null ? _camera.deviceName : testImage != null ? "test" : "";
-        public bool HasFrontAndBack { get; private set; }
         public bool UsesFrontCamera { get; private set; }
+        public CameraChoice Choice { get; private set; }
+        /// <summary>The choices this device has cameras for.</summary>
+        public IReadOnlyList<CameraChoice> AvailableChoices => _available;
+        public static string Label(CameraChoice choice) => choice switch
+        {
+            CameraChoice.RearUltraWide => "STRAŽNJA ULTRA ŠIROKA",
+            CameraChoice.RearWide => "STRAŽNJA ŠIROKA",
+            _ => "PREDNJA",
+        };
+        /// <summary>For tests in the editor: no camera pictures arrive, or the tracking never answers.</summary>
+        public bool TestHoldFrames { get; set; }
+        public bool TestHoldResults { get; set; }
+        /// <summary>How often the camera or the tracking had to be restarted because it stopped.</summary>
+        public int CameraRestarts { get; private set; }
+        public int TrackingRestarts { get; private set; }
 
         /// <summary>Quarter turns clockwise that the camera itself reports.</summary>
         public int ReportedTurns => testImage == null && _camera != null ? Mathf.RoundToInt(_camera.videoRotationAngle / 90f) & 3 : 0;
@@ -104,14 +126,14 @@ namespace PokretArena.Pose
         public bool SwapSides { get; private set; }
 
         public string DebugText =>
-            $"Kamera: {(Simulated ? "simulacija" : CameraName)} ({(UsesFrontCamera ? "prednja" : "stražnja")}), {(_camera != null ? $"{_camera.width}x{_camera.height}" : "-")}\n" +
+            $"Kamera: {(Simulated ? "simulacija" : CameraName)} ({Label(Choice)}), {(_camera != null ? $"{_camera.width}x{_camera.height}" : "-")}, ponovnih pokretanja: kamera {CameraRestarts}, praćenje {TrackingRestarts}\n" +
             $"Kamera javlja: kut {(_camera != null ? _camera.videoRotationAngle : 0)}°, okrenuta {(ReportedFlip ? "da" : "ne")}\n" +
             $"Slika: okret {Orientation & 3}x90°{((Orientation & 4) != 0 ? " + preokret" : "")} ({(OrientationLocked ? "zapamćeno" : "nije zapamćeno")}{(Searching ? $", tražim {SearchStep}/8" : "")}), lijevo-desno {(SwapSides ? "zamijenjeno" : "normalno")}\n" +
             $"Kamera {CameraFps:0} FPS, praćenje {TrackingFps:0} FPS, kašnjenje {LatencyMs:0} ms, osoba: {(HasPose ? "da" : "ne")}\n{Status}";
 
         /// <summary>One line for the log file.</summary>
         public string LogLine =>
-            $"camera={(Simulated ? "simulated" : CameraName)} front={UsesFrontCamera} size={(_camera != null ? $"{_camera.width}x{_camera.height}" : "-")} " +
+            $"camera={(Simulated ? "simulated" : CameraName)} choice={Choice} front={UsesFrontCamera} restarts={CameraRestarts}/{TrackingRestarts} size={(_camera != null ? $"{_camera.width}x{_camera.height}" : "-")} " +
             $"angle={(_camera != null ? _camera.videoRotationAngle : 0)} vflip={ReportedFlip} orientation={Orientation} locked={OrientationLocked} searching={Searching} " +
             $"swap={SwapSides} pose={HasPose} cameraFps={CameraFps:0} trackingFps={TrackingFps:0} latency={LatencyMs:0} status={Status}";
 
@@ -129,9 +151,11 @@ namespace PokretArena.Pose
         NativeArray<Color32>[] _buffers;
         Color32[] _pixels;
         Texture2D _preview;
-        int _bufferIndex, _sentOrientation, _resultsInCandidate, _uprightInRow, _framesSent;
-        bool _frameWaiting, _busy, _starting;
-        double _frameArrivedMs, _sentArrivedMs, _sentAtMs, _lastResultMs, _lastPersonMs, _candidateStartMs;
+        int _searchCursor, _bufferIndex, _sentOrientation, _resultsInCandidate, _uprightInRow, _framesSent;
+        bool _frameWaiting, _busy, _starting, _wasSearching;
+        double _frameArrivedMs, _sentArrivedMs, _sentAtMs, _lastResultMs, _lastPersonMs, _candidateStartMs, _landmarkerStartMs, _cameraRestartMs;
+        byte[] _model;
+        readonly List<CameraChoice> _available = new List<CameraChoice>();
         long _lastTimestamp = -1;
 
         static string TestFolder => Path.Combine(Application.dataPath, "..", "Temp");
@@ -163,7 +187,8 @@ namespace PokretArena.Pose
             }
 #endif
             if (Simulated) gameObject.AddComponent<PoseSimulator>();
-            UsesFrontCamera = PlayerPrefs.GetInt(FrontKey, 0) == 1;
+            Choice = PlayerPrefs.HasKey(ChoiceKey) ? (CameraChoice)PlayerPrefs.GetInt(ChoiceKey)
+                : PlayerPrefs.GetInt(FrontKey, 0) == 1 ? CameraChoice.Front : CameraChoice.RearUltraWide;
         }
 
         IEnumerator Start()
@@ -195,24 +220,38 @@ namespace PokretArena.Pose
             }
             else LoadSettings();
 
+            _model = File.ReadAllBytes(modelPath);
+            if (!CreateLandmarker()) yield break;
+
+            Status = "Tražim osobu…";
+            StartCoroutine(WriteStatus());
+        }
+
+        bool CreateLandmarker()
+        {
             try
             {
+                if (_landmarker != null)
+                {
+                    _landmarker.Close();
+                    _landmarker = null;
+                }
                 var options = new PoseLandmarkerOptions(
-                    new BaseOptions(BaseOptions.Delegate.CPU, modelAssetBuffer: File.ReadAllBytes(modelPath)),
+                    new BaseOptions(BaseOptions.Delegate.CPU, modelAssetBuffer: _model),
                     runningMode: RunningMode.LIVE_STREAM,
                     numPoses: 1,
                     resultCallback: OnResult);
                 _landmarker = PoseLandmarker.CreateFromOptions(options);
+                _busy = false;
+                _landmarkerStartMs = _clock.Elapsed.TotalMilliseconds;
+                return true;
             }
             catch (Exception e)
             {
                 Debug.LogException(e);
                 Fail("Praćenje se nije pokrenulo");
-                yield break;
+                return false;
             }
-
-            Status = "Tražim osobu…";
-            StartCoroutine(WriteStatus());
         }
 
         IEnumerator WriteStatus()
@@ -225,15 +264,29 @@ namespace PokretArena.Pose
             }
         }
 
-        /// <summary>Changes between the camera on the front and the one on the back. The choice is remembered.</summary>
-        public void SetFrontCamera(bool front)
+        /// <summary>Changes to another camera. The choice is remembered.</summary>
+        public void SetCamera(CameraChoice choice)
         {
-            PlayerPrefs.SetInt(FrontKey, front ? 1 : 0);
+            Debug.Log($"[PoseTracker] Camera chosen: {choice}");
+            Choice = choice;
+            PlayerPrefs.SetInt(ChoiceKey, (int)choice);
             PlayerPrefs.Save();
-            if (front == UsesFrontCamera && _camera != null) return;
-            UsesFrontCamera = front;
-            if (!Simulated && testImage == null && !_starting && _camera != null) StartCoroutine(StartCamera());
+            if (!Simulated && testImage == null && !_starting) StartCoroutine(StartCamera());
         }
+
+        /// <summary>The next camera this device has, in the order ultra-wide, wide, front.</summary>
+        public void NextCamera()
+        {
+            if (_available.Count == 0) return;
+            int index = _available.IndexOf(Choice);
+            SetCamera(_available[(index + 1) % _available.Count]);
+        }
+
+        static CameraChoice? ChoiceOf(WebCamDevice device) =>
+            device.isFrontFacing ? CameraChoice.Front
+            : device.kind == WebCamKind.UltraWideAngle ? CameraChoice.RearUltraWide
+            : device.kind == WebCamKind.WideAngle ? CameraChoice.RearWide
+            : (CameraChoice?)null;
 
         public void SetSwapSides(bool swap)
         {
@@ -264,60 +317,81 @@ namespace PokretArena.Pose
             return true;
         }
 
+        /// <summary>
+        /// Starts the chosen camera. Phones sometimes refuse a camera or a picture size, so each matching camera is tried
+        /// with two sizes, then the other cameras, and every attempt is written to the log.
+        /// </summary>
         IEnumerator StartCamera()
         {
+            if (_starting) yield break;
             _starting = true;
-            if (_camera != null)
+            try
             {
-                _camera.Stop();
-                Destroy(_camera);
-                _camera = null;
-            }
-            HasPose = false;
-
-            var devices = WebCamTexture.devices;
-            foreach (var device in devices) Debug.Log($"[PoseTracker] Camera found: {device.name}, front {device.isFrontFacing}, kind {device.kind}");
-            if (devices.Length == 0)
-            {
-                Fail("Kamera nije pronađena");
-                _starting = false;
-                yield break;
-            }
-            bool hasFront = false, hasBack = false;
-            foreach (var device in devices)
-            {
-                hasFront |= device.isFrontFacing;
-                hasBack |= !device.isFrontFacing;
-            }
-            HasFrontAndBack = hasFront && hasBack;
-
-            // The plain wide camera is preferred; phones also list combined and zoom cameras.
-            int Score(WebCamDevice device) => (device.isFrontFacing == UsesFrontCamera ? 10 : 0) + (device.kind == WebCamKind.WideAngle ? 1 : 0);
-            var chosen = devices[0];
-            foreach (var device in devices)
-                if (Score(device) > Score(chosen)) chosen = device;
-            UsesFrontCamera = chosen.isFrontFacing;
-
-            Status = "Pokrećem kameru…";
-            _camera = new WebCamTexture(chosen.name, requestedWidth, requestedHeight, requestedFps);
-            _camera.Play();
-            LoadSettings();
-
-            double deadline = _clock.Elapsed.TotalSeconds + 10;
-            // Until the first frame arrives the texture reports a 16x16 placeholder.
-            while (_camera.width <= 16 || !_camera.didUpdateThisFrame)
-            {
-                if (_clock.Elapsed.TotalSeconds > deadline)
+                HasPose = false;
+                if (_camera != null)
                 {
-                    Fail("Kamera ne šalje sliku (možda je koristi drugi program)");
-                    _starting = false;
+                    _camera.Stop();
+                    Destroy(_camera);
+                    _camera = null;
+                    // The phone needs a moment to release the camera before another one can start.
+                    yield return new WaitForSecondsRealtime(0.5f);
+                }
+
+                var devices = WebCamTexture.devices;
+                _available.Clear();
+                foreach (var device in devices)
+                {
+                    Debug.Log($"[PoseTracker] Camera found: {device.name}, front {device.isFrontFacing}, kind {device.kind}");
+                    var choice = ChoiceOf(device);
+                    if (choice.HasValue && !_available.Contains(choice.Value)) _available.Add(choice.Value);
+                }
+                _available.Sort();
+                if (devices.Length == 0)
+                {
+                    Fail("Kamera nije pronađena");
                     yield break;
                 }
-                yield return null;
+                if (_available.Count > 0 && !_available.Contains(Choice)) Choice = _available[0];
+
+                // The chosen kind first, then the other cameras on the same side, then any camera.
+                int Rank(WebCamDevice device) => ChoiceOf(device) == Choice ? 0 : device.isFrontFacing == (Choice == CameraChoice.Front) ? 1 : 2;
+                var order = new List<WebCamDevice>(devices);
+                order.Sort((x, y) => Rank(x).CompareTo(Rank(y)));
+
+                Status = "Pokrećem kameru…";
+                foreach (var device in order)
+                    foreach (var size in Sizes)
+                    {
+                        Debug.Log($"[PoseTracker] Starting camera {device.name} at {size.x}x{size.y}");
+                        var camera = new WebCamTexture(device.name, size.x, size.y, requestedFps);
+                        camera.Play();
+                        double deadline = _clock.Elapsed.TotalMilliseconds + 4000;
+                        // Until the first frame arrives the texture reports a 16x16 placeholder.
+                        while ((camera.width <= 16 || !camera.didUpdateThisFrame) && _clock.Elapsed.TotalMilliseconds < deadline) yield return null;
+                        if (camera.width > 16)
+                        {
+                            _camera = camera;
+                            UsesFrontCamera = device.isFrontFacing;
+                            if (ChoiceOf(device).HasValue) Choice = ChoiceOf(device).Value;
+                            LoadSettings();
+                            _frameArrivedMs = _clock.Elapsed.TotalMilliseconds;
+                            // The tracking gets time to answer the new camera before it counts as stopped.
+                            _landmarkerStartMs = _frameArrivedMs;
+                            Debug.Log($"[PoseTracker] Camera {_camera.deviceName} {_camera.width}x{_camera.height}, rotation {_camera.videoRotationAngle}, vertically mirrored {_camera.videoVerticallyMirrored}, orientation {Orientation} (saved: {OrientationLocked}), sides exchanged {SwapSides}");
+                            Status = "Tražim osobu…";
+                            yield break;
+                        }
+                        Debug.LogWarning($"[PoseTracker] Camera {device.name} gave no picture at {size.x}x{size.y}");
+                        camera.Stop();
+                        Destroy(camera);
+                        yield return new WaitForSecondsRealtime(0.3f);
+                    }
+                Fail("Kamera ne šalje sliku (možda je koristi drugi program)");
             }
-            Debug.Log($"[PoseTracker] Camera {_camera.deviceName} {_camera.width}x{_camera.height}, rotation {_camera.videoRotationAngle}, vertically mirrored {_camera.videoVerticallyMirrored}, orientation {Orientation} (saved: {OrientationLocked}), sides exchanged {SwapSides}");
-            Status = "Tražim osobu…";
-            _starting = false;
+            finally
+            {
+                _starting = false;
+            }
         }
 
         string SettingsKey(string what) => $"pose.{what}.{CameraName}";
@@ -342,6 +416,7 @@ namespace PokretArena.Pose
         /// <summary>Forgets the remembered way of turning the picture, so that it is searched again.</summary>
         public void ForgetOrientation()
         {
+            Debug.Log("[PoseTracker] Remembered orientation forgotten; searching again");
             PlayerPrefs.DeleteKey(SettingsKey("orientation"));
             PlayerPrefs.DeleteKey(SettingsKey("swap"));
             PlayerPrefs.Save();
@@ -375,7 +450,7 @@ namespace PokretArena.Pose
             if (_landmarker == null || _starting) return;
 
             double now = _clock.Elapsed.TotalMilliseconds;
-            if (testImage != null || (_camera != null && _camera.didUpdateThisFrame))
+            if (!TestHoldFrames && (testImage != null || (_camera != null && _camera.didUpdateThisFrame)))
             {
                 _frameWaiting = true;
                 if (_frameArrivedMs > 0) CameraFps = SmoothRate(CameraFps, now - _frameArrivedMs);
@@ -383,29 +458,71 @@ namespace PokretArena.Pose
             }
 
             ConsumeResult(now);
+            if (Watchdog(now)) return;
             Search(now);
 
             if (_busy && now - _sentAtMs > ResultTimeoutMs) _busy = false;
             if (_frameWaiting && !_busy) SendFrame(now);
         }
 
+        /// <summary>
+        /// Restarts the camera when its pictures stop, and the tracking when its answers stop. Both happened on the iPhone
+        /// when another scene loaded; the game then stood still.
+        /// </summary>
+        bool Watchdog(double now)
+        {
+            bool framesArrive = now - _frameArrivedMs < 500;
+            if (HasPose && now - _lastResultMs > 1000)
+            {
+                // An old pose must not stay on screen as if the player stood still.
+                HasPose = false;
+                _uprightInRow = 0;
+            }
+            if (_camera != null && now - _frameArrivedMs > CameraStallMs && now - _cameraRestartMs > CameraStallMs * 2)
+            {
+                CameraRestarts++;
+                _cameraRestartMs = now;
+                Debug.LogWarning($"[PoseTracker] No camera picture for {(now - _frameArrivedMs) / 1000:0.0} s; restarting the camera ({CameraRestarts})");
+                StartCoroutine(StartCamera());
+                return true;
+            }
+            if (framesArrive && _framesSent > 0 && now - Math.Max(_lastResultMs, _landmarkerStartMs) > TrackingStallMs)
+            {
+                TrackingRestarts++;
+                Debug.LogWarning($"[PoseTracker] No tracking answer for {(now - Math.Max(_lastResultMs, _landmarkerStartMs)) / 1000:0.0} s while pictures arrive; restarting the tracking ({TrackingRestarts})");
+                CreateLandmarker();
+                return true;
+            }
+            return false;
+        }
+
         /// <summary>Without a person for a while, tries the next way of turning the picture.</summary>
         void Search(double now)
         {
-            Searching = now - _lastPersonMs > (OrientationLocked ? SearchAfterLockedMs : SearchAfterMs);
-            if (!Searching || now - _candidateStartMs < CandidateMs || _resultsInCandidate < CandidateResults) return;
+            // Only while pictures arrive: without them every way of turning looks wrong.
+            Searching = now - _lastPersonMs > (OrientationLocked ? SearchAfterLockedMs : SearchAfterMs) && now - _frameArrivedMs < 500;
+            if (Searching != _wasSearching)
+            {
+                _wasSearching = Searching;
+                Debug.Log(Searching ? $"[PoseTracker] Nobody found; searching how the picture is turned (now {Orientation}, saved {OrientationLocked})" : $"[PoseTracker] Search ended at orientation {Orientation}");
+            }
+            if (!Searching) return;
+            double tried = now - _candidateStartMs;
+            // Each way gets a few answers, or a fixed time if the tracking is slow, so the search always moves on.
+            if (tried < CandidateMs || (_resultsInCandidate < CandidateResults && tried < CandidateMaxMs)) return;
 
-            int saved = PlayerPrefs.GetInt(SettingsKey("orientation"), 0) & 7;
+            int saved = SavedOrientation;
             int next;
             // A remembered way is tried every other time: the player may just have stepped away.
             if (OrientationLocked && Orientation != saved) next = saved;
             else
             {
-                int index = Array.IndexOf(SearchOrder, Orientation);
-                next = SearchOrder[(index + 1) % SearchOrder.Length];
-                if (OrientationLocked && next == saved) next = SearchOrder[(index + 2) % SearchOrder.Length];
+                do _searchCursor = (_searchCursor + 1) % SearchOrder.Length;
+                while (OrientationLocked && SearchOrder[_searchCursor] == saved);
+                next = SearchOrder[_searchCursor];
             }
             SetOrientation(next, now);
+            Debug.Log($"[PoseTracker] Search: trying orientation {next} ({SearchStep}/8)");
             Status = $"Tražim osobu… (okrećem sliku {SearchStep}/8)";
         }
 
@@ -482,6 +599,9 @@ namespace PokretArena.Pose
             {
                 HasPose = false;
                 _uprightInRow = 0;
+                // A remembered way is kept: short glitches, for example while a scene loads, gave wrong turns on the iPhone.
+                // Only a long time without anybody, or the OKRENI SLIKU button, searches again.
+                if (OrientationLocked && !Searching) return;
                 if (used == Orientation)
                 {
                     Debug.Log($"[PoseTracker] Person found lying turned in orientation {used}; turning by a further {needed * 90}°");
@@ -494,6 +614,14 @@ namespace PokretArena.Pose
             _lastPersonMs = now;
             Searching = false;
             if (used != Orientation) return;
+            // The mirror image of the remembered way also shows the person upright, but with left and right exchanged.
+            // The remembered way was checked with the raised right hand, so it is kept.
+            if (OrientationLocked && used == Mirror(SavedOrientation))
+            {
+                Debug.Log($"[PoseTracker] Orientation {used} is the mirror image of the remembered {SavedOrientation}; going back to it");
+                SetOrientation(SavedOrientation, now);
+                return;
+            }
             if (++_uprightInRow >= StableResults && (!OrientationLocked || PlayerPrefs.GetInt(SettingsKey("orientation"), -1) != used))
             {
                 OrientationLocked = true;
@@ -502,6 +630,11 @@ namespace PokretArena.Pose
                 Debug.Log($"[PoseTracker] Person found upright: orientation {used} remembered for camera {CameraName} (camera reports angle {(_camera != null ? _camera.videoRotationAngle : 0)}, vertically mirrored {ReportedFlip})");
             }
         }
+
+        int SavedOrientation => PlayerPrefs.GetInt(SettingsKey("orientation"), 0) & 7;
+
+        /// <summary>The way of turning that gives the same picture mirrored left-right: flipped and turned by a half turn.</summary>
+        static int Mirror(int orientation) => ((orientation & 4) ^ 4) | ((orientation + 2) & 3);
 
         static float Smooth(float current, float sample) => current <= 0 ? sample : Mathf.Lerp(current, sample, 0.1f);
 
@@ -541,6 +674,7 @@ namespace PokretArena.Pose
             _sentAtMs = now;
             _sentArrivedMs = _frameArrivedMs;
 
+            if (TestHoldResults) return;
             using var image = new MpImage(MpImageFormat.Types.Format.Srgba, width, height, width * 4, buffer.Reinterpret<byte>(4));
             _landmarker.DetectAsync(image, timestamp);
         }

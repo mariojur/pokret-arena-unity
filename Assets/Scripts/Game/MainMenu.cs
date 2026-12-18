@@ -79,7 +79,7 @@ namespace PokretArena.Game
         void ToggleCamera()
         {
             var tracker = PoseTracker.Instance;
-            if (tracker != null) tracker.SetFrontCamera(!tracker.UsesFrontCamera);
+            if (tracker != null) tracker.NextCamera();
             Refresh();
         }
 
@@ -107,8 +107,7 @@ namespace PokretArena.Game
         void Refresh()
         {
             var tracker = PoseTracker.Instance;
-            bool front = tracker != null && tracker.UsesFrontCamera;
-            UiKit.SetText(_camera, front ? "KAMERA: PREDNJA  (promijeni)" : "KAMERA: STRAŽNJA  (promijeni)");
+            UiKit.SetText(_camera, tracker != null ? $"KAMERA: {PoseTracker.Label(tracker.Choice)}" : "KAMERA");
             UiKit.SetText(_sides, tracker != null && tracker.SwapSides ? "LIJEVO-DESNO: ZAMIJENJENO" : "LIJEVO-DESNO: NORMALNO");
             UiKit.SetText(_info, DebugOverlay.Enabled ? "INFO: UKLJUČEN" : "INFO: ISKLJUČEN");
         }
@@ -124,6 +123,8 @@ namespace PokretArena.Game
             }
 
             var tracker = PoseTracker.Instance;
+            // The camera may change by itself, for example when the chosen one does not start.
+            if (Time.frameCount % 30 == 0) Refresh();
             CameraPreview.Show(_preview, tracker);
             if (tracker == null) _status.text = "Nema kamere";
             else if (tracker.HasPose)
