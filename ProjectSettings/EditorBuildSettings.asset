@@ -32,4 +32,7 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Skok.unity
     guid: da0cb5f4438e60d43b2934b2241339b3
+  - enabled: 1
+    path: Assets/Scenes/Odbojka.unity
+    guid: f70baa3c3e129ca49b26a65d4d3a2c27
   m_configObjects: {}
