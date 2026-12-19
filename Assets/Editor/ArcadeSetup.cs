@@ -28,6 +28,7 @@ namespace PokretArena.EditorTools
             ("Ritam", typeof(RhythmGame)),
             ("Tenis", typeof(TennisGame)),
             ("Mjehurici", typeof(BubbleGame)),
+            ("Sprint", typeof(SprintGame)),
         };
 
         [MenuItem("Pokret Arena/Složi igre (izbornik i arkade)")]
@@ -202,6 +203,9 @@ namespace PokretArena.EditorTools
 
         [MenuItem("Pokret Arena/Test: arkada MjehuriciMiran (simulirani igrač)")]
         static void TestBubblesIdle() => StartTest("Mjehurici", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Sprint (simulirani igrač)")]
+        static void TestSprint() => StartTest("Sprint");
 
         [MenuItem("Pokret Arena/Test: arkada RitamMiran (simulirani igrač)")]
         static void TestRhythmIdle() => StartTest("Ritam", false, true);

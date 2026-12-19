@@ -168,6 +168,11 @@ namespace PokretArena.Arcade
                 else simulator.RightReach = reach;
             }
             simulator.BodyX = Mathf.Clamp(simulator.BodyX, -1.2f, 1.2f);
+            if (bot is IBotLegs legs)
+            {
+                simulator.LeftLeg = legs.BotLeg(0);
+                simulator.RightLeg = legs.BotLeg(1);
+            }
         }
     }
 }

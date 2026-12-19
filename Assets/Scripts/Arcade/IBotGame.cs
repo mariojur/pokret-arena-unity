@@ -14,3 +14,14 @@ namespace PokretArena.Arcade
         bool TestPassed(out string summary);
     }
 }
+
+namespace PokretArena.Arcade
+{
+    /// <summary>A bot that also moves the legs, for games played with the legs (running on the spot, jumping).</summary>
+    public interface IBotLegs
+    {
+        /// <summary>The direction of the left (0) or right (1) leg from the hip in the simulated body
+        /// (x to the player's left, y up, z towards the camera); null for a standing leg.</summary>
+        Vector3? BotLeg(int side);
+    }
+}
