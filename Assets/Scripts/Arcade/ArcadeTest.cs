@@ -21,6 +21,8 @@ namespace PokretArena.Arcade
 
         public string scene = "Rez";
         public bool twoPlayers;
+        /// <summary>The simulated player just stands: the game must not give many points for that.</summary>
+        public bool idle;
         int _errors;
         string _firstError;
         float _frames, _seconds;
@@ -86,7 +88,8 @@ namespace PokretArena.Arcade
             bool shot1 = false, shot2 = false;
             while (!game.Finished && Time.realtimeSinceStartup - start < Round + 20f)
             {
-                if (game is IMultiBot multi) multi.Drive(simulators);
+                if (idle) { }
+                else if (game is IMultiBot multi) multi.Drive(simulators);
                 else Drive(simulator, bot);
                 _frames++;
                 _seconds += Time.unscaledDeltaTime;
@@ -116,7 +119,8 @@ namespace PokretArena.Arcade
             }
             Check("round finished", game.Finished, $"score {game.FinalScore}");
             bool played = bot != null && bot.TestPassed(out string summary);
-            Check("simulated player plays well", played, bot != null ? Summary(bot) : "no bot");
+            if (idle) Check("standing still does not score", !played, bot != null ? Summary(bot) : "no bot");
+            else Check("simulated player plays well", played, bot != null ? Summary(bot) : "no bot");
             Check("no errors", _errors == 0, _errors == 0 ? "none" : $"{_errors}: {_firstError}");
             float fps = _frames / Mathf.Max(_seconds, 0.01f);
             Check("frame rate in the editor", fps > 30f, $"{fps:0} FPS");
@@ -136,7 +140,7 @@ namespace PokretArena.Arcade
             return summary;
         }
 
-        string ResultPath => Path.Combine(Application.dataPath, "..", "Temp", $"arcade-test-{scene}{(twoPlayers ? "2" : "")}.txt");
+        string ResultPath => Path.Combine(Application.dataPath, "..", "Temp", $"arcade-test-{scene}{(twoPlayers ? "2" : "")}{(idle ? "Miran" : "")}.txt");
 
         static void Drive(PoseSimulator simulator, IBotGame bot)
         {

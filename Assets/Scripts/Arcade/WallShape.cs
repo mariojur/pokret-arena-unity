@@ -1,3 +1,4 @@
+using PokretArena.Pose;
 using UnityEngine;
 
 namespace PokretArena.Arcade
@@ -95,6 +96,79 @@ namespace PokretArena.Arcade
             }
             return best;
         }
+
+        static Vector3[] _standing;
+        static Vector3[] Standing => _standing ??= new WallShape { leftUpper = 8, leftLower = 8, rightUpper = 8, rightLower = 8, leftThigh = 3, leftShin = 3, rightThigh = 3, rightShin = 3 }.Joints();
+
+        static readonly int[] KeyJoints = { 13, 14, 15, 16, 25, 26, 27, 28 };
+        const float Margin = 0.08f;
+
+        /// <summary>
+        /// How well a player matches a pose, 0..1: half for body points inside the shape, half for hands, elbows,
+        /// knees and feet near where the shape has them. <paramref name="centre"/> is the player's hip x, which
+        /// the shape is placed on. <paramref name="perBone"/> gets each bone and how many of its 3 points fit.
+        /// </summary>
+        public static float Fit(BodySpace body, Vector3[] target, float centre, System.Action<int, int> perBone = null)
+        {
+            if (body == null || !body.Visible || target == null) return 0f;
+            Vector3 shift = new Vector3(-centre, 0f, 0f);
+            int inside = 0, samples = 0;
+            for (int i = 0; i < NeonAvatar.BoneCount; i++)
+            {
+                var (from, to) = NeonAvatar.Bone(i);
+                Vector3 a = body.Joint(from) + shift, b = body.Joint(to) + shift;
+                int boneInside = 0;
+                for (int k = 0; k < 3; k++)
+                {
+                    Vector3 p = Vector3.Lerp(a, b, 0.15f + 0.35f * k);
+                    samples++;
+                    if (Outside(target, p) < Margin + 0.04f)
+                    {
+                        inside++;
+                        boneInside++;
+                    }
+                }
+                perBone?.Invoke(i, boneInside);
+            }
+            float insideShare = inside / (float)samples;
+
+            // Only the limbs that the pose moves away from just standing count, so standing still does not score.
+            // Each limb end may be either of the player's two (the camera can swap left and right).
+            float covered = 0f, counted = 0f;
+            for (int pair = 0; pair < KeyJoints.Length; pair += 2)
+            {
+                int l = KeyJoints[pair], r = KeyJoints[pair + 1];
+                if (Vector3.Distance(target[l], Standing[l]) < 0.15f && Vector3.Distance(target[r], Standing[r]) < 0.15f) continue;
+                counted += 2f;
+                Vector3 pl = body.Joint(l) + shift, pr = body.Joint(r) + shift;
+                if (l == 15)
+                {
+                    pl = body.Hand(0) + shift;
+                    pr = body.Hand(1) + shift;
+                }
+                float straight = Close(pl, target[l]) + Close(pr, target[r]);
+                float crossed = Close(pr, target[l]) + Close(pl, target[r]);
+                covered += Mathf.Max(straight, crossed);
+            }
+            float coverage = counted > 0f ? covered / counted : 1f;
+            return Mathf.Clamp01(insideShare * 0.3f + coverage * 0.7f);
+        }
+
+        static float Close(Vector3 player, Vector3 target) => Mathf.Clamp01(1f - (Vector2.Distance(player, target) - 0.12f) / 0.2f);
+
+        /// <summary>For tests: puts a simulated player into the pose.</summary>
+        public static void Simulate(PoseSimulator simulator, Vector3[] t)
+        {
+            // The world's +x is the player's right, the body's +x their left.
+            simulator.LeftReach = BodyDirection(t[15] - t[11]);
+            simulator.RightReach = BodyDirection(t[16] - t[12]);
+            simulator.LeftLeg = BodyDirection(t[27] - t[23]);
+            simulator.RightLeg = BodyDirection(t[28] - t[24]);
+            float hips = (t[23].y + t[24].y) * 0.5f;
+            simulator.Lift = Mathf.Min(0f, (hips - BodySpace.HipHeight) / (0.52f / 0.48f));
+        }
+
+        static Vector3 BodyDirection(Vector3 world) => new Vector3(-world.x, world.y, -0.05f);
 
         public static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
         {

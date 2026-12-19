@@ -15,7 +15,6 @@ namespace PokretArena.Arcade
     {
         const float WallWidth = 2.6f, WallHeight = 2.5f, Cell = 0.1f, StartZ = 14f, JudgeZ = 0.15f, Margin = 0.08f;
         static readonly Vector3 SecondLane = new Vector3(40f, 0f, 0f);
-        static readonly int[] KeyJoints = { 13, 14, 15, 16, 25, 26, 27, 28 };
         static readonly Color[] PlayerColors = { Neon.Cyan, Neon.Magenta };
 
         sealed class Lane
@@ -294,52 +293,14 @@ namespace PokretArena.Arcade
             return go;
         }
 
-        /// <summary>
-        /// How well the player fits the hole, 0..1: half for body points inside the shape,
-        /// half for hands, elbows, knees and feet near where the shape has them.
-        /// </summary>
         float Fit(Lane lane, bool colour)
         {
-            var body = lane.body;
-            if (body == null || !body.Visible || lane.target == null) return 0f;
-            Vector3 shift = new Vector3(-lane.centre, 0f, 0f);
-            int inside = 0, samples = 0;
+            if (lane.body == null || lane.target == null) return 0f;
             bool near = lane.z < 6f;
-            for (int i = 0; i < NeonAvatar.BoneCount; i++)
-            {
-                var (from, to) = NeonAvatar.Bone(i);
-                Vector3 a = body.Joint(from) + shift, b = body.Joint(to) + shift;
-                int boneInside = 0;
-                for (int k = 0; k < 3; k++)
-                {
-                    Vector3 p = Vector3.Lerp(a, b, 0.15f + 0.35f * k);
-                    samples++;
-                    if (WallShape.Outside(lane.target, p) < Margin + 0.04f)
-                    {
-                        inside++;
-                        boneInside++;
-                    }
-                }
-                if (colour) lane.avatar.SetBoneColor(i, !near ? PlayerColors[lane.index] : boneInside == 3 ? Neon.Lime : boneInside >= 2 ? Neon.Yellow : Neon.Red, near ? 2.6f : 2.2f);
-            }
-            float insideShare = inside / (float)samples;
-
-            // Each limb end may be either of the player's two (the camera can swap left and right).
-            float covered = 0f;
-            for (int pair = 0; pair < KeyJoints.Length; pair += 2)
-            {
-                int l = KeyJoints[pair], r = KeyJoints[pair + 1];
-                Vector3 pl = body.Joint(l) + shift, pr = body.Joint(r) + shift;
-                if (l == 15) { pl = body.Hand(0) + shift; pr = body.Hand(1) + shift; }
-                float straight = Close(pl, lane.target[l]) + Close(pr, lane.target[r]);
-                float crossed = Close(pr, lane.target[l]) + Close(pl, lane.target[r]);
-                covered += Mathf.Max(straight, crossed);
-            }
-            float coverage = covered / KeyJoints.Length;
-            return Mathf.Clamp01(insideShare * 0.5f + coverage * 0.5f);
+            return WallShape.Fit(lane.body, lane.target, lane.centre, colour && lane.avatar != null
+                ? (bone, inside) => lane.avatar.SetBoneColor(bone, !near ? PlayerColors[lane.index] : inside == 3 ? Neon.Lime : inside >= 2 ? Neon.Yellow : Neon.Red, near ? 2.6f : 2.2f)
+                : null);
         }
-
-        static float Close(Vector3 player, Vector3 target) => Mathf.Clamp01(1f - (Vector2.Distance(player, target) - 0.12f) / 0.2f);
 
         void Judge(Lane lane)
         {
@@ -422,18 +383,9 @@ namespace PokretArena.Arcade
                     simulator.Lift = 0f;
                     continue;
                 }
-                var t = lane.target;
-                // The world's +x is the player's right, the body's +x their left.
-                simulator.LeftReach = BodyDirection(t[15] - t[11]);
-                simulator.RightReach = BodyDirection(t[16] - t[12]);
-                simulator.LeftLeg = BodyDirection(t[27] - t[23]);
-                simulator.RightLeg = BodyDirection(t[28] - t[24]);
-                float hips = (t[23].y + t[24].y) * 0.5f;
-                simulator.Lift = Mathf.Min(0f, (hips - BodySpace.HipHeight) / (0.52f / 0.48f));
+                WallShape.Simulate(simulator, lane.target);
             }
         }
-
-        static Vector3 BodyDirection(Vector3 world) => new Vector3(-world.x, world.y, -0.05f);
 
         public bool TestPassed(out string summary)
         {
