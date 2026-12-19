@@ -10,7 +10,7 @@ namespace PokretArena.Arcade
     /// </summary>
     public sealed class BubbleGame : ArcadeGame, IBotGame
     {
-        const float Plane = 0.3f, PopSpeed = 0.45f, TopY = 2.6f, DoubleSeconds = 6f;
+        const float Plane = 0.3f, PopSpeed = 0.35f, TopY = 2.6f, DoubleSeconds = 6f;
 
         sealed class Bubble
         {
@@ -146,7 +146,8 @@ namespace PokretArena.Arcade
 
         void Pop(Bubble b)
         {
-            b.alive = false;
+            Pose.PoseRecorder.Action("pop");
+                        b.alive = false;
             b.transform.gameObject.SetActive(false);
             Popped++;
             AddCombo();

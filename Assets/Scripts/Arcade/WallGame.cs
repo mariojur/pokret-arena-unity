@@ -38,6 +38,16 @@ namespace PokretArena.Arcade
         }
 
         protected override string Title => "ZID IDE";
+        protected override bool HandsUpIsAMove => true;
+        protected override bool HandsUpWanted
+        {
+            get
+            {
+                foreach (var lane in _lanes)
+                    if (lane.active && lane.wall != null && BothHandsUpIn(lane.target)) return true;
+                return false;
+            }
+        }
         protected override string HowTo =>
             "Zid s rupom u obliku tijela ide prema tebi.\nNamjesti ruke i noge kao rupa – zeleni dijelovi tijela pašu.\nIgraju 1 ili 2 igrača: stanite jedan pored drugoga.";
         protected override Color Accent => Look.Sky;
@@ -322,6 +332,7 @@ namespace PokretArena.Arcade
             lane.judged = true;
             lane.walls++;
             float fit = Mathf.Max(lane.bestFit * 0.95f, Fit(lane, false));
+            Pose.PoseRecorder.Action(fit >= 0.5f ? "wall-fit" : "wall-miss");
             lane.fitSum += fit;
             int points;
             string text;

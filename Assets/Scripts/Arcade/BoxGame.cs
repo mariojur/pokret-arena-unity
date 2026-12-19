@@ -14,7 +14,7 @@ namespace PokretArena.Arcade
     public sealed class BoxGame : ArcadeGame, IBotGame
     {
         const float SpawnZ = 4.2f, HitZ = 0.35f, Travel = 1.6f, PartnerZ = 4.6f;
-        const float PadRadius = 0.2f, ReachRadius = 0.34f;
+        const float PadRadius = 0.2f, ReachRadius = 0.42f;
 
         enum Kind { Pad, Beam, LeftWall, RightWall }
 
@@ -378,9 +378,10 @@ namespace PokretArena.Arcade
                 float distance = Vector2.Distance(new Vector2(hand.x, hand.y), new Vector2(t.target.x, t.target.y));
                 if (distance > ReachRadius) continue;
                 // A straight punch shows as the hand moving towards the camera; a hook as fast movement in the picture.
-                bool punch = Body.ForwardSpeed(side) > 0.9f || Body.HandSpeed(side).magnitude > 1.4f;
+                bool punch = Body.ForwardSpeed(side) > 0.6f || Body.HandSpeed(side).magnitude > 1.0f;
                 if (!punch) continue;
                 t.resolved = true;
+                Pose.PoseRecorder.Action("punch");
                 Punched++;
                 AddCombo();
                 bool perfect = Mathf.Abs(left) < 0.14f;

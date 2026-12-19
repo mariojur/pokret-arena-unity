@@ -78,6 +78,7 @@ namespace PokretArena.Arcade
             _steps.Enqueue(_time);
             Steps++;
             Stepped = true;
+            Pose.PoseRecorder.Action("step");
         }
     }
 }

@@ -31,6 +31,7 @@ namespace PokretArena.UI
         bool _placed;
         OneEuroFilter _filter;
         float _lastHandTime;
+        int _wrist = -1;
 
         void Awake()
         {
@@ -75,6 +76,14 @@ namespace PokretArena.UI
 
             bool visible = Active && _placed && Time.unscaledTime < _seenUntil;
             _cursor.gameObject.SetActive(visible);
+            var hand = HandPose.Instance;
+            if (hand != null)
+            {
+                hand.Wanted = visible;
+                hand.Wrist = _wrist;
+            }
+            bool fist = hand != null && hand.Current == HandPose.State.Fist;
+            bool click = hand != null && hand.TakeClick();
             if (!visible)
             {
                 Hover(null);
@@ -85,10 +94,12 @@ namespace PokretArena.UI
             _cursor.anchoredPosition = local + canvasRect.rect.size * 0.5f;
 
             Hover(Time.unscaledTime < _cooldownUntil ? null : ButtonAt(_position));
+            // Closing the open hand presses the button under the pointer at once; holding still presses it too.
+            if (click && _hovered == null && Time.unscaledTime >= _cooldownUntil) Hover(ButtonAt(_position));
             if (_hovered != null)
             {
                 _dwell += Time.unscaledDeltaTime;
-                if (_dwell >= HoldTime)
+                if (_dwell >= HoldTime || click)
                 {
                     var pressed = _hovered;
                     Hover(null);
@@ -100,7 +111,9 @@ namespace PokretArena.UI
             _fill.fillAmount = _hovered != null ? _dwell / HoldTime : 0f;
             // The button grows a little while it fills, so the player sees it is about to be pressed.
             if (_hovered != null) _hovered.transform.localScale = Vector3.one * (1.05f + 0.06f * Mathf.Clamp01(_dwell / HoldTime));
-            _dot.color = _hovered != null ? UiKit.Lime : Color.white;
+            _dot.color = fist ? new Color(1f, 0.55f, 0.2f) : _hovered != null ? UiKit.Lime : Color.white;
+            // An open hand shows a big dot, a closed one a small one.
+            _dot.rectTransform.sizeDelta = Vector2.one * (fist ? 36f : 56f);
             _cursor.localScale = Vector3.one * (_hovered != null ? 1.1f : 1f);
         }
 
@@ -184,6 +197,7 @@ namespace PokretArena.UI
                 if (seen[wrist] > 0.5f && p[wrist].y < shoulders.y + unit * 0.8f && (hand < 0 || p[wrist].y < p[hand].y))
                     hand = wrist;
             if (hand < 0) return null;
+            _wrist = hand;
 
             // The picture is seen as in a mirror, so moving the hand to the right moves the pointer to the right.
             // About one torso to either side, and from the waist to above the head, covers the screen.

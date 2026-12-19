@@ -11,7 +11,7 @@ namespace PokretArena.Arcade
     public sealed class SliceGame : ArcadeGame, IBotGame
     {
         /// <summary>A hand must move at least this fast, in metres per second, to cut.</summary>
-        public const float CutSpeed = 1.5f;
+        public const float CutSpeed = 1.15f;
         const float Gravity = 5.2f, Plane = 0.3f;
 
         sealed class Flyer
@@ -233,7 +233,8 @@ namespace PokretArena.Arcade
 
         void Cut(Flyer f, int side, Vector3 swipe)
         {
-            Cuts++;
+            Pose.PoseRecorder.Action("cut");
+                        Cuts++;
             if (Time.time - _lastCut < 0.8f) AddCombo();
             else
             {

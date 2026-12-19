@@ -199,6 +199,7 @@ namespace PokretArena.Arcade
                 float distance = Vector2.Distance(new Vector2(hand.x, hand.y), new Vector2(_ball.position.x, _ball.position.y));
                 if (distance > Reach) continue;
                 Hits++;
+                Pose.PoseRecorder.Action("hit");
                 AddCombo();
                 int points = 10 + 2 * Mathf.Min(Combo, 10);
                 AddScore(points, _ball.position + Vector3.up * 0.3f, Look.Yellow, _rally > 1 ? $"IZMJENA {_rally}! +{points}" : null);

@@ -341,7 +341,7 @@ namespace PokretArena.Arcade
         readonly Image[] _checkDots = new Image[3];
         readonly Text[] _checkTexts = new Text[3];
         Text _calibrateNote, _musicText, _soundsText, _difficultyText;
-        Button _cameraButton, _sidesButton;
+        Button _cameraButton, _sidesButton, _engineButton;
         float _calibrateUntil;
 
         static readonly (int, int)[] Skeleton =
@@ -458,13 +458,17 @@ namespace PokretArena.Arcade
             Look.PlacePill(calibrate, new Vector2(0f, 1f), new Vector2(680f, -410f), new Vector2(380f, 96f));
             calibrate.gameObject.AddComponent<SlowPress>();
             _cameraButton = Look.Pill(area, "KAMERA", Color.white, NextCamera, 26, Look.Icon("camera"));
-            Look.PlacePill(_cameraButton, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(420f, 90f));
+            Look.PlacePill(_cameraButton, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(330f, 90f));
             _cameraButton.gameObject.AddComponent<SlowPress>();
             _sidesButton = Look.Pill(area, "LIJEVO-DESNO", Color.white, ToggleSides, 26);
-            Look.PlacePill(_sidesButton, new Vector2(0f, 0f), new Vector2(440f, 0f), new Vector2(340f, 90f));
+            Look.PlacePill(_sidesButton, new Vector2(0f, 0f), new Vector2(345f, 0f), new Vector2(270f, 90f));
             _sidesButton.gameObject.AddComponent<SlowPress>();
+            // Apple's body tracking or MediaPipe, to compare which follows better.
+            _engineButton = Look.Pill(area, "PRAĆENJE", Color.white, ToggleEngine, 24);
+            Look.PlacePill(_engineButton, new Vector2(0f, 0f), new Vector2(630f, 0f), new Vector2(280f, 90f));
+            _engineButton.gameObject.AddComponent<SlowPress>();
             var info = Look.Pill(area, "INFO", Color.white, () => { DebugOverlay.Enabled = !DebugOverlay.Enabled; RefreshSettings(); }, 26, Look.Icon("info"));
-            Look.PlacePill(info, new Vector2(0f, 0f), new Vector2(800f, 0f), new Vector2(240f, 90f));
+            Look.PlacePill(info, new Vector2(0f, 0f), new Vector2(925f, 0f), new Vector2(160f, 90f));
         }
 
         void PlayersSection(RectTransform area)
@@ -545,6 +549,8 @@ namespace PokretArena.Arcade
             var tracker = PoseTracker.Instance;
             if (_cameraButton != null)
                 UiKit.SetText(_cameraButton, tracker != null ? PoseTracker.Label(tracker.Choice) : "KAMERA");
+            if (_engineButton != null)
+                UiKit.SetText(_engineButton, tracker != null ? $"PRAĆENJE: {PoseTracker.EngineLabel(tracker.Preferred)}" : "PRAĆENJE");
             if (_sidesButton != null)
                 UiKit.SetText(_sidesButton, tracker != null && tracker.SwapSides ? "STRANE: OKRENUTE" : "STRANE: NORMALNO");
             if (_musicText != null) _musicText.text = Prefs.Music ? "GLAZBA: DA" : "GLAZBA: NE";
@@ -571,6 +577,13 @@ namespace PokretArena.Arcade
             RefreshSettings();
         }
 
+        void ToggleEngine()
+        {
+            var tracker = PoseTracker.Instance;
+            if (tracker != null) tracker.SetEngine(tracker.Preferred == PoseTracker.Engine.Apple ? PoseTracker.Engine.MediaPipe : PoseTracker.Engine.Apple);
+            RefreshSettings();
+        }
+
         void ToggleSides()
         {
             var tracker = PoseTracker.Instance;
@@ -589,7 +602,11 @@ namespace PokretArena.Arcade
             bool[] ok = { picture, body, whole };
             for (int i = 0; i < 3; i++) _checkDots[i].color = ok[i] ? Look.Green : new Color(0.75f, 0.8f, 0.79f);
 
+            // Left and right are checked here too: raising only the right hand fixes them.
+            bool sides = body && !tracker.Simulated && tracker.SidesUnchecked;
+            if (sides && tracker.FixSidesFromRaisedRightHand()) ArcadeSfx.Play(ArcadeSfx.Go, 0.6f);
             _calibrateNote.text = Time.unscaledTime < _calibrateUntil ? "Stani ravno, ruke uz tijelo. Tražim kako je okrenuta slika…"
+                : sides ? "Digni samo DESNU ruku iznad glave, da provjerim lijevo i desno."
                 : !picture ? "Kamera se pokreće…"
                 : !body ? "Stani ispred mobitela, 2–3 m daleko."
                 : !whole ? "Odmakni se malo: kamera treba vidjeti glavu i stopala."
@@ -598,11 +615,11 @@ namespace PokretArena.Arcade
             // The skeleton over the picture, as the tracking sees it.
             bool show = body && _preview.enabled;
             var size = _preview.rectTransform.rect.size;
-            bool mirror = tracker != null && !tracker.SwapSides;
+            // The picture is shown as in a mirror, and the joints are already as the player's own sides, so both line up.
             Vector2 Point(int i)
             {
                 var p = tracker.Picture[i];
-                float x = mirror ? 1f - p.x : p.x;
+                float x = 1f - p.x;
                 return new Vector2((x - 0.5f) * size.x, (0.5f - p.y) * size.y);
             }
             for (int i = 0; i < Skeleton.Length; i++)

@@ -248,6 +248,7 @@ namespace PokretArena.Arcade
 
                 Returns++;
                 _rally++;
+                Pose.PoseRecorder.Action("hit");
                 AddCombo();
                 // The sideways part of the swing aims the return.
                 float aim = Mathf.Clamp(_ball.position.x + swing.x * 0.7f, -2.4f, 2.4f);

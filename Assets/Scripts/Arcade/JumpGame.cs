@@ -11,13 +11,16 @@ namespace PokretArena.Arcade
     /// </summary>
     public sealed class JumpGame : ArcadeGame, IBotGame, IBotLegs
     {
-        const float Board = 20f, Lane = 1.6f, EarliestTakeOff = 13f, FoulLine = 0.3f, JumpRise = 0.09f;
+        const float Board = 20f, Lane = 1.6f, EarliestTakeOff = 13f, FoulLine = 0.3f, JumpRise = 0.07f;
         const int Attempts = 3;
         const string RecordKey = "jump.metres";
 
         enum Stage_ { RunUp, Flight, Landed }
 
         protected override string Title => "SKOK U DALJ";
+        // Players throw their arms up when they jump and when they land: no pause then.
+        protected override bool HandsUpIsAMove => true;
+        protected override bool HandsUpWanted => _stage != Stage_.RunUp || _position > EarliestTakeOff;
         protected override string HowTo =>
             "Trči na mjestu da se zaletiš, a prije bijele daske\nSKOČI uvis! Brži zalet i skok bliže dasci = dalji skok.\nImaš tri pokušaja.";
         protected override Color Accent => Look.Yellow;
@@ -173,7 +176,8 @@ namespace PokretArena.Arcade
 
         void TakeOff()
         {
-            _stage = Stage_.Flight;
+            Pose.PoseRecorder.Action("jump");
+                        _stage = Stage_.Flight;
             _takeOff = _position;
             _riseMax = Body.Rise;
             _flight = 0f;

@@ -154,7 +154,7 @@ namespace PokretArena.Arcade
             return Mathf.Clamp01(insideShare * 0.3f + coverage * 0.7f);
         }
 
-        static float Close(Vector3 player, Vector3 target) => Mathf.Clamp01(1f - (Vector2.Distance(player, target) - 0.12f) / 0.2f);
+        static float Close(Vector3 player, Vector3 target) => Mathf.Clamp01(1f - (Vector2.Distance(player, target) - 0.15f) / 0.25f);
 
         /// <summary>For tests: puts a simulated player into the pose.</summary>
         public static void Simulate(PoseSimulator simulator, Vector3[] t)

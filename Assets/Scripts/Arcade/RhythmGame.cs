@@ -42,6 +42,16 @@ namespace PokretArena.Arcade
         }
 
         protected override string Title => "RITAM POZA";
+        protected override bool HandsUpIsAMove => true;
+        protected override bool HandsUpWanted
+        {
+            get
+            {
+                foreach (var g in _ghosts)
+                    if (!g.judged && BothHandsUpIn(g.target)) return true;
+                return false;
+            }
+        }
         protected override string HowTo =>
             "Prozirne figure dolaze u ritmu glazbe.\nKad figura stigne do tebe, budi u istoj pozi!\nŠto točnije, to više bodova.";
         protected override Color Accent => UI.Look.Berry;
@@ -219,6 +229,7 @@ namespace PokretArena.Arcade
         void Judge(Ghost g)
         {
             g.judged = true;
+            Pose.PoseRecorder.Action(g.best >= 0.5f ? "pose-fit" : "pose-miss");
             Judged++;
             FitSum += g.best;
             int points;

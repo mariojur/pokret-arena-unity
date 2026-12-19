@@ -8,7 +8,8 @@ Talk to Mario in simple Croatian, step by step. Code and comments are in English
 - Nine body games in a bright, sunny family look (Mario's concept images, 19.12.: teal, orange, mint, frosted white glass panels, outdoor scenes): Voćni rez (slice fruit), Boks meč (punch pads in a beach ring), Zid ide (fit through a hole in a wall, 1 or 2 players), Ritam poza (poses on the beat), Tenis, Mjehurići (pop bubbles), Sprint 100 m (run on the spot), Skok u dalj (run, then jump), Odbojka (beach volleyball). Mario dropped football.
 - The genre is family games with body tracking, but everything must be original: no names, characters or looks copied from other games (Kinect, Nex Playground, KINHANK, Wooshi, Fruit Ninja, Beat Saber, Just Dance...).
 - Target: iPhone 14 Pro Max under the TV, landscape, AirPlay mirroring.
-- The player never touches the phone: menus use a hand cursor (hold the hand on a button).
+- The player never touches the phone: menus use a hand cursor (hold the hand on a button, or close the open hand into a fist = click).
+- Gestures (Mario, 19.12.): both hands above the head for 1 s = start a round; both hands up held 2 s in play = pause menu (3.5 s in Zid and Ritam, whose poses use both hands up). The first start on a camera then asks "digni samo DESNU ruku" to check left and right (skipped after 8 s).
 - Everything must be free. The repository is public, so commit only assets that may be redistributed (CC0). Do not commit Mixamo or Asset Store files.
 - Never commit credentials, Unity licence files or `Screenshots/` (may contain the camera image).
 
@@ -17,12 +18,18 @@ Talk to Mario in simple Croatian, step by step. Code and comments are in English
 2. Open the folder in Unity Hub with Unity 6000.7.0f1. Unity Hub must be running and signed in, or Unity says "No valid Unity Editor license" (it is an MSIX app: `shell:AppsFolder\UnityTechnologies.UnityHub_2vrhnee42bhxm!UnityHub`).
 3. Open `Assets/Scenes/MainMenu` and press Play.
 4. Menu `Pokret Arena/Složi igre (izbornik i arkade)` rebuilds the menu and game scenes and the build list. The scenes hold only camera and systems; the games build everything else in code.
-5. Without a webcam: `Pokret Arena/Test: simulirani igrač (bez kamere)`, press Play, then `Test: arkada <Igra>` (Rez, Boks, Zid, Ritam, Tenis, Mjehurici, Sprint, Skok, Odbojka): the game's own bot plays a 25 s round; the result is in `Temp/arcade-test-<Igra>.txt`, pictures in `Screenshots/`. Also `Zid2` (two simulated players) and `RitamMiran`/`ZidMiran`/`RezMiran`/`MjehuriciMiran` (standing still must not score). `Test: izbornik` takes a picture of every menu page.
-6. Older tracking tests: `Test: otpornost praćenja (slika)`, `Test: kamere (prava kamera)`, `Test: orijentacija (8 slučajeva)` (need `Test: napravi sliku osobe` first; `Test: makni sliku osobe` goes back to the camera).
+5. `Test: geste` (both hands start, right-hand side check with a normal and a mirror-image camera, pause, fist click, recording and replay): result in `Temp/gesture-test.txt`.
+6. Without a webcam: `Pokret Arena/Test: simulirani igrač (bez kamere)`, press Play, then `Test: arkada <Igra>` (Rez, Boks, Zid, Ritam, Tenis, Mjehurici, Sprint, Skok, Odbojka): the game's own bot plays a 25 s round; the result is in `Temp/arcade-test-<Igra>.txt`, pictures in `Screenshots/`. Also `Zid2` (two simulated players) and `RitamMiran`/`ZidMiran`/`RezMiran`/`MjehuriciMiran` (standing still must not score). `Test: izbornik` takes a picture of every menu page.
+7. Older tracking tests: `Test: otpornost praćenja (slika)`, `Test: kamere (prava kamera)`, `Test: orijentacija (8 slučajeva)` (need `Test: napravi sliku osobe` first; `Test: makni sliku osobe` goes back to the camera).
 
 ## Technology and code
 Unity 6 with URP, MediaPipe Pose (MediaPipeUnityPlugin 0.16.3), MCP Unity for driving the editor.
 - `Assets/Scripts/Pose`: camera, pose tracking (`PoseTracker`, one for the whole app, can follow 2 people), simulator, log file.
+  - Two trackers behind `PoseTracker`: MediaPipe (camera picture; editor, front camera, two people) and Apple ARKit body tracking (`AppleBodySource`, iPhone only, `#if UNITY_IOS`, the iPhone default; ARKit joints mapped to the 33 MediaPipe landmarks, picture positions by projecting the 3D joints). Settings switch "PRAĆENJE: APPLE / MEDIAPIPE". XR settings in `Assets/XR` (ARKit loader, not started with the app) are made by `Assets/Editor/AppleTrackingSetup.cs`.
+  - Left and right: a person looks upright in a picture and in its mirror image, so the orientation search can lock a mirror image. `FixSidesFromRaisedRightHand` (right hand only up) sets `SwapSides`; `SidesUnchecked` asks for it per camera and orientation.
+  - MediaPipe on the GPU is tried once on the iPhone; a crash or a stall while trying falls back to the CPU for good (`pose.gpu`).
+  - `HandPose`: open hand / fist from MediaPipe's hand model (`StreamingAssets/hand_landmarker.bytes`, Apache 2.0) on a square cut around the pointing wrist, only while the cursor shows.
+  - `PoseRecorder`: the last 5 minutes of joints (numbers only, no pictures) into `pokret-snimka-<date>.json` next to the log (Files on the iPhone), saved at round end. `Test: reproduciraj snimku pokreta…` plays one into a running game (`PoseReplay`). The log writes a `moves` line every second: tracker, fps, latency, how well wrists/knees/ankles are seen, and the moves the games recognised.
 - `Assets/Scripts/Arcade`: the games.
   - `BodySpace`: the player's joints in metres from the camera picture, scaled by the torso; world +x is the player's right, the player looks to +z. `Hand`, `HandSpeed`, `ForwardSpeed` (punch towards the camera, from MediaPipe depth), `Rise` (jump/duck).
   - `ArcadeGame`: shared flow (start card, countdown, timed round, pause when the player leaves, results, best score), pop-ups, flash, shake. Each game fills in `Build`, `OnRoundStart`, `OnPlay` and a test bot (`IBotGame`, `IMultiBot`).
@@ -54,6 +61,8 @@ Mario adds the secrets `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` on Gi
 - Zid ide for two players: the tracker looks for 2 people only in this game, keeps each in their place by hip position; the screen splits.
 
 ## Last worked on
+19.12. (late): Mario tried 2928ea2: left and right exchanged, movement badly tracked, wants fist = click. Added the right-hand side check, both-hands start and pause, fist click, recording/replay, the per-second moves log, GPU tracking, lighter drawing on the phone, more forgiving thresholds (CutSpeed 1.15, punches 0.6/1.0 m/s and reach 0.42, wall/pose closeness, JumpRise 0.07, PopSpeed 0.35), and Apple ARKit body tracking as the iPhone default. ARKit and GPU code could not be run here (no Mac, no iPhone): check `pokret-log.txt` first.
+
 19.12. (night): after Mario said the games looked like neon stick figures: before/after pictures on branch `preview-shots` (`Preview/before`, `Preview/after`); removed the neon stage and bloom; real Quaternius characters moved by the pose; first-person hands, gloves, racket; real rivals (tennis, boxing partner, volleyball, sprint, people showing the rhythm poses); Poly Haven fruit with cut halves, shrubs, ferns, sand/grass/track textures; stadium seats instead of ball crowd.
 
 19.12. (evening): the bright look after Mario's concept images: 9c208b9 (look kit, home, game selection, settings, help, profile), 4e76a71 (the five games restyled), 05ccce9 Mjehurići, 0985235 Sprint 100 m, 6e29ff6 Skok u dalj, 145848e Odbojka.

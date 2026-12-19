@@ -60,6 +60,10 @@ namespace PokretArena.Arcade
         public Vector3 Head => _joints[Nose] + Vector3.up * 0.05f;
         public Vector3 Hips => (_joints[LeftHip] + _joints[RightHip]) * 0.5f;
         public Vector3 Shoulders => (_joints[LeftShoulder] + _joints[RightShoulder]) * 0.5f;
+        /// <summary>Both hands are clearly above the head: the start and pause gesture.</summary>
+        public bool BothHandsUp => Visible && HandUp(0) && HandUp(1);
+        /// <summary>The hand is above the head.</summary>
+        public bool HandUp(int side) => _joints[side == 0 ? LeftWrist : RightWrist].y > _joints[Nose].y + 0.08f;
         /// <summary>How far the hips are above standing height; negative while ducking.</summary>
         public float Rise => Hips.y - HipHeight;
 
@@ -116,9 +120,7 @@ namespace PokretArena.Arcade
             var seenAt = person == 0 ? tracker.Visibility : tracker.Visibility2;
             var depth = person == 0 ? tracker.Body : tracker.Body2;
             // Picture values are shares of the width and the height; the width is longer.
-            float aspect = 1f;
-            var picture = tracker.PreviewTexture;
-            if (!tracker.Simulated && picture != null && picture.height > 0) aspect = picture.width / (float)picture.height;
+            float aspect = tracker.PictureAspect;
 
             Vector2 hips = (p[LeftHip] + p[RightHip]) * 0.5f, shoulders = (p[LeftShoulder] + p[RightShoulder]) * 0.5f;
             float torso = new Vector2((shoulders.x - hips.x) * aspect, shoulders.y - hips.y).magnitude;

@@ -281,6 +281,36 @@ namespace PokretArena.EditorTools
         [MenuItem("Pokret Arena/Test: arkada ZidMiran (simulirani igrač)")]
         static void TestWallIdle() => StartTest("Zid", false, true);
 
+        [MenuItem("Pokret Arena/Test: geste (obje ruke, desna ruka, pauza, šaka)")]
+        static void TestGestures()
+        {
+            if (!Application.isPlaying) { Debug.LogWarning("[Arcade] Turn on the simulated player, press Play, then run the test"); return; }
+            new GameObject("Gesture Test").AddComponent<GestureTest>();
+        }
+
+        /// <summary>
+        /// Plays a recording from the phone (pokret-snimka-*.json, from Files > Na mom iPhoneu > Pokret Arena) into the game
+        /// that is running, so the games can be tuned on the player's real movement. Needs the simulated player and Play.
+        /// </summary>
+        [MenuItem("Pokret Arena/Test: reproduciraj snimku pokreta…")]
+        static void Replay()
+        {
+            if (!Application.isPlaying) { Debug.LogWarning("[Arcade] Turn on the simulated player, press Play (in any game), then choose the recording"); return; }
+            string path = EditorUtility.OpenFilePanel("Snimka pokreta", "Temp", "json");
+            if (string.IsNullOrEmpty(path)) return;
+            ArcadeGame.AutoStart = true;
+            PokretArena.Pose.PoseReplay.Play(path);
+        }
+
+        /// <summary>For scripts: plays Temp/pose-replay.json.</summary>
+        [MenuItem("Pokret Arena/Test: reproduciraj Temp-pose-replay.json")]
+        static void ReplayFixed()
+        {
+            if (!Application.isPlaying) return;
+            ArcadeGame.AutoStart = true;
+            PokretArena.Pose.PoseReplay.Play("Temp/pose-replay.json");
+        }
+
         static void StartTest(string scene, bool two = false, bool idle = false)
         {
             if (!Application.isPlaying)

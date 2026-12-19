@@ -41,13 +41,31 @@ namespace PokretArena.Arcade
         protected float TimeLeft { get; private set; }
         /// <summary>Seconds of play in this round; stops while paused.</summary>
         protected float PlayTime { get; private set; }
-        protected bool Paused { get; private set; }
+        protected bool Paused => _leftPause || _menuPause;
+        /// <summary>The game itself asks for both hands above the head (wall and rhythm poses): pausing then needs a longer hold.</summary>
+        protected virtual bool HandsUpIsAMove => false;
+        /// <summary>The pose the player is asked for right now has both hands above the head, so holding them up is no pause.</summary>
+        protected virtual bool HandsUpWanted => false;
+        protected static bool BothHandsUpIn(Vector3[] pose) =>
+            pose != null && pose.Length > BodySpace.RightWrist && pose[BodySpace.LeftWrist].y > pose[BodySpace.Nose].y && pose[BodySpace.RightWrist].y > pose[BodySpace.Nose].y;
+        /// <summary>Seconds both hands must stay above the head to start a round, and to pause one.</summary>
+        const float StartHold = 1f, SideCheckSeconds = 8f;
+        float PauseHold => HandsUpIsAMove ? 3.5f : 2f;
+        bool _leftPause, _menuPause, _sideCheck, _needHandsDown;
+        float _handsUpFor, _sideCheckUntil;
+        Image _holdRing;
+        Text _holdText, _recording;
+        RectTransform _pauseMenu;
 
         /// <summary>For tests: starts the countdown without waiting for the player.</summary>
         public static bool AutoStart { get; set; }
         /// <summary>For tests: a shorter round.</summary>
         public static float? RoundOverride { get; set; }
         public bool Finished => Current == Phase.Results;
+        /// <summary>For tests.</summary>
+        public bool CheckingSides => _sideCheck;
+        public bool InPauseMenu => _menuPause;
+        public bool Playing => Current == Phase.Play || Current == Phase.Countdown;
         public int FinalScore => Score;
 
         Canvas _canvas;
@@ -82,7 +100,26 @@ namespace PokretArena.Arcade
             ArcadeSfx.PlayMusic(0.4f);
             BuildScreen();
             Build();
+            if (Application.isMobilePlatform) Lighten();
             ShowReady();
+        }
+
+        /// <summary>
+        /// On the phone the pose tracking shares the processor with the drawing, so the drawing is kept light:
+        /// people other than the player cast no shadows, and skinning uses two bones per vertex.
+        /// </summary>
+        void Lighten()
+        {
+            QualitySettings.skinWeights = SkinWeights.TwoBones;
+            int off = 0;
+            foreach (var skin in FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (skin.transform.root.name.StartsWith("Player Character")) continue;
+                skin.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                skin.skinnedMotionVectors = false;
+                off++;
+            }
+            FileLog.Write($"[Arcade] Lighter drawing for the phone: shadows off on {off} skinned meshes");
         }
 
         /// <summary>Makes the game's own objects, once.</summary>
@@ -156,6 +193,36 @@ namespace PokretArena.Arcade
             UiKit.Place(_pause.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, -40f), new Vector2(1600f, 200f));
             Outlined(_pause, Look.TealDeep, 5f);
 
+            // The ring that fills while both hands are held above the head.
+            var ringBack = UiKit.Panel(root, "Hold Ring Back", new Color(0f, 0f, 0f, 0.3f), false);
+            ringBack.sprite = UiKit.Ring;
+            UiKit.Place(ringBack.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 250f), new Vector2(170f, 170f));
+            _holdRing = UiKit.Panel(ringBack.transform, "Hold Ring", Look.Orange, false);
+            _holdRing.sprite = UiKit.Ring;
+            _holdRing.type = Image.Type.Filled;
+            _holdRing.fillMethod = Image.FillMethod.Radial360;
+            _holdRing.fillOrigin = (int)Image.Origin360.Top;
+            UiKit.Fill(_holdRing.rectTransform);
+            _holdText = Look.Text(ringBack.transform, "", 40, Color.white);
+            UiKit.Place(_holdText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, -70f), new Vector2(900f, 60f));
+            Outlined(_holdText, Look.TealDeep, 4f);
+            ringBack.gameObject.SetActive(false);
+
+            // The pause menu, opened by holding both hands above the head.
+            var pause = Look.Glass(root, "Pause Menu", 40f, 0.92f);
+            _pauseMenu = Look.PlaceGlass(pause, new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(1000f, 560f));
+            var pauseTitle = Look.Text(_pauseMenu, "PAUZA", 80, Look.Teal);
+            UiKit.Place(pauseTitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(900f, 100f));
+            var pauseHint = Look.Text(_pauseMenu, "Pokaži rukom na gumb i drži, ili stisni šaku.", 30, Look.Ink);
+            UiKit.Place(pauseHint.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -150f), new Vector2(900f, 50f));
+            var resume = Look.Pill(_pauseMenu, "NASTAVI", Look.Green, Resume, 40, Look.Icon("play"));
+            Look.PlacePill(resume, new Vector2(0.5f, 0f), new Vector2(0f, 210f), new Vector2(440f, 110f));
+            var restart = Look.Pill(_pauseMenu, "ISPOČETKA", Color.white, () => { Resume(); Current = Phase.Results; StartCountdown(); }, 34, Look.Icon("play"));
+            Look.PlacePill(restart, new Vector2(0.5f, 0f), new Vector2(-230f, 50f), new Vector2(400f, 100f));
+            var quit = Look.Pill(_pauseMenu, "IZBORNIK", Color.white, ToMenu, 34, Look.Icon("games"));
+            Look.PlacePill(quit, new Vector2(0.5f, 0f), new Vector2(230f, 50f), new Vector2(400f, 100f));
+            _pauseMenu.parent.gameObject.SetActive(false);
+
             // The start card: the game's picture, what to do, and that it starts by itself when the player is seen.
             var card = Look.Glass(root, "Start Card", 40f, 0.9f);
             _card = Look.PlaceGlass(card, new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(1320f, 640f));
@@ -190,6 +257,8 @@ namespace PokretArena.Arcade
             Look.PlacePill(again, new Vector2(0.5f, 0f), new Vector2(-240f, 40f), new Vector2(440f, 120f));
             var back = Look.Pill(_results, "IZBORNIK", Color.white, ToMenu, 40, Look.Icon("games"));
             Look.PlacePill(back, new Vector2(0.5f, 0f), new Vector2(240f, 40f), new Vector2(440f, 120f));
+            _recording = Look.Text(_results, "", 24, new Color(0.3f, 0.45f, 0.42f));
+            UiKit.Place(_recording.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 172f), new Vector2(1000f, 36f));
             _resultsRoot.gameObject.SetActive(false);
         }
 
@@ -228,7 +297,8 @@ namespace PokretArena.Arcade
             BestCombo = 0;
             TimeLeft = RoundOverride ?? RoundSeconds;
             PlayTime = 0f;
-            Paused = false;
+            _leftPause = _menuPause = false;
+            _needHandsDown = true;
             RefreshHud();
             SetCursor(false);
             OnRoundStart();
@@ -261,11 +331,7 @@ namespace PokretArena.Arcade
             switch (Current)
             {
                 case Phase.Ready:
-                    _readyStatus.text = seen
-                        ? $"Vidim te! Počinjem za {Mathf.Max(0f, 2f - _visibleFor):0.0} s"
-                        : "Stani 2–3 metra od mobitela, da te kamera vidi cijelog";
-                    if ((seen && _visibleFor > 2f) || AutoStart) StartCountdown();
-                    else if (Time.unscaledTime - _readySince > 1f && TappedAnywhere()) StartCountdown();
+                    UpdateReady(seen);
                     break;
                 case Phase.Countdown:
                     _countdownLeft -= dt;
@@ -286,10 +352,14 @@ namespace PokretArena.Arcade
                     }
                     break;
                 case Phase.Play:
+                    if (_menuPause) break;
                     // When the player leaves, the game waits for them.
-                    if (!Paused && _hiddenFor > 1.5f && !AutoStart) Paused = true;
-                    if (Paused && _visibleFor > 0.6f) Paused = false;
-                    _pause.text = Paused ? "Vrati se ispred kamere" : "";
+                    if (!_leftPause && _hiddenFor > 1.5f && !AutoStart) _leftPause = true;
+                    if (_leftPause && _visibleFor > 0.6f) _leftPause = false;
+                    _pause.text = _leftPause ? "Vrati se ispred kamere" : "";
+                    // Both hands above the head, held, open the pause menu.
+                    if (HandsUpWanted) _needHandsDown = true;
+                    if (HoldHandsUp(PauseHold, HandsUpIsAMove ? "Drži za pauzu…" : "Pauza…", 0.6f)) OpenPauseMenu();
                     if (Paused) break;
                     PlayTime += dt;
                     TimeLeft -= dt;
@@ -298,6 +368,103 @@ namespace PokretArena.Arcade
                     RefreshHud();
                     break;
             }
+        }
+
+        /// <summary>
+        /// Before a round: both hands above the head start it. The first time on a camera the player is then asked to
+        /// raise only the right hand, because both hands up cannot tell left from right. That check never blocks: it is
+        /// skipped after a few seconds.
+        /// </summary>
+        void UpdateReady(bool seen)
+        {
+            var tracker = PoseTracker.Instance;
+            if (AutoStart) { StartCountdown(); return; }
+            if (_sideCheck)
+            {
+                float left = _sideCheckUntil - Time.unscaledTime;
+                _readyStatus.text = $"Sad digni samo DESNU ruku iznad glave… ({Mathf.CeilToInt(Mathf.Max(left, 0f))})";
+                SetHold(-1f, "Digni samo DESNU ruku");
+                if (tracker != null && tracker.FixSidesFromRaisedRightHand())
+                {
+                    _sideCheck = false;
+                    SetHold(-1f, null);
+                    ShowBanner(tracker.SwapSides ? "STRANE OKRENUTE!" : "STRANE SU DOBRE!", Look.Green, 1.2f);
+                    ArcadeSfx.Play(ArcadeSfx.Go, 0.6f);
+                    StartCountdown();
+                }
+                else if (left <= 0f)
+                {
+                    _sideCheck = false;
+                    SetHold(-1f, null);
+                    FileLog.Write("[Arcade] Side check skipped (no right hand raised in time)");
+                    StartCountdown();
+                }
+                return;
+            }
+            _readyStatus.text = !seen ? "Stani 2–3 metra od mobitela, da te kamera vidi cijelog"
+                : "Digni OBJE ruke iznad glave za početak";
+            if (HoldHandsUp(StartHold, "Počinjem…", 0f))
+            {
+                if (tracker != null && tracker.SidesUnchecked)
+                {
+                    _sideCheck = true;
+                    _sideCheckUntil = Time.unscaledTime + SideCheckSeconds;
+                    FileLog.Write("[Arcade] Asking for the right hand to check left and right");
+                }
+                else StartCountdown();
+            }
+            else if (Time.unscaledTime - _readySince > 1f && TappedAnywhere()) StartCountdown();
+        }
+
+        /// <summary>True once both hands have been held above the head for <paramref name="seconds"/>; shows a filling ring meanwhile.</summary>
+        bool HoldHandsUp(float seconds, string label, float showAfter)
+        {
+            bool up = Body.BothHandsUp;
+            if (!up) _needHandsDown = false;
+            if (!up || _needHandsDown)
+            {
+                _handsUpFor = 0f;
+                SetHold(0f, null);
+                return false;
+            }
+            _handsUpFor += Time.unscaledDeltaTime;
+            SetHold(_handsUpFor < showAfter ? 0f : _handsUpFor / seconds, label);
+            if (_handsUpFor < seconds) return false;
+            _handsUpFor = 0f;
+            _needHandsDown = true;
+            SetHold(0f, null);
+            return true;
+        }
+
+        /// <summary>Shows the hold ring filled to <paramref name="amount"/> (negative: just the label), or hides it.</summary>
+        void SetHold(float amount, string label)
+        {
+            bool show = label != null && amount != 0f;
+            var back = _holdRing.transform.parent.gameObject;
+            if (back.activeSelf != show) back.SetActive(show);
+            if (!show) return;
+            // Over the start card, above it; during play a little above the middle.
+            back.transform.SetAsLastSibling();
+            ((RectTransform)back.transform).anchoredPosition = new Vector2(0f, _cardRoot.gameObject.activeSelf ? 410f : 250f);
+            _holdRing.fillAmount = amount < 0f ? 1f : Mathf.Clamp01(amount);
+            _holdText.text = label;
+        }
+
+        void OpenPauseMenu()
+        {
+            _menuPause = true;
+            _pauseMenu.parent.gameObject.SetActive(true);
+            SetCursor(true);
+            ArcadeSfx.Play(ArcadeSfx.Tick, 0.8f);
+            FileLog.Write($"[Arcade] {GetType().Name} paused with both hands up");
+        }
+
+        void Resume()
+        {
+            _menuPause = false;
+            _needHandsDown = true;
+            _pauseMenu.parent.gameObject.SetActive(false);
+            SetCursor(Current != Phase.Play && Current != Phase.Countdown);
         }
 
         static bool TappedAnywhere() => Input.GetMouseButtonDown(0) || (Input.touchCount > 0 && Input.GetTouch(0).phase == TouchPhase.Began);
@@ -326,6 +493,10 @@ namespace PokretArena.Arcade
                 _resultBest.text = parts.Length > 1 ? parts[1] : "";
                 _resultScore.fontSize = parts[0].Length > 6 ? 96 : 150;
             }
+            PoseRecorder.Save();
+            var tracker = PoseTracker.Instance;
+            _recording.text = tracker != null && tracker.Simulated ? "" : PoseRecorder.On && PoseRecorder.FilePath != null
+                ? $"Snimka pokreta: uključena ({System.IO.Path.GetFileName(PoseRecorder.FilePath)}, samo brojevi, bez slike)" : "Snimka pokreta: isključena";
             _resultsRoot.gameObject.SetActive(true);
             _hud.gameObject.SetActive(false);
             _pause.text = "";
