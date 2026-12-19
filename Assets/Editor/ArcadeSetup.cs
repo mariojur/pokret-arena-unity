@@ -20,6 +20,7 @@ namespace PokretArena.EditorTools
         {
             ("MainMenu", typeof(ArcadeMenu)),
             ("Rez", typeof(SliceGame)),
+            ("Boks", typeof(BoxGame)),
         };
 
         [MenuItem("Pokret Arena/Složi igre (izbornik i arkade)")]
@@ -101,6 +102,9 @@ namespace PokretArena.EditorTools
 
         [MenuItem("Pokret Arena/Test: arkada Rez (simulirani igrač)")]
         static void TestSlice() => StartTest("Rez");
+
+        [MenuItem("Pokret Arena/Test: arkada Boks (simulirani igrač)")]
+        static void TestBox() => StartTest("Boks");
 
         static void StartTest(string scene)
         {

@@ -135,7 +135,7 @@ namespace PokretArena.Arcade
                     float shoulderX = -(simulator.BodyX + (side == 0 ? 0.19f : -0.19f)) * SimulatedScale;
                     float shoulderY = BodySpace.HipHeight + (0.48f + simulator.Lift) * SimulatedScale;
                     Vector3 d = target.Value - new Vector3(shoulderX, shoulderY, 0f);
-                    reach = new Vector3(-d.x, d.y, -0.15f);
+                    reach = new Vector3(-d.x, d.y, target.Value.z < -0.01f ? -0.9f : -0.15f);
                     // Steps sideways when the hand cannot reach.
                     if (!step.HasValue && Mathf.Abs(d.x) > 0.55f)
                         simulator.BodyX = Mathf.MoveTowards(simulator.BodyX, simulator.BodyX - Mathf.Sign(d.x) * 0.5f, dt * 1.5f);

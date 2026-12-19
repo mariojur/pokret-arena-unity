@@ -28,6 +28,7 @@ namespace PokretArena.Arcade
         readonly Vector3[] _handSpeed = new Vector3[2];
         readonly Vector3[] _handPrevious = new Vector3[2];
         readonly Vector3[] _hand = new Vector3[2];
+        readonly float[] _forward = new float[2], _forwardSpeed = new float[2];
         int _lastResult = -1;
         float _lastResultTime, _scale, _baseHipY = -1f, _visibleWeight;
         bool _hasScale;
@@ -47,6 +48,10 @@ namespace PokretArena.Arcade
         public Vector3 HandPrevious(int side) => _handPrevious[side];
         /// <summary>Metres per second.</summary>
         public Vector3 HandSpeed(int side) => _handSpeed[side];
+        /// <summary>How far the hand is in front of its shoulder towards the camera, in metres (MediaPipe's depth guess).</summary>
+        public float Forward(int side) => _forward[side];
+        /// <summary>Metres per second towards the camera; a straight punch is fast here but hardly moves in the picture.</summary>
+        public float ForwardSpeed(int side) => _forwardSpeed[side];
         public Vector3 Head => _joints[Nose] + Vector3.up * 0.05f;
         public Vector3 Hips => (_joints[LeftHip] + _joints[RightHip]) * 0.5f;
         public Vector3 Shoulders => (_joints[LeftShoulder] + _joints[RightShoulder]) * 0.5f;
@@ -131,6 +136,11 @@ namespace PokretArena.Arcade
                 _handPrevious[side] = Frame == 0 ? hand : _hand[side];
                 _hand[side] = hand;
                 Vector3 speed = (_hand[side] - _handPrevious[side]) / dt;
+                int shoulder = side == 0 ? LeftShoulder : RightShoulder;
+                float forward = tracker.Body[shoulder].z - tracker.Body[wrist].z;
+                float forwardSpeed = Frame == 0 ? 0f : (forward - _forward[side]) / dt;
+                _forward[side] = Mathf.Lerp(_forward[side], forward, 0.6f);
+                _forwardSpeed[side] = Mathf.Lerp(_forwardSpeed[side], forwardSpeed, 0.6f);
                 _handSpeed[side] = Vector3.Lerp(_handSpeed[side], speed, 0.7f);
             }
             Frame++;
