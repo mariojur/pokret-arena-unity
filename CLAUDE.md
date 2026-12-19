@@ -1,36 +1,36 @@
 # Pokret Arena
 
-Motion-controlled 3D sports games: the phone camera tracks the whole body and the picture goes to the TV.
+Motion-controlled 3D games: the phone camera tracks the whole body and the picture goes to the TV.
 Talk to Mario in simple Croatian, step by step. Code and comments are in English.
 
 ## Goal and rules
-- Football penalties first, then volleyball and athletics. It must look professional.
-- The genre is family games with body tracking, but everything must be original: no names, characters or looks copied from Kinect Sports, Nex Playground or KINHANK.
-- Target: iPhone 14 Pro Max under the TV, landscape, rear camera, AirPlay mirroring. Not yet known whether Mario's Toshiba TV supports AirPlay.
-- The player never touches the phone: menus will use a hand cursor (hover to select).
+- Five arcade body games in a bright neon look (Mario dropped football on 19.12.): Kristalni rez (slicing), Neon boks (punch and dodge), Zid ide (fit through a hole in a wall, 1 or 2 players), Ritam poza (poses on the beat), Svjetlosni tenis (swing to return).
+- The genre is family games with body tracking, but everything must be original: no names, characters or looks copied from other games (Kinect, Nex Playground, KINHANK, Wooshi, Fruit Ninja, Beat Saber, Just Dance...).
+- Target: iPhone 14 Pro Max under the TV, landscape, AirPlay mirroring.
+- The player never touches the phone: menus use a hand cursor (hold the hand on a button).
 - Everything must be free. The repository is public, so commit only assets that may be redistributed (CC0). Do not commit Mixamo or Asset Store files.
 - Never commit credentials, Unity licence files or `Screenshots/` (may contain the camera image).
 
 ## Running it
 1. Fresh clone only: `bash Tools/fetch-mediapipe.sh` (Git Bash). The MediaPipe package (290 MB) is not in git.
-2. Open the folder in Unity Hub with Unity 6000.7.0f1.
-3. Open `Assets/Scenes/MainMenu` (the game: menu, then Penali) and press Play. `PoseTest` (avatar mirrors the player) and `LookTest` (stadium preview) are older tools.
-4. Without a webcam: menu `Pokret Arena/Test: simulirani igrač (bez kamere)` adds a fake player; `Snimi sliku igre` saves a screenshot (only with the fake player or the test picture).
-5. Tracking tests (Play with the test picture, then run the menu item; results in `Temp/*.txt`): `Test: otpornost praćenja (slika)` (glitches, stops, scene loads, absence, button), `Test: kamere (prava kamera)` (needs no test picture: camera switch and restart), `Test: napravi video osobe` + `Test: golman prati video osobe` (a rendered person steps, jumps and raises the right hand through the real tracker; the keeper must follow).
-6. Orientation test: `Test: napravi sliku osobe` renders a person into `Temp/pose-test.png` (Play then uses it instead of the camera), press Play, run `Test: orijentacija (8 slučajeva)`; the result is in `Temp/orientation-test.txt`. `Test: makni sliku osobe` goes back to the camera.
+2. Open the folder in Unity Hub with Unity 6000.7.0f1. Unity Hub must be running and signed in, or Unity says "No valid Unity Editor license" (it is an MSIX app: `shell:AppsFolder\UnityTechnologies.UnityHub_2vrhnee42bhxm!UnityHub`).
+3. Open `Assets/Scenes/MainMenu` and press Play.
+4. Menu `Pokret Arena/Složi igre (izbornik i arkade)` rebuilds the menu and game scenes and the build list. The scenes hold only camera and systems; the games build everything else in code.
+5. Without a webcam: `Pokret Arena/Test: simulirani igrač (bez kamere)`, press Play, then `Test: arkada <Igra>`: the game's own bot plays a 25 s round; the result is in `Temp/arcade-test-<Igra>.txt`, pictures in `Screenshots/`. Also `Zid2` (two simulated players) and `RitamMiran`/`ZidMiran` (standing still must not score).
+6. Older tracking tests: `Test: otpornost praćenja (slika)`, `Test: kamere (prava kamera)`, `Test: orijentacija (8 slučajeva)` (need `Test: napravi sliku osobe` first; `Test: makni sliku osobe` goes back to the camera).
 
 ## Technology and code
-Unity 6 with URP and the Input System, MediaPipe Pose (MediaPipeUnityPlugin 0.16.3), MCP Unity for driving the editor.
-- `Assets/Scripts/Pose`: camera, pose tracking, smoothing, mirrored avatar.
-- `Assets/Scripts/Game`: main menu, the penalty game, the keeper driven by the body (`KeeperRig`), sounds made in code.
-- `Assets/Scripts/UI`: hand cursor (hold the hand on a button about 1 s), screen building, info overlay.
-- `Assets/Scripts/LookTest`: plays the penalty and takes the screenshots.
-- `Assets/Editor`: generates both scenes. Change the code there and rerun the menu `Pokret Arena`; manual scene edits are lost.
-  - `GameSetup`: menu `Pokret Arena/Složi igru`, builds MainMenu and Penali and sets the build to these two scenes.
-  - `PoseTestSetup`: project and iOS settings, PoseTest scene.
-  - `LookTest/`: stadium, football kits, kick and goalkeeper animations, lighting.
-- `Assets/ThirdParty`: Quaternius characters and animations, Poly Haven sky, all CC0.
-- `Tools/make-text-textures.ps1` draws the shirts and ad boards.
+Unity 6 with URP (bloom), MediaPipe Pose (MediaPipeUnityPlugin 0.16.3), MCP Unity for driving the editor.
+- `Assets/Scripts/Pose`: camera, pose tracking (`PoseTracker`, one for the whole app, can follow 2 people), simulator, log file.
+- `Assets/Scripts/Arcade`: the games.
+  - `BodySpace`: the player's joints in metres from the camera picture, scaled by the torso; world +x is the player's right, the player looks to +z. `Hand`, `HandSpeed`, `ForwardSpeed` (punch towards the camera, from MediaPipe depth), `Rise` (jump/duck).
+  - `ArcadeGame`: shared flow (start card, countdown, timed round, pause when the player leaves, results, best score), pop-ups, flash, shake. Each game fills in `Build`, `OnRoundStart`, `OnPlay` and a test bot (`IBotGame`, `IMultiBot`).
+  - `ArcadeStage` (neon stage, bloom), `NeonAvatar` (glowing player figure), `Neon` (materials and meshes from `Resources/Arcade`), `ArcadeSfx` (sounds and music made in code), `Sparks`.
+  - `ArcadeMenu`: the five game tiles and the settings.
+  - Games: `SliceGame`, `BoxGame`, `WallGame` (+ `WallShape`: poses, hole, fit), `RhythmGame`, `TennisGame`.
+- `Assets/Scripts/UI`: hand cursor (pulled towards nearby buttons), screen building, info overlay.
+- `Assets/Scripts/Game`: the old football game (Penali); out of the menu and the build. `Pokret Arena/Stari Penali: složi scenu` still builds it.
+- `Assets/Editor`: `ArcadeSetup` (arcade scenes and materials), `GameSetup` (old football and test menus), `PoseTestSetup` (project and iOS settings).
 
 ## Driving the open editor
 `node Tools/mcp-call.cjs '[["execute_menu_item",{"menuPath":"Assets/Refresh"}],["wait",20]]'`
@@ -39,33 +39,23 @@ Unity 6 with URP and the Input System, MediaPipe Pose (MediaPipeUnityPlugin 0.16
 
 ## iPhone build (no Mac)
 `.github/workflows/ios.yml`, started by hand: GameCI exports the Xcode project, a macOS runner builds an unsigned `.ipa`.
-Mario installs it with Sideloadly and a free Apple ID; it expires after 7 days.
+Mario installs it with Sideloadly and a free Apple ID; it expires after 7 days. The iPhone needs Developer Mode.
 Mario adds the secrets `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` on GitHub himself.
 
 ## Done
-- Body tracking. `PoseTracker` is one object for the whole app. Camera choice (menu, saved): rear ultra-wide (default), rear wide, front. Camera start tries each camera at 640x480 and 1280x720. Watchdogs restart the camera (no picture 2.5 s) and the tracking (no answer 2 s).
-- Picture orientation: phones report rotation and flipping unreliably, so the tracker tries all 8 ways (4 turns x flip) until a person is found upright, and remembers it per camera (menu button "OKRENI SLIKU" forgets it). A remembered way is never changed by glitches; only 5 s without anybody (while pictures arrive) or the button searches again. Calibration asks for the right hand to detect a mirror image. The game uses positions, not MediaPipe's left/right names, for the keeper's arms. Editor test: 8 of 8 orientations OK.
-- The preview shows exactly the picture that goes to MediaPipe.
-- Log file `pokret-log.txt` (status every 2 s, errors, camera values) in the app's documents; on the iPhone: Files > Na mom iPhoneu > Pokret Arena.
-- Main menu with the hand cursor: Penali, camera, left-right, info overlay. Settings buttons need a longer hold (2.2 s) so they do not change by accident.
-- Penali: player is the keeper (arms by IK, step sideways, jump, squat), 10 shots getting faster and more curved, saves by hand and body, crowd and sounds, score, results with "Igraj ponovo" / "Izbornik". Keeper steps are scaled by the player's torso (about 3 m per metre stepped); it calibrates itself from the first good pose. Calibration never blocks: "IGRAJ SVEJEDNO" after 8 s, or tap anywhere.
-- iOS build works (GitHub Actions, "iPhone app"); Mario installs with Sideloadly. The iPhone needs Developer Mode.
+- Tracking: camera choice (rear ultra-wide default, rear wide, front), 8-way picture orientation search remembered per camera, watchdogs that restart a stopped camera or tracking, log file `pokret-log.txt` (Files > Na mom iPhoneu > Pokret Arena).
+- Arcade menu and all five games, each tested in the editor with a simulated player (all 4/4, 60 FPS, no errors).
+- Zid ide for two players: the tracker looks for 2 people only in this game, keeps each in their place by hip position; the screen splits.
 
 ## Last worked on
-19.12. night: Mario's log of 02d10b0 showed tracking stuck after a scene load (picture turned again, then no new frames) and the front camera never starting. Fixed in a5f4686 (watchdogs, kept orientation, camera retries, camera choice) and 51d9b73 (keeper follows a real player, tested with a rendered moving person). Mario dislikes the graphics; that comes after the movement works.
+19.12.: Mario tried the football build: arms worked, legs/steps felt bad, the goal too wide, and he disliked the graphics and football. He asked for the five games above (and sent a Wooshi video showing a split-screen wall game for two as inspiration). Built and pushed: dc259d1 (menu, slicing), 2c35ae1 (boxing), 9e1fdcf (wall, 2 players), 90cea6c (rhythm), then tennis.
 
 ## Known problems and unknowns
-- The cause of the iPhone freeze after a scene load is unknown (no frames or no answers); the watchdogs restart whatever stopped. Check `restarts=` in pokret-log.txt.
-- If Unity says "No valid Unity Editor license", Unity Hub must be running and signed in (it is an MSIX app: `shell:AppsFolder\UnityTechnologies.UnityHub_2vrhnee42bhxm!UnityHub`).
-- Not yet tried on the iPhone: the ultra-wide camera, the 8-way search, jump and squat thresholds, the hand cursor, speed, AirPlay delay. Ask Mario for pokret-log.txt if something is wrong.
-- Keeper delay in the editor test is about 200 ms (smoothing plus tracking).
-- Step and jump strength (`KeeperRig` stepGain, lift thresholds) may need tuning for a real player at 2-3 m.
-- Text on the shirts is slightly distorted, and the boots are plain shapes.
+- Nothing of the arcade games has run on the iPhone yet: speed with bloom, two-person tracking cost, whether punches towards the camera are seen (MediaPipe depth), the hit timing of tennis.
+- The simulated player cannot lean or bend elbows; real players will score differently. Thresholds to tune from Mario's play: `SliceGame.CutSpeed`, `BoxGame` punch speeds, `WallShape.Fit`, tennis hit window.
 - `Assets/save scene.unity` is an empty scene saved by accident; Mario may delete it.
 
 ## Next steps, in order
-1. Mario tries the new build; tune tracking and difficulty from his feedback.
-2. Better keeper moves (dive animation blended with the body), replays, sound files (CC0).
-3. Volleyball, athletics.
-
-The earlier web prototype (`mariojur/pokret-arena`) is for reference only; Mario did not like its look.
+1. Mario tries the build; tune from his feedback and `pokret-log.txt`.
+2. Polish: screen transitions, menu tiles that open from where they were chosen, more sounds, a short how-to animation per game.
+3. Two players also in other games (boxing, rhythm).

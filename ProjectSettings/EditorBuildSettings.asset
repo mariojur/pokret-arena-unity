@@ -20,4 +20,7 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Ritam.unity
     guid: 7d68805e85a5ca44884a366f17569835
+  - enabled: 1
+    path: Assets/Scenes/Tenis.unity
+    guid: e0f5895b946a6e347a4cbf9451ecdbdc
   m_configObjects: {}

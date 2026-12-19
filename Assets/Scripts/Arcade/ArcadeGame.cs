@@ -367,6 +367,13 @@ namespace PokretArena.Arcade
             _flash.color = color;
         }
 
+        /// <summary>Moves the game camera, for games that need to see further.</summary>
+        protected void PlaceCamera(Vector3 position, Vector3 lookAt)
+        {
+            Stage.View.transform.position = _cameraHome = position;
+            Stage.View.transform.rotation = Quaternion.LookRotation(lookAt - position);
+        }
+
         protected void Shake(float amount) => _shake = Mathf.Max(_shake, amount);
 
         void UpdateEffects(float dt)
