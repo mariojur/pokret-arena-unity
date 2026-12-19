@@ -14,6 +14,11 @@ namespace PokretArena.Arcade
         public struct Theme
         {
             public Color sky, horizon, floor, gateA, gateB;
+            /// <summary>A sunny outdoor place instead of the neon stage.</summary>
+            public bool outdoor;
+            public Outdoor.Place place;
+
+            public static Theme Sunny(Outdoor.Place place) => new Theme { outdoor = true, place = place, gateA = Neon.Orange, gateB = Neon.Cyan };
 
             public static Theme Default => new Theme
             {
@@ -61,6 +66,13 @@ namespace PokretArena.Arcade
             var data = View.GetUniversalAdditionalCameraData();
             data.renderPostProcessing = true;
             data.antialiasing = AntialiasingMode.None;
+            if (theme.outdoor)
+            {
+                data.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+                Outdoor.Build(transform, theme.place, View, effects);
+                if (effects) AddGrade();
+                return;
+            }
             RenderSettings.fog = false;
             RenderSettings.ambientMode = AmbientMode.Flat;
             RenderSettings.ambientLight = new Color(0.35f, 0.3f, 0.5f);
@@ -179,6 +191,33 @@ namespace PokretArena.Arcade
             var colour = profile.Add<ColorAdjustments>(true);
             colour.saturation.Override(12f);
             colour.contrast.Override(8f);
+            volume.sharedProfile = profile;
+        }
+
+        /// <summary>Light post-processing for the sunny places: a little bloom on the brightest spots, warm colours, a soft vignette.</summary>
+        void AddGrade()
+        {
+            var go = new GameObject("Colour Grading");
+            go.transform.SetParent(transform, false);
+            var volume = go.AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.priority = 10f;
+            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            var bloom = profile.Add<Bloom>(true);
+            bloom.threshold.Override(1.05f);
+            bloom.intensity.Override(0.45f);
+            bloom.scatter.Override(0.6f);
+            bloom.highQualityFiltering.Override(false);
+            profile.Add<Tonemapping>(true).mode.Override(TonemappingMode.Neutral);
+            var vignette = profile.Add<Vignette>(true);
+            vignette.intensity.Override(0.16f);
+            vignette.smoothness.Override(0.5f);
+            var colour = profile.Add<ColorAdjustments>(true);
+            colour.saturation.Override(14f);
+            colour.contrast.Override(10f);
+            colour.postExposure.Override(0.15f);
+            var white = profile.Add<WhiteBalance>(true);
+            white.temperature.Override(6f);
             volume.sharedProfile = profile;
         }
 

@@ -25,7 +25,7 @@ namespace PokretArena.Arcade
         /// <summary>How many people the tracking looks for in this game.</summary>
         protected virtual int People => 1;
         /// <summary>The key under which the best score is kept.</summary>
-        protected virtual string BestKey => "best." + GetType().Name;
+        protected virtual string BestKey => "best." + SceneManager.GetActiveScene().name;
 
         protected ArcadeStage Stage { get; private set; }
         protected BodySpace Body { get; private set; }

@@ -39,6 +39,7 @@ namespace PokretArena.Game
         {
             var source = Source();
             source.pitch = pitch;
+            if (!Prefs.Sounds) return;
             source.PlayOneShot(clip, volume);
         }
 

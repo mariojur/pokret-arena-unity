@@ -96,7 +96,8 @@ namespace PokretArena.Arcade
                 _musicSource.loop = true;
                 _musicSource.clip = Music;
             }
-            _musicSource.volume = volume;
+            _musicVolume = volume;
+            _musicSource.volume = Prefs.Music ? volume : 0f;
             if (!_musicSource.isPlaying)
             {
                 _musicStart = AudioSettings.dspTime + 0.1;
@@ -104,9 +105,15 @@ namespace PokretArena.Arcade
             }
         }
 
+        static float _musicVolume = 0.4f;
+
+        /// <summary>Applies the music setting at once.</summary>
+        public static void RefreshMusic() => MusicVolume(_musicVolume);
+
         public static void MusicVolume(float volume)
         {
-            if (_musicSource != null) _musicSource.volume = volume;
+            _musicVolume = volume;
+            if (_musicSource != null) _musicSource.volume = Prefs.Music ? volume : 0f;
         }
 
         /// <summary>Seconds since the music started, on the sound clock; for things that happen on the beat.</summary>

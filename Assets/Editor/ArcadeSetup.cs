@@ -1,5 +1,8 @@
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using PokretArena.Arcade;
+using UnityEditor.Animations;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -15,7 +18,7 @@ namespace PokretArena.EditorTools
     {
         const string Folder = "Assets/Resources/Arcade";
 
-        /// <summary>Scene name and the game's component; the menu shows a tile for each game in <see cref="ArcadeMenu.Games"/>.</summary>
+        /// <summary>Scene name and the game's component; the menu shows a tile for each game in <see cref="GameCatalog.Games"/>.</summary>
         static readonly (string scene, System.Type game)[] Scenes =
         {
             ("MainMenu", typeof(ArcadeMenu)),
@@ -43,6 +46,7 @@ namespace PokretArena.EditorTools
                 GameSetup.BuildCamera(new Vector3(0f, 1.45f, -3.3f), new Vector3(0f, 1.25f, 1f), 52f);
                 GameSetup.AddSystems();
                 new GameObject(Scenes[i].scene).AddComponent(Scenes[i].game);
+                if (Scenes[i].scene == "MainMenu") MenuPeople();
                 EditorSceneManager.SaveScene(scene, path);
                 list[i] = new EditorBuildSettingsScene(path, true);
             }
@@ -52,9 +56,73 @@ namespace PokretArena.EditorTools
             Debug.Log("[Arcade] Menu and games built: " + string.Join(", ", System.Array.ConvertAll(Scenes, s => s.scene)));
         }
 
+        /// <summary>Two cheerful people on the beach behind the menu: one dances, one shadow-boxes.</summary>
+        static void MenuPeople()
+        {
+            var library = AssetDatabase.LoadAllAssetsAtPath(LookTestSetup.Models + "/Animations/UAL1_Standard.fbx").OfType<AnimationClip>().ToDictionary(clip => clip.name);
+            var root = new GameObject("Menu People").transform;
+
+            var female = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Female_FullBody.fbx");
+            var dancer = LookTestSetup.BuildPlayer("Menu Dancer", female, "Female", "T_Superhero_Female_Light_BaseColor", "Hair_Buns", new Color(0.35f, 0.2f, 0.1f), "None",
+                new Color(0.12f, 0.42f, 0.36f), Color.white, new Color(0.95f, 0.45f, 0.3f));
+            Shirt(dancer, new Color(1f, 0.55f, 0.35f));
+            dancer.runtimeAnimatorController = LookTestSetup.BuildController("MenuDancer", new Dictionary<string, AnimationClip> { ["Dance"] = library["Dance_Loop"] });
+            dancer.transform.SetParent(root, false);
+            dancer.transform.localPosition = new Vector3(-4.5f, 0f, 2.6f);
+            dancer.transform.localRotation = Quaternion.Euler(0f, -25f, 0f);
+
+            var male = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Male_FullBody.fbx");
+            var boxer = LookTestSetup.BuildPlayer("Menu Boxer", male, "MaleDark", "T_Superhero_Male_Dark", "Hair_Buzzed", new Color(0.07f, 0.05f, 0.04f), "None",
+                new Color(0.15f, 0.2f, 0.3f), Color.white, new Color(0.2f, 0.7f, 0.55f));
+            Shirt(boxer, new Color(0.2f, 0.65f, 0.55f));
+            // Jab, cross, a moment of rest, and again.
+            var controller = LookTestSetup.BuildController("MenuBoxer", new Dictionary<string, AnimationClip>
+            {
+                ["Jab"] = library["Punch_Jab"],
+                ["Cross"] = library["Punch_Cross"],
+                ["Rest"] = library["Idle_Loop"],
+            });
+            var states = controller.layers[0].stateMachine.states.ToDictionary(s => s.state.name, s => s.state);
+            void Then(string from, string to, float exit)
+            {
+                var move = states[from].AddTransition(states[to]);
+                move.hasExitTime = true;
+                move.exitTime = exit;
+                move.duration = 0.15f;
+            }
+            Then("Jab", "Cross", 0.8f);
+            Then("Cross", "Rest", 0.85f);
+            Then("Rest", "Jab", 0.35f);
+            controller.layers[0].stateMachine.defaultState = states["Jab"];
+            boxer.runtimeAnimatorController = controller;
+            boxer.transform.SetParent(root, false);
+            boxer.transform.localPosition = new Vector3(4.5f, 0f, 2.6f);
+            boxer.transform.localRotation = Quaternion.Euler(0f, 25f, 0f);
+        }
+
+        /// <summary>A plain coloured shirt instead of the football jersey picture.</summary>
+        static void Shirt(Animator person, Color color)
+        {
+            foreach (var part in person.GetComponentsInChildren<SkinnedMeshRenderer>())
+                if (part.name == "Jersey")
+                {
+                    var material = part.sharedMaterial;
+                    material.SetTexture("_BaseMap", null);
+                    material.SetColor("_BaseColor", color);
+                    EditorUtility.SetDirty(material);
+                }
+        }
+
         static void MakeMaterials()
         {
             Directory.CreateDirectory(Folder);
+            var sky = AssetDatabase.LoadAssetAtPath<Cubemap>("Assets/ThirdParty/PolyHaven/kloofendal_43d_clear_puresky_2k.hdr");
+            Save("Sky", "Skybox/Cubemap", m =>
+            {
+                m.SetTexture("_Tex", sky);
+                m.SetFloat("_Exposure", 1.1f);
+                m.SetFloat("_Rotation", 200f);
+            });
             Save("Glow", "Universal Render Pipeline/Unlit", m => { });
             Save("Fade", "Universal Render Pipeline/Unlit", m => Transparent(m, BlendMode.SrcAlpha, BlendMode.OneMinusSrcAlpha, 0f));
             Save("Additive", "Universal Render Pipeline/Particles/Unlit", m =>
@@ -101,6 +169,13 @@ namespace PokretArena.EditorTools
                 setup(material);
                 EditorUtility.SetDirty(material);
             }
+        }
+
+        [MenuItem("Pokret Arena/Test: izbornik (slike svih stranica)")]
+        static void TourMenu()
+        {
+            if (!Application.isPlaying) { Debug.LogWarning("[Arcade] Press Play in the menu first"); return; }
+            new GameObject("Menu Tour").AddComponent<MenuTour>();
         }
 
         [MenuItem("Pokret Arena/Test: arkada Rez (simulirani igrač)")]

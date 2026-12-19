@@ -1,0 +1,374 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace PokretArena.Arcade
+{
+    /// <summary>
+    /// Sunny outdoor places for the games, built in code from simple shapes: a beach with the sea and palms,
+    /// a garden with a pergola, an athletics track with stands and mountains. The sky is a free photo (Poly Haven).
+    /// The player stands at the origin and looks towards +z.
+    /// </summary>
+    public static class Outdoor
+    {
+        public enum Place { Beach, Garden, Track }
+
+        static readonly Dictionary<(Color, float, bool), Material> Matte = new Dictionary<(Color, float, bool), Material>();
+        static Material _lit;
+
+        /// <summary>A lit, non-glowing material; shared by colour.</summary>
+        public static Material Paint(Color color, float smoothness = 0.15f, bool twoSided = false)
+        {
+            var key = (color, smoothness, twoSided);
+            if (Matte.TryGetValue(key, out var material) && material != null) return material;
+            if (_lit == null) _lit = Resources.Load<Material>("Arcade/Lit");
+            material = _lit != null ? new Material(_lit) : new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            material.SetColor("_BaseColor", color);
+            material.SetFloat("_Smoothness", smoothness);
+            material.SetFloat("_Metallic", 0f);
+            material.SetColor("_EmissionColor", Color.black);
+            material.DisableKeyword("_EMISSION");
+            material.SetFloat("_EnvironmentReflections", 0f);
+            material.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+            if (twoSided) material.SetFloat("_Cull", (float)CullMode.Off);
+            Matte[key] = material;
+            return material;
+        }
+
+        /// <summary>A textured lit material.</summary>
+        public static Material Painted(Texture texture, Color tint, float smoothness = 0.1f, float tiles = 1f)
+        {
+            var material = new Material(Paint(tint, smoothness));
+            material.SetTexture("_BaseMap", texture);
+            material.SetTextureScale("_BaseMap", new Vector2(tiles, tiles));
+            return material;
+        }
+
+        public static GameObject Solid(string name, Mesh mesh, Material material, Transform parent, Vector3 position, Vector3 scale, Quaternion? rotation = null, bool shadow = true)
+        {
+            var go = Neon.Shape(name, mesh, material, parent);
+            go.transform.localPosition = position;
+            go.transform.localScale = scale;
+            go.transform.localRotation = rotation ?? Quaternion.identity;
+            var renderer = go.GetComponent<MeshRenderer>();
+            renderer.shadowCastingMode = shadow ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            renderer.receiveShadows = true;
+            return go;
+        }
+
+        /// <summary>Light, sky, fog and the place itself.</summary>
+        public static void Build(Transform root, Place place, Camera view, bool lights = true)
+        {
+            if (lights) Lights(root, view);
+            var random = new System.Random(7);
+            switch (place)
+            {
+                case Place.Beach: Beach(root, random); break;
+                case Place.Garden: Garden(root, random); break;
+                case Place.Track: Track(root, random); break;
+            }
+        }
+
+        static void Lights(Transform root, Camera view)
+        {
+            var sky = Resources.Load<Material>("Arcade/Sky");
+            if (sky != null)
+            {
+                RenderSettings.skybox = sky;
+                view.clearFlags = CameraClearFlags.Skybox;
+            }
+            else
+            {
+                view.clearFlags = CameraClearFlags.SolidColor;
+                view.backgroundColor = new Color(0.55f, 0.78f, 0.95f);
+            }
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.68f, 0.8f, 0.95f);
+            RenderSettings.ambientEquatorColor = new Color(0.66f, 0.68f, 0.66f);
+            RenderSettings.ambientGroundColor = new Color(0.45f, 0.42f, 0.34f);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = new Color(0.74f, 0.86f, 0.96f);
+            RenderSettings.fogStartDistance = 60f;
+            RenderSettings.fogEndDistance = 420f;
+
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.transform.SetParent(root, false);
+            sun.type = LightType.Directional;
+            sun.color = new Color(1f, 0.95f, 0.84f);
+            sun.intensity = 1.9f;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.6f;
+            sun.transform.rotation = Quaternion.Euler(48f, -30f, 0f);
+            RenderSettings.sun = sun;
+            var fill = new GameObject("Fill").AddComponent<Light>();
+            fill.transform.SetParent(root, false);
+            fill.type = LightType.Directional;
+            fill.color = new Color(0.8f, 0.9f, 1f);
+            fill.intensity = 0.55f;
+            fill.shadows = LightShadows.None;
+            fill.transform.rotation = Quaternion.Euler(20f, 160f, 0f);
+        }
+
+        // ---------- Places ----------
+
+        static void Beach(Transform root, System.Random random)
+        {
+            var sand = Painted(Noise(new Color(0.96f, 0.87f, 0.68f), new Color(0.9f, 0.78f, 0.58f), 0.5f), Color.white, 0.05f, 14f);
+            Solid("Sand", Neon.Quad, sand, root, new Vector3(0f, 0f, 12f), new Vector3(90f, 60f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            // The sea starts behind the play area and reaches the horizon; it is smooth, so the sun shines in it.
+            var sea = Paint(new Color(0.1f, 0.6f, 0.75f), 0.92f);
+            Solid("Sea", Neon.Quad, sea, root, new Vector3(0f, -0.05f, 240f), new Vector3(900f, 440f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            Solid("Shallow", Neon.Quad, Paint(new Color(0.35f, 0.82f, 0.82f), 0.85f), root, new Vector3(0f, -0.02f, 44f), new Vector3(140f, 6f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            Solid("Foam", Neon.Quad, Paint(new Color(1f, 1f, 1f), 0.4f), root, new Vector3(0f, 0.005f, 41.2f), new Vector3(140f, 0.6f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+
+            // Islands on the horizon.
+            var hill = Paint(new Color(0.35f, 0.6f, 0.4f));
+            Solid("Island", Neon.Sphere, hill, root, new Vector3(-70f, -8f, 260f), new Vector3(120f, 30f, 60f), null, false);
+            Solid("Island", Neon.Sphere, Paint(new Color(0.42f, 0.66f, 0.48f)), root, new Vector3(90f, -10f, 300f), new Vector3(160f, 34f, 70f), null, false);
+
+            // Palms on both sides and behind, leaning out of the way of the play area.
+            float[] xs = { -7.5f, -10f, -6f, 8f, 10.5f, 6.5f, -14f, 14f };
+            float[] zs = { 4f, 12f, 22f, 5f, 14f, 24f, 30f, 32f };
+            for (int i = 0; i < xs.Length; i++)
+            {
+                float lean = Mathf.Sign(xs[i]) * (8f + (float)random.NextDouble() * 10f);
+                Palm(root, new Vector3(xs[i], 0f, zs[i]), 4.5f + (float)random.NextDouble() * 2.5f, lean, (float)random.NextDouble() * 360f);
+            }
+            Bushes(root, random, 10, 6f, 13f, 2f, 26f);
+            Umbrella(root, new Vector3(-5.2f, 0f, 9f), new Color(1f, 0.45f, 0.3f));
+            Umbrella(root, new Vector3(5.6f, 0f, 16f), new Color(1f, 0.8f, 0.25f));
+        }
+
+        static void Garden(Transform root, System.Random random)
+        {
+            var grass = Painted(Noise(new Color(0.48f, 0.74f, 0.33f), new Color(0.38f, 0.64f, 0.27f), 0.9f), Color.white, 0.05f, 20f);
+            Solid("Grass", Neon.Quad, grass, root, new Vector3(0f, 0f, 30f), new Vector3(120f, 100f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            Solid("Path", Neon.Quad, Paint(new Color(0.88f, 0.8f, 0.66f)), root, new Vector3(0f, 0.01f, 6f), new Vector3(4.5f, 16f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+
+            // A wooden pergola over the play area, with leaves on top.
+            var wood = Paint(new Color(0.72f, 0.5f, 0.32f), 0.2f);
+            foreach (float x in new[] { -3.2f, 3.2f })
+                foreach (float z in new[] { 2.5f, 8.5f })
+                    Solid("Post", Neon.Cube, wood, root, new Vector3(x, 1.75f, z), new Vector3(0.22f, 3.5f, 0.22f));
+            foreach (float z in new[] { 2.5f, 8.5f }) Solid("Beam", Neon.Cube, wood, root, new Vector3(0f, 3.55f, z), new Vector3(7.2f, 0.2f, 0.26f));
+            for (int i = 0; i < 8; i++)
+                Solid("Slat", Neon.Cube, wood, root, new Vector3(0f, 3.72f, 2.2f + i * 0.9f), new Vector3(7.6f, 0.1f, 0.14f));
+            var vine = Paint(new Color(0.3f, 0.62f, 0.3f));
+            for (int i = 0; i < 26; i++)
+            {
+                float x = ((float)random.NextDouble() * 2f - 1f) * 3.6f, z = 2f + (float)random.NextDouble() * 7f;
+                float s = 0.5f + (float)random.NextDouble() * 0.6f;
+                Solid("Vine", Neon.Sphere, i % 3 == 0 ? Paint(new Color(0.42f, 0.72f, 0.34f)) : vine, root, new Vector3(x, 3.85f, z), new Vector3(s * 1.4f, s * 0.5f, s), null, true);
+            }
+            // Flowers along the sides.
+            Color[] flowers = { new Color(1f, 0.45f, 0.5f), new Color(1f, 0.8f, 0.25f), new Color(0.95f, 0.95f, 1f), new Color(0.75f, 0.5f, 1f) };
+            for (int i = 0; i < 40; i++)
+            {
+                float side = i % 2 == 0 ? -1f : 1f;
+                float x = side * (4f + (float)random.NextDouble() * 4f), z = 1f + (float)random.NextDouble() * 20f;
+                Solid("Flower", Neon.Sphere, Paint(flowers[i % flowers.Length], 0.3f), root, new Vector3(x, 0.35f, z), Vector3.one * 0.28f, null, false);
+            }
+            Bushes(root, random, 16, 5f, 14f, 0f, 30f);
+            float[] xs = { -9f, 9f, -13f, 12f, -6f, 7f };
+            float[] zs = { 10f, 12f, 22f, 24f, 30f, 32f };
+            for (int i = 0; i < xs.Length; i++) Palm(root, new Vector3(xs[i], 0f, zs[i]), 5f + i % 3, Mathf.Sign(xs[i]) * 10f, i * 50f);
+            Hills(root, random);
+        }
+
+        static void Track(Transform root, System.Random random)
+        {
+            var grass = Painted(Noise(new Color(0.42f, 0.7f, 0.32f), new Color(0.36f, 0.62f, 0.28f), 0.9f), Color.white, 0.05f, 30f);
+            Solid("Field", Neon.Quad, grass, root, new Vector3(0f, -0.01f, 60f), new Vector3(200f, 240f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            // The running track: red lanes with white lines, going straight ahead into the distance.
+            var red = Painted(Noise(new Color(0.82f, 0.3f, 0.24f), new Color(0.74f, 0.26f, 0.2f), 0.3f), Color.white, 0.05f, 4f);
+            Solid("Track", Neon.Quad, red, root, new Vector3(0f, 0f, 60f), new Vector3(9.6f, 180f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            var line = Paint(Color.white, 0.3f);
+            for (int i = 0; i <= 6; i++)
+                Solid("Lane", Neon.Quad, line, root, new Vector3(-4.8f + i * 1.6f, 0.005f, 60f), new Vector3(0.06f, 180f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            // Stands with a colourful crowd on both sides.
+            Color[] crowd = { new Color(1f, 0.4f, 0.35f), new Color(0.3f, 0.55f, 1f), new Color(1f, 0.85f, 0.3f), Color.white, new Color(0.4f, 0.8f, 0.5f), new Color(0.95f, 0.5f, 0.8f) };
+            var concrete = Paint(new Color(0.82f, 0.84f, 0.88f));
+            foreach (float side in new[] { -1f, 1f })
+            {
+                for (int step = 0; step < 6; step++)
+                {
+                    float x = side * (9f + step * 1.1f);
+                    Solid("Stand", Neon.Cube, concrete, root, new Vector3(x, 0.3f + step * 0.6f, 60f), new Vector3(1.1f, 0.6f + step * 1.2f, 160f), null, false);
+                    for (int k = 0; k < 40; k++)
+                    {
+                        float z = -15f + k * 4f + (float)random.NextDouble() * 2f;
+                        Solid("Fan", Neon.Sphere, Paint(crowd[random.Next(crowd.Length)], 0.2f), root,
+                            new Vector3(x, 0.95f + step * 1.2f, z), new Vector3(0.5f, 0.7f, 0.5f), null, false);
+                    }
+                }
+                Solid("Roof", Neon.Cube, Paint(new Color(0.15f, 0.45f, 0.4f)), root, new Vector3(side * 13f, 8.5f, 60f), new Vector3(8f, 0.3f, 160f), Quaternion.Euler(0f, 0f, side * -8f), false);
+            }
+            // Mountains far away, with snow on top.
+            for (int i = 0; i < 7; i++)
+            {
+                float x = -240f + i * 80f + (float)random.NextDouble() * 30f, h = 60f + (float)random.NextDouble() * 60f;
+                var mountain = Solid("Mountain", Cone, Paint(new Color(0.45f, 0.58f, 0.62f)), root, new Vector3(x, 0f, 380f), new Vector3(110f, h, 90f), null, false);
+                Solid("Snow", Cone, Paint(new Color(0.96f, 0.97f, 1f)), mountain.transform, new Vector3(0f, 0.72f, 0f), new Vector3(0.3f, 0.28f, 0.3f), null, false);
+            }
+            Hills(root, random);
+        }
+
+        static void Hills(Transform root, System.Random random)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                float x = -160f + i * 64f + (float)random.NextDouble() * 20f;
+                Solid("Hill", Neon.Sphere, Paint(Color.Lerp(new Color(0.4f, 0.64f, 0.4f), new Color(0.5f, 0.7f, 0.45f), (float)random.NextDouble())), root,
+                    new Vector3(x, -14f, 200f + (float)random.NextDouble() * 40f), new Vector3(90f, 50f, 60f), null, false);
+            }
+        }
+
+        static void Bushes(Transform root, System.Random random, int count, float near, float far, float zMin, float zMax)
+        {
+            var leaf = Paint(new Color(0.3f, 0.6f, 0.32f));
+            var light = Paint(new Color(0.42f, 0.7f, 0.36f));
+            for (int i = 0; i < count; i++)
+            {
+                float side = i % 2 == 0 ? -1f : 1f;
+                var at = new Vector3(side * (near + (float)random.NextDouble() * (far - near)), 0f, zMin + (float)random.NextDouble() * (zMax - zMin));
+                for (int k = 0; k < 3; k++)
+                {
+                    float s = 0.8f + (float)random.NextDouble() * 0.7f;
+                    Solid("Bush", Neon.Sphere, k == 1 ? light : leaf, root, at + new Vector3((k - 1) * 0.6f, s * 0.35f, (float)random.NextDouble() * 0.4f), new Vector3(s, s * 0.8f, s), null, true);
+                }
+            }
+        }
+
+        // ---------- Things ----------
+
+        /// <summary>A palm: a curved trunk of rings and a crown of drooping fronds.</summary>
+        public static Transform Palm(Transform root, Vector3 at, float height, float lean, float turn)
+        {
+            var palm = new GameObject("Palm").transform;
+            palm.SetParent(root, false);
+            palm.localPosition = at;
+            palm.localRotation = Quaternion.Euler(0f, turn, 0f);
+            var bark = Paint(new Color(0.62f, 0.47f, 0.32f), 0.1f);
+            var barkDark = Paint(new Color(0.52f, 0.38f, 0.26f), 0.1f);
+            const int segments = 9;
+            Vector3 point = Vector3.zero;
+            Vector3 up = Vector3.up;
+            float step = height / segments;
+            for (int i = 0; i < segments; i++)
+            {
+                // The trunk bends more towards the top.
+                float bend = lean * (i + 1f) / segments;
+                Vector3 direction = Quaternion.Euler(0f, 0f, -bend) * Vector3.up;
+                Vector3 next = point + direction * step;
+                float width = Mathf.Lerp(0.36f, 0.22f, i / (float)segments);
+                var piece = Solid("Trunk", Neon.Cylinder, i % 2 == 0 ? bark : barkDark, palm, (point + next) * 0.5f, new Vector3(width, step * 0.55f, width), Quaternion.FromToRotation(Vector3.up, direction));
+                point = next;
+                up = direction;
+            }
+            var crown = new GameObject("Crown").transform;
+            crown.SetParent(palm, false);
+            crown.localPosition = point;
+            var frond = Paint(new Color(0.26f, 0.6f, 0.3f), 0.25f, true);
+            var frondLight = Paint(new Color(0.38f, 0.7f, 0.34f), 0.25f, true);
+            for (int i = 0; i < 9; i++)
+            {
+                var leaf = Solid("Frond", Frond, i % 2 == 0 ? frond : frondLight, crown, Vector3.zero, Vector3.one * (2.3f + (i % 3) * 0.3f),
+                    Quaternion.Euler(0f, i * 40f + (i % 2) * 12f, -8f + (i % 3) * 10f));
+            }
+            var nut = Paint(new Color(0.45f, 0.32f, 0.18f), 0.3f);
+            for (int i = 0; i < 3; i++)
+                Solid("Coconut", Neon.Sphere, nut, crown, Quaternion.Euler(0f, i * 120f, 0f) * new Vector3(0.16f, -0.2f, 0f), Vector3.one * 0.24f);
+            return palm;
+        }
+
+        static void Umbrella(Transform root, Vector3 at, Color color)
+        {
+            var umbrella = new GameObject("Umbrella").transform;
+            umbrella.SetParent(root, false);
+            umbrella.localPosition = at;
+            Solid("Pole", Neon.Cylinder, Paint(Color.white, 0.4f), umbrella, new Vector3(0f, 1.2f, 0f), new Vector3(0.06f, 1.2f, 0.06f));
+            Solid("Shade", Cone, Paint(color, 0.3f, true), umbrella, new Vector3(0f, 2.15f, 0f), new Vector3(2.6f, 0.55f, 2.6f));
+        }
+
+        // ---------- Meshes and textures ----------
+
+        static Mesh _frond, _cone;
+
+        /// <summary>A palm frond one unit long: a spine that arches down, with leaflets on both sides.</summary>
+        public static Mesh Frond => _frond != null ? _frond : _frond = MakeFrond();
+        /// <summary>A cone with its base at y = 0 and its tip at y = 1, radius 0.5.</summary>
+        public static Mesh Cone => _cone != null ? _cone : _cone = MakeCone(24);
+
+        static Mesh MakeFrond()
+        {
+            const int steps = 14;
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            Vector3 Spine(float t) => new Vector3(t, 0.35f * t - 0.75f * t * t, 0f);
+            for (int i = 0; i < steps; i++)
+            {
+                float t0 = i / (float)steps, t1 = (i + 1f) / steps;
+                Vector3 a = Spine(t0), b = Spine(t1);
+                // Leaflets grow longest in the middle and point forward and down.
+                float length = 0.32f * Mathf.Sin(Mathf.PI * Mathf.Lerp(0.08f, 1f, t0));
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    Vector3 tip = Vector3.Lerp(a, b, 0.5f) + new Vector3(length * 0.45f, -length * 0.35f, side * length);
+                    int start = vertices.Count;
+                    vertices.Add(a);
+                    vertices.Add(b);
+                    vertices.Add(tip);
+                    if (side > 0) triangles.AddRange(new[] { start, start + 1, start + 2 });
+                    else triangles.AddRange(new[] { start, start + 2, start + 1 });
+                }
+            }
+            var mesh = new Mesh { name = "Frond" };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        static Mesh MakeCone(int sides)
+        {
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            for (int i = 0; i < sides; i++)
+            {
+                float a0 = i * Mathf.PI * 2f / sides, a1 = (i + 1) * Mathf.PI * 2f / sides;
+                Vector3 p0 = new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0)) * 0.5f, p1 = new Vector3(Mathf.Cos(a1), 0f, Mathf.Sin(a1)) * 0.5f;
+                int start = vertices.Count;
+                vertices.Add(p0);
+                vertices.Add(Vector3.up);
+                vertices.Add(p1);
+                triangles.AddRange(new[] { start, start + 1, start + 2 });
+            }
+            var mesh = new Mesh { name = "Cone" };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>A soft speckled texture between two colours, for sand, grass and track.</summary>
+        public static Texture2D Noise(Color a, Color b, float grain, int size = 256)
+        {
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Repeat };
+            var random = new System.Random(size + (int)(grain * 100));
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    float soft = Mathf.PerlinNoise(x * 0.04f, y * 0.04f) * 0.6f + Mathf.PerlinNoise(x * 0.15f + 20f, y * 0.15f) * 0.4f;
+                    float speck = (float)random.NextDouble() * grain * 0.35f;
+                    pixels[y * size + x] = Color.Lerp(a, b, Mathf.Clamp01(soft + speck - grain * 0.15f));
+                }
+            texture.SetPixels32(pixels);
+            texture.Apply(true);
+            return texture;
+        }
+    }
+}
