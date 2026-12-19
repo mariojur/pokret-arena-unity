@@ -21,6 +21,11 @@ namespace PokretArena.Arcade
         public const float HipHeight = 1f;
 
         public static BodySpace Instance { get; private set; }
+        /// <summary>The second person, in games for two.</summary>
+        public static BodySpace Second { get; private set; }
+
+        /// <summary>0 for the tracker's first person, 1 for the second.</summary>
+        public int person;
 
         readonly Vector3[] _joints = new Vector3[PoseTracker.LandmarkCount];
         readonly Vector3[] _previous = new Vector3[PoseTracker.LandmarkCount];
@@ -64,21 +69,36 @@ namespace PokretArena.Arcade
             return new GameObject("Body Space").AddComponent<BodySpace>();
         }
 
+        public static BodySpace EnsureSecond()
+        {
+            if (Second != null) return Second;
+            var go = new GameObject("Body Space 2");
+            go.SetActive(false);
+            var body = go.AddComponent<BodySpace>();
+            body.person = 1;
+            go.SetActive(true);
+            return body;
+        }
+
         void Awake()
         {
-            Instance = this;
+            if (person == 0) Instance = this;
+            else Second = this;
             for (int i = 0; i < _joints.Length; i++) _joints[i] = new Vector3(0f, HipHeight, 0f);
         }
 
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
+            if (Second == this) Second = null;
         }
 
         void Update()
         {
             var tracker = PoseTracker.Instance;
-            bool seen = tracker != null && tracker.HasPose && Mathf.Min(tracker.Visibility[LeftShoulder], tracker.Visibility[RightShoulder]) > 0.4f;
+            bool has = tracker != null && (person == 0 ? tracker.HasPose : tracker.HasSecond);
+            var visibility = tracker == null ? null : person == 0 ? tracker.Visibility : tracker.Visibility2;
+            bool seen = has && Mathf.Min(visibility[LeftShoulder], visibility[RightShoulder]) > 0.4f;
             Visible = seen;
             _visibleWeight = Mathf.MoveTowards(_visibleWeight, seen ? 1f : 0f, Time.deltaTime * 4f);
             if (seen && tracker.ResultId != _lastResult) Read(tracker);
@@ -92,7 +112,9 @@ namespace PokretArena.Arcade
             _lastResultTime = now;
             FrameTime = dt;
 
-            var p = tracker.Picture;
+            var p = person == 0 ? tracker.Picture : tracker.Picture2;
+            var seenAt = person == 0 ? tracker.Visibility : tracker.Visibility2;
+            var depth = person == 0 ? tracker.Body : tracker.Body2;
             // Picture values are shares of the width and the height; the width is longer.
             float aspect = 1f;
             var picture = tracker.PreviewTexture;
@@ -100,7 +122,7 @@ namespace PokretArena.Arcade
 
             Vector2 hips = (p[LeftHip] + p[RightHip]) * 0.5f, shoulders = (p[LeftShoulder] + p[RightShoulder]) * 0.5f;
             float torso = new Vector2((shoulders.x - hips.x) * aspect, shoulders.y - hips.y).magnitude;
-            bool hipsSeen = Mathf.Min(tracker.Visibility[LeftHip], tracker.Visibility[RightHip]) > 0.3f;
+            bool hipsSeen = Mathf.Min(seenAt[LeftHip], seenAt[RightHip]) > 0.3f;
             if (hipsSeen && torso > 0.03f)
             {
                 float scale = TorsoMetres / torso;
@@ -132,12 +154,12 @@ namespace PokretArena.Arcade
                 int finger = wrist == LeftWrist ? LeftIndex : RightIndex, elbow = wrist == LeftWrist ? LeftElbow : RightElbow;
                 Vector3 along = (_joints[wrist] - _joints[elbow]);
                 Vector3 hand = _joints[wrist] + (along.sqrMagnitude > 1e-4f ? along.normalized * 0.07f : Vector3.zero);
-                if (tracker.Visibility[finger] > 0.5f) hand = Vector3.Lerp(hand, _joints[finger], 0.5f);
+                if (seenAt[finger] > 0.5f) hand = Vector3.Lerp(hand, _joints[finger], 0.5f);
                 _handPrevious[side] = Frame == 0 ? hand : _hand[side];
                 _hand[side] = hand;
                 Vector3 speed = (_hand[side] - _handPrevious[side]) / dt;
                 int shoulder = side == 0 ? LeftShoulder : RightShoulder;
-                float forward = tracker.Body[shoulder].z - tracker.Body[wrist].z;
+                float forward = depth[shoulder].z - depth[wrist].z;
                 float forwardSpeed = Frame == 0 ? 0f : (forward - _forward[side]) / dt;
                 _forward[side] = Mathf.Lerp(_forward[side], forward, 0.6f);
                 _forwardSpeed[side] = Mathf.Lerp(_forwardSpeed[side], forwardSpeed, 0.6f);

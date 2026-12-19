@@ -1,0 +1,106 @@
+using UnityEngine;
+
+namespace PokretArena.Arcade
+{
+    /// <summary>
+    /// A body pose for the wall game: limb angles in the picture plane, from straight down (0) outwards (90 is
+    /// sideways, 180 straight up). Gives the joints of a standard player and the shape of the hole in the wall.
+    /// Coordinates are like <see cref="BodySpace"/>, with the player's hips at x = 0.
+    /// </summary>
+    public struct WallShape
+    {
+        public string name;
+        public float leftUpper, leftLower, rightUpper, rightLower;
+        public float leftThigh, leftShin, rightThigh, rightShin;
+        /// <summary>Degrees the upper body leans to the player's right.</summary>
+        public float lean;
+
+        const float Torso = 0.52f, ShoulderHalf = 0.19f, HipHalf = 0.1f, Neck = 0.27f;
+        const float UpperArm = 0.29f, Forearm = 0.3f, Thigh = 0.44f, Shin = 0.44f, Foot = 0.12f;
+
+        public static readonly WallShape[] All =
+        {
+            new WallShape { name = "ZVIJEZDA", leftUpper = 125, leftLower = 125, rightUpper = 125, rightLower = 125, leftThigh = 22, leftShin = 22, rightThigh = 22, rightShin = 22 },
+            new WallShape { name = "SLOVO T", leftUpper = 90, leftLower = 90, rightUpper = 90, rightLower = 90 },
+            new WallShape { name = "RAKETA", leftUpper = 170, leftLower = 178, rightUpper = 170, rightLower = 178 },
+            new WallShape { name = "SLOVO Y", leftUpper = 145, leftLower = 145, rightUpper = 145, rightLower = 145, leftThigh = 5, leftShin = 5, rightThigh = 5, rightShin = 5 },
+            new WallShape { name = "MAHANJE", leftUpper = 165, leftLower = 165, rightUpper = 35, rightLower = 25, leftThigh = 8, leftShin = 8, rightThigh = 8, rightShin = 8 },
+            new WallShape { name = "MIŠIĆI", leftUpper = 90, leftLower = 180, rightUpper = 90, rightLower = 180, leftThigh = 12, leftShin = 12, rightThigh = 12, rightShin = 12 },
+            new WallShape { name = "ČUČANJ", leftUpper = 90, leftLower = 90, rightUpper = 90, rightLower = 90, leftThigh = 55, leftShin = -5, rightThigh = 55, rightShin = -5 },
+            new WallShape { name = "RODA", leftUpper = 110, leftLower = 110, rightUpper = 110, rightLower = 110, leftThigh = 80, leftShin = 10 },
+            new WallShape { name = "DIJAGONALA", leftUpper = 150, leftLower = 150, rightUpper = 30, rightLower = 30, leftThigh = 15, leftShin = 15, rightThigh = 15, rightShin = 15 },
+            new WallShape { name = "NAGIB", leftUpper = 160, leftLower = 160, rightUpper = 160, rightLower = 160, lean = 20 },
+        };
+
+        /// <summary>Joints by MediaPipe number (0 head, 11–16 arms, 15/16 are the hands, 23–28 legs); others stay zero.</summary>
+        public Vector3[] Joints()
+        {
+            var j = new Vector3[33];
+            float lowest = Mathf.Max(Leg(leftThigh, leftShin), Leg(rightThigh, rightShin));
+            var hips = new Vector3(0f, lowest + Foot, 0f);
+            float a = lean * Mathf.Deg2Rad;
+            var up = new Vector3(Mathf.Sin(a), Mathf.Cos(a), 0f);
+            var across = new Vector3(Mathf.Cos(a), -Mathf.Sin(a), 0f);
+            var shoulders = hips + up * Torso;
+            j[0] = shoulders + up * Neck;
+            j[11] = shoulders - across * ShoulderHalf;
+            j[12] = shoulders + across * ShoulderHalf;
+            j[13] = j[11] + Direction(leftUpper, -1f) * UpperArm;
+            j[15] = j[13] + Direction(leftLower, -1f) * Forearm;
+            j[14] = j[12] + Direction(rightUpper, 1f) * UpperArm;
+            j[16] = j[14] + Direction(rightLower, 1f) * Forearm;
+            j[23] = hips - Vector3.right * HipHalf;
+            j[24] = hips + Vector3.right * HipHalf;
+            j[25] = j[23] + Direction(leftThigh, -1f) * Thigh;
+            j[27] = j[25] + Direction(leftShin, -1f) * Shin;
+            j[26] = j[24] + Direction(rightThigh, 1f) * Thigh;
+            j[28] = j[26] + Direction(rightShin, 1f) * Shin;
+            return j;
+        }
+
+        static float Leg(float thigh, float shin) => Thigh * Mathf.Cos(thigh * Mathf.Deg2Rad) + Shin * Mathf.Cos(shin * Mathf.Deg2Rad);
+
+        /// <summary>Angle from straight down towards the outside; the player's left side is world -x.</summary>
+        static Vector3 Direction(float degrees, float side)
+        {
+            float a = degrees * Mathf.Deg2Rad;
+            return new Vector3(Mathf.Sin(a) * side, -Mathf.Cos(a), 0f);
+        }
+
+        /// <summary>The body as round-ended tubes: start, end and radius. The hole is these, a little wider.</summary>
+        public static (int a, int b, float radius)[] Parts =
+        {
+            (11, 13, 0.11f), (13, 15, 0.1f), (12, 14, 0.11f), (14, 16, 0.1f),
+            (11, 12, 0.12f), (23, 24, 0.14f), (-1, -2, 0.2f),
+            (23, 25, 0.13f), (25, 27, 0.11f), (24, 26, 0.13f), (26, 28, 0.11f),
+            (0, 0, 0.16f),
+        };
+
+        /// <summary>The ends of a part; -1 and -2 are the middle of the hips and of the shoulders (the trunk).</summary>
+        public static Vector3 End(Vector3[] joints, int index) => index switch
+        {
+            -1 => (joints[23] + joints[24]) * 0.5f,
+            -2 => (joints[11] + joints[12]) * 0.5f,
+            _ => joints[index],
+        };
+
+        /// <summary>How far a point is outside the body (negative inside).</summary>
+        public static float Outside(Vector3[] joints, Vector2 point)
+        {
+            float best = float.MaxValue;
+            foreach (var (a, b, radius) in Parts)
+            {
+                Vector3 p = End(joints, a), q = End(joints, b);
+                best = Mathf.Min(best, DistanceToSegment(point, p, q) - radius);
+            }
+            return best;
+        }
+
+        public static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float t = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector2.Dot(point - a, ab) / ab.sqrMagnitude) : 0f;
+            return Vector2.Distance(point, a + ab * t);
+        }
+    }
+}

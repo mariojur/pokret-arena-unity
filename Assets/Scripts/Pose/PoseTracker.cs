@@ -75,6 +75,29 @@ namespace PokretArena.Pose
         public readonly float[] Visibility = new float[LandmarkCount];
 
         public bool HasPose { get; private set; }
+
+        /// <summary>A second person, when <see cref="MaxPeople"/> is 2. Same forms as <see cref="Body"/>, <see cref="Picture"/> and <see cref="Visibility"/>.</summary>
+        public readonly Vector3[] Body2 = new Vector3[LandmarkCount];
+        public readonly Vector2[] Picture2 = new Vector2[LandmarkCount];
+        public readonly float[] Visibility2 = new float[LandmarkCount];
+        public bool HasSecond { get; private set; }
+        int _maxPeople = 1;
+        float _secondInjectedAt = -9f;
+
+        /// <summary>How many people the tracking looks for. Two costs more time per frame, so only games for two ask for it.</summary>
+        public int MaxPeople
+        {
+            get => _maxPeople;
+            set
+            {
+                value = Mathf.Clamp(value, 1, 2);
+                if (value == _maxPeople) return;
+                _maxPeople = value;
+                if (value == 1) HasSecond = false;
+                FileLog.Write($"[PoseTracker] Looking for {value} people");
+                if (_landmarker != null && !Simulated) CreateLandmarker();
+            }
+        }
         /// <summary>The person has been seen upright for several frames in a row, so the pose can be trusted.</summary>
         public bool Stable => HasPose && _uprightInRow >= StableResults;
         /// <summary>Goes up by one for every processed camera frame.</summary>
@@ -142,6 +165,10 @@ namespace PokretArena.Pose
         readonly Vector3[] _pendingWorld = new Vector3[LandmarkCount];
         readonly Vector2[] _pendingPicture = new Vector2[LandmarkCount];
         readonly float[] _pendingVisibility = new float[LandmarkCount];
+        readonly Vector3[] _pendingWorld2 = new Vector3[LandmarkCount];
+        readonly Vector2[] _pendingPicture2 = new Vector2[LandmarkCount];
+        readonly float[] _pendingVisibility2 = new float[LandmarkCount];
+        bool _pendingHasSecond;
         readonly List<NativeArray<Color32>> _retired = new List<NativeArray<Color32>>();
         bool _resultReady, _pendingHasPose;
         long _pendingTimestamp;
@@ -239,7 +266,7 @@ namespace PokretArena.Pose
                 var options = new PoseLandmarkerOptions(
                     new BaseOptions(BaseOptions.Delegate.CPU, modelAssetBuffer: _model),
                     runningMode: RunningMode.LIVE_STREAM,
-                    numPoses: 1,
+                    numPoses: _maxPeople,
                     resultCallback: OnResult);
                 _landmarker = PoseLandmarker.CreateFromOptions(options);
                 _busy = false;
@@ -443,6 +470,19 @@ namespace PokretArena.Pose
             HasPose = true;
             ResultId++;
             Status = "Simulacija";
+            HasSecond = _maxPeople > 1 && Time.unscaledTime - _secondInjectedAt < 0.5f;
+        }
+
+        /// <summary>Sets the second person directly, for tests. Takes effect with the next <see cref="Inject"/>.</summary>
+        public void InjectSecond(Vector3[] body, Vector2[] picture, float[] visibility)
+        {
+            for (int i = 0; i < LandmarkCount; i++)
+            {
+                Body2[i] = body[i];
+                Picture2[i] = picture[i];
+                Visibility2[i] = visibility[i];
+            }
+            _secondInjectedAt = Time.unscaledTime;
         }
 
         void Update()
@@ -547,6 +587,23 @@ namespace PokretArena.Pose
                 used = _sentOrientation;
 
                 HasPose = _pendingHasPose;
+                HasSecond = HasPose && _pendingHasSecond && _maxPeople > 1;
+                if (HasSecond)
+                {
+                    // MediaPipe may list the two people in either order. Each keeps the place it had, by where its hips are.
+                    float hipsA = (_pendingPicture[23].x + _pendingPicture[24].x) * 0.5f, hipsB = (_pendingPicture2[23].x + _pendingPicture2[24].x) * 0.5f;
+                    float before = ((SwapSides ? 1f - Picture[23].x : Picture[23].x) + (SwapSides ? 1f - Picture[24].x : Picture[24].x)) * 0.5f;
+                    if (Mathf.Abs(hipsB - before) < Mathf.Abs(hipsA - before)) SwapPending();
+                    for (int i = 0; i < LandmarkCount; i++)
+                    {
+                        int to = SwapSides ? OtherSide[i] : i;
+                        Vector3 w = _pendingWorld2[i];
+                        Vector2 p = _pendingPicture2[i];
+                        Body2[to] = new Vector3(SwapSides ? -w.x : w.x, -w.y, w.z);
+                        Picture2[to] = SwapSides ? new Vector2(1f - p.x, p.y) : p;
+                        Visibility2[to] = _pendingVisibility2[i];
+                    }
+                }
                 if (HasPose)
                 {
                     for (int i = 0; i < LandmarkCount; i++)
@@ -572,6 +629,16 @@ namespace PokretArena.Pose
             LatencyMs = Smooth(LatencyMs, (float)(now - _sentArrivedMs));
             if (_lastResultMs > 0) TrackingFps = SmoothRate(TrackingFps, now - _lastResultMs);
             _lastResultMs = now;
+        }
+
+        void SwapPending()
+        {
+            for (int i = 0; i < LandmarkCount; i++)
+            {
+                (_pendingWorld[i], _pendingWorld2[i]) = (_pendingWorld2[i], _pendingWorld[i]);
+                (_pendingPicture[i], _pendingPicture2[i]) = (_pendingPicture2[i], _pendingPicture[i]);
+                (_pendingVisibility[i], _pendingVisibility2[i]) = (_pendingVisibility2[i], _pendingVisibility[i]);
+            }
         }
 
         /// <summary>
@@ -796,6 +863,19 @@ namespace PokretArena.Pose
                         _pendingWorld[i] = new Vector3(world[i].x, world[i].y, world[i].z);
                         _pendingPicture[i] = new Vector2(picture[i].x, picture[i].y);
                         _pendingVisibility[i] = picture[i].visibility ?? 1f;
+                    }
+                }
+                _pendingHasSecond = _pendingHasPose && result.poseWorldLandmarks.Count > 1 && result.poseLandmarks.Count > 1
+                    && result.poseWorldLandmarks[1].landmarks.Count >= LandmarkCount;
+                if (_pendingHasSecond)
+                {
+                    var world = result.poseWorldLandmarks[1].landmarks;
+                    var picture = result.poseLandmarks[1].landmarks;
+                    for (int i = 0; i < LandmarkCount; i++)
+                    {
+                        _pendingWorld2[i] = new Vector3(world[i].x, world[i].y, world[i].z);
+                        _pendingPicture2[i] = new Vector2(picture[i].x, picture[i].y);
+                        _pendingVisibility2[i] = picture[i].visibility ?? 1f;
                     }
                 }
                 _resultReady = true;

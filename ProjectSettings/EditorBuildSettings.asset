@@ -14,4 +14,7 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Boks.unity
     guid: 817440491c0121c4cb750e3a5f0d7239
+  - enabled: 1
+    path: Assets/Scenes/Zid.unity
+    guid: 113d6f53a5107634ca423a4dacd4b617
   m_configObjects: {}

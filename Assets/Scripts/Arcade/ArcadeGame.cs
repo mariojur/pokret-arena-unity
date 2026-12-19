@@ -22,6 +22,8 @@ namespace PokretArena.Arcade
         protected virtual ArcadeStage.Theme Theme => ArcadeStage.Theme.Default;
         protected virtual Color Accent => Neon.Cyan;
         protected virtual Color[] HandColors => new[] { Neon.Cyan, Neon.Magenta };
+        /// <summary>How many people the tracking looks for in this game.</summary>
+        protected virtual int People => 1;
         /// <summary>The key under which the best score is kept.</summary>
         protected virtual string BestKey => "best." + GetType().Name;
 
@@ -48,6 +50,7 @@ namespace PokretArena.Arcade
         RectTransform _card, _results, _hud;
         Text _score, _combo, _timer, _banner, _pause, _resultScore, _resultBest, _countdown, _readyStatus;
         Image _flash;
+        GameObject _scorePanel;
         float _bannerUntil, _visibleFor, _hiddenFor, _countdownLeft, _shake, _readySince;
         int _lastCount;
         Vector3 _cameraHome;
@@ -60,6 +63,7 @@ namespace PokretArena.Arcade
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             DebugOverlay.Ensure();
             Body = BodySpace.Ensure();
+            if (PoseTracker.Instance != null) PoseTracker.Instance.MaxPeople = People;
             Stage = ArcadeStage.Build(Theme);
             _cameraHome = Stage.View.transform.position;
             Avatar = new GameObject("Player").AddComponent<NeonAvatar>();
@@ -77,6 +81,11 @@ namespace PokretArena.Arcade
         protected virtual void OnRoundEnd() { }
         /// <summary>Runs every frame in every phase, for things that move all the time.</summary>
         protected virtual void OnAnyFrame(float dt) { }
+        /// <summary>The big line and the small line of the results, split by '|'; null for the score and the best score.</summary>
+        protected virtual string ResultText(bool record, int best) => null;
+        /// <summary>For games with their own score display.</summary>
+        protected void ShowScorePanel(bool show) => _scorePanel.SetActive(show);
+        protected Transform ScreenRoot => _canvas.transform;
 
         void BuildScreen()
         {
@@ -90,6 +99,7 @@ namespace PokretArena.Arcade
             _hud.SetParent(root, false);
             UiKit.Fill(_hud);
             var scorePanel = UiKit.Panel(_hud, "Score Panel", new Color(0.02f, 0.02f, 0.08f, 0.72f));
+            _scorePanel = scorePanel.gameObject;
             UiKit.Place(scorePanel.rectTransform, new Vector2(0f, 1f), new Vector2(40f, -36f), new Vector2(420f, 150f));
             var scoreTitle = UiKit.Label(scorePanel.transform, "BODOVI", 28, Accent, TextAnchor.UpperLeft);
             UiKit.Place(scoreTitle.rectTransform, new Vector2(0f, 1f), new Vector2(30f, -14f), new Vector2(360f, 40f));
@@ -251,6 +261,14 @@ namespace PokretArena.Arcade
             _resultScore.text = Score.ToString();
             _resultBest.text = record ? "NOVI REKORD!" : $"Rekord: {best}";
             if (BestCombo > 1) _resultBest.text += $"\nNajveći niz: {BestCombo}";
+            string custom = ResultText(record, best);
+            if (custom != null)
+            {
+                var parts = custom.Split('|');
+                _resultScore.text = parts[0];
+                _resultBest.text = parts.Length > 1 ? parts[1] : "";
+                _resultScore.fontSize = parts[0].Length > 6 ? 96 : 150;
+            }
             _results.gameObject.SetActive(true);
             _hud.gameObject.SetActive(false);
             _pause.text = "";
@@ -274,6 +292,9 @@ namespace PokretArena.Arcade
             Score = Mathf.Max(0, Score + points);
             Popup(text ?? (points >= 0 ? $"+{points}" : points.ToString()), world, color, points >= 0 ? 70 : 64);
         }
+
+        /// <summary>Adds points without a pop-up.</summary>
+        protected void AddPoints(int points) => Score = Mathf.Max(0, Score + points);
 
         protected void AddCombo()
         {

@@ -21,6 +21,7 @@ namespace PokretArena.EditorTools
             ("MainMenu", typeof(ArcadeMenu)),
             ("Rez", typeof(SliceGame)),
             ("Boks", typeof(BoxGame)),
+            ("Zid", typeof(WallGame)),
         };
 
         [MenuItem("Pokret Arena/Složi igre (izbornik i arkade)")]
@@ -106,14 +107,22 @@ namespace PokretArena.EditorTools
         [MenuItem("Pokret Arena/Test: arkada Boks (simulirani igrač)")]
         static void TestBox() => StartTest("Boks");
 
-        static void StartTest(string scene)
+        [MenuItem("Pokret Arena/Test: arkada Zid (simulirani igrač)")]
+        static void TestWall() => StartTest("Zid");
+
+        [MenuItem("Pokret Arena/Test: arkada Zid2 (simulirani igrač)")]
+        static void TestWallTwo() => StartTest("Zid", true);
+
+        static void StartTest(string scene, bool two = false)
         {
             if (!Application.isPlaying)
             {
                 Debug.LogWarning("[Arcade] Turn on the simulated player, press Play, then run the test");
                 return;
             }
-            new GameObject("Arcade Test").AddComponent<ArcadeTest>().scene = scene;
+            var test = new GameObject("Arcade Test").AddComponent<ArcadeTest>();
+            test.scene = scene;
+            test.twoPlayers = two;
         }
     }
 }

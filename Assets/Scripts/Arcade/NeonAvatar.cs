@@ -16,6 +16,15 @@ namespace PokretArena.Arcade
         public Color[] handColors = { Neon.Cyan, Neon.Magenta };
         public float handSize = 0.16f;
         public bool trails = true;
+        /// <summary>Whose body to draw; the first person when not set.</summary>
+        public BodySpace source;
+        /// <summary>Moves the whole figure, for a second stage beside the first.</summary>
+        public Vector3 offset;
+        /// <summary>Gives every bone its own material, so <see cref="SetBoneColor"/> can colour them one by one.</summary>
+        public bool colourBones;
+        Material[] _boneMaterials;
+        public static int BoneCount => Bones.GetLength(0);
+        public static (int from, int to) Bone(int i) => (Bones[i, 0], Bones[i, 1]);
 
         Transform[] _bones, _joints, _hands;
         Transform _head, _neck, _shadow;
@@ -30,7 +39,12 @@ namespace PokretArena.Arcade
             var tube = Neon.Glow(bodyColor, 2.2f);
             var core = Neon.Glow(Color.Lerp(bodyColor, Color.white, 0.45f), 2f);
             _bones = new Transform[Bones.GetLength(0)];
-            for (int i = 0; i < _bones.Length; i++) _bones[i] = Neon.Shape("Bone", Neon.Cylinder, tube, transform).transform;
+            _boneMaterials = new Material[_bones.Length];
+            for (int i = 0; i < _bones.Length; i++)
+            {
+                _boneMaterials[i] = colourBones ? new Material(tube) : tube;
+                _bones[i] = Neon.Shape("Bone", Neon.Cylinder, _boneMaterials[i], transform).transform;
+            }
             _joints = new Transform[Joints.Length];
             for (int i = 0; i < _joints.Length; i++)
             {
@@ -73,20 +87,21 @@ namespace PokretArena.Arcade
 
         void LateUpdate()
         {
-            var body = BodySpace.Instance;
+            var body = source != null ? source : BodySpace.Instance;
             if (body == null) return;
             bool show = body.Weight > 0.05f;
             foreach (var r in _renderers) r.enabled = show;
             if (!show) return;
 
-            for (int i = 0; i < _bones.Length; i++) Place(_bones[i], body.Joint(Bones[i, 0]), body.Joint(Bones[i, 1]), 0.055f);
-            for (int i = 0; i < _joints.Length; i++) _joints[i].position = body.Joint(Joints[i]);
-            _head.position = body.Head + Vector3.up * 0.05f;
-            Place(_neck, body.Shoulders, _head.position, 0.06f);
-            for (int side = 0; side < 2; side++) _hands[side].position = body.Hand(side);
+            Vector3 o = offset;
+            for (int i = 0; i < _bones.Length; i++) Place(_bones[i], body.Joint(Bones[i, 0]) + o, body.Joint(Bones[i, 1]) + o, 0.055f);
+            for (int i = 0; i < _joints.Length; i++) _joints[i].position = body.Joint(Joints[i]) + o;
+            _head.position = body.Head + Vector3.up * 0.05f + o;
+            Place(_neck, body.Shoulders + o, _head.position, 0.06f);
+            for (int side = 0; side < 2; side++) _hands[side].position = body.Hand(side) + o;
 
-            Vector3 feet = (body.Joint(27) + body.Joint(28)) * 0.5f;
-            _shadow.position = new Vector3(feet.x, 0.02f, 0f);
+            Vector3 feet = (body.Joint(27) + body.Joint(28)) * 0.5f + o;
+            _shadow.position = new Vector3(feet.x, 0.02f, o.z);
             float height = Mathf.Max(feet.y, 0f);
             _shadow.localScale = Vector3.one * Mathf.Lerp(1.4f, 0.7f, Mathf.Clamp01(height / 0.6f));
         }
@@ -99,6 +114,11 @@ namespace PokretArena.Arcade
             tube.position = (a + b) * 0.5f;
             tube.rotation = length > 1e-4f ? Quaternion.FromToRotation(Vector3.up, d / length) : Quaternion.identity;
             tube.localScale = new Vector3(thickness, length * 0.5f, thickness);
+        }
+
+        public void SetBoneColor(int bone, Color color, float brightness = 2.2f)
+        {
+            if (colourBones && _boneMaterials != null) _boneMaterials[bone].SetColor("_BaseColor", Neon.Bright(color, brightness));
         }
 
         /// <summary>Clears the trails, for example when the player is seen again after a while.</summary>

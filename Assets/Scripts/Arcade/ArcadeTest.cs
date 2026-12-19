@@ -20,6 +20,7 @@ namespace PokretArena.Arcade
         const float Round = 25f;
 
         public string scene = "Rez";
+        public bool twoPlayers;
         int _errors;
         string _firstError;
         float _frames, _seconds;
@@ -56,11 +57,27 @@ namespace PokretArena.Arcade
                 Destroy(gameObject);
                 yield break;
             }
-            ArcadeGame.AutoStart = true;
+            var simulators = new[] { simulator };
+            PoseSimulator extra = null;
+            if (twoPlayers)
+            {
+                extra = tracker.gameObject.AddComponent<PoseSimulator>();
+                extra.second = true;
+                extra.BodyX = -0.7f;
+                simulator.BodyX = 0.7f;
+                simulators = new[] { simulator, extra };
+            }
+            ArcadeGame.AutoStart = !twoPlayers;
             ArcadeGame.RoundOverride = Round;
             SceneManager.LoadScene(scene);
             yield return null;
             yield return null;
+            // Two people must be seen before the round starts, or it starts as a game for one.
+            if (twoPlayers)
+            {
+                for (int i = 0; i < 30; i++) yield return null;
+                ArcadeGame.AutoStart = true;
+            }
             var game = FindAnyObjectByType<ArcadeGame>();
             var bot = game as IBotGame;
             Directory.CreateDirectory("Screenshots");
@@ -69,24 +86,25 @@ namespace PokretArena.Arcade
             bool shot1 = false, shot2 = false;
             while (!game.Finished && Time.realtimeSinceStartup - start < Round + 20f)
             {
-                Drive(simulator, bot);
+                if (game is IMultiBot multi) multi.Drive(simulators);
+                else Drive(simulator, bot);
                 _frames++;
                 _seconds += Time.unscaledDeltaTime;
                 float t = Time.realtimeSinceStartup - start;
                 if (!shot1 && t > 9f)
                 {
                     shot1 = true;
-                    ScreenCapture.CaptureScreenshot($"Screenshots/Arcade_{scene}_1.png");
+                    ScreenCapture.CaptureScreenshot($"Screenshots/Arcade_{scene}{(twoPlayers ? "2" : "")}_1.png");
                 }
                 if (!shot2 && t > 17f)
                 {
                     shot2 = true;
-                    ScreenCapture.CaptureScreenshot($"Screenshots/Arcade_{scene}_2.png");
+                    ScreenCapture.CaptureScreenshot($"Screenshots/Arcade_{scene}{(twoPlayers ? "2" : "")}_2.png");
                 }
                 yield return null;
             }
             yield return new WaitForSecondsRealtime(1f);
-            ScreenCapture.CaptureScreenshot($"Screenshots/Arcade_{scene}_results.png");
+            ScreenCapture.CaptureScreenshot($"Screenshots/Arcade_{scene}{(twoPlayers ? "2" : "")}_results.png");
             yield return null;
 
             int passed = 0, total = 0;
@@ -107,6 +125,8 @@ namespace PokretArena.Arcade
             Debug.Log($"[ArcadeTest] {scene}\n{report}");
             simulator.LeftReach = simulator.RightReach = null;
             simulator.BodyX = simulator.Lift = 0f;
+            simulator.LeftLeg = simulator.RightLeg = null;
+            if (extra != null) Destroy(extra);
             Destroy(gameObject);
         }
 
@@ -116,7 +136,7 @@ namespace PokretArena.Arcade
             return summary;
         }
 
-        string ResultPath => Path.Combine(Application.dataPath, "..", "Temp", $"arcade-test-{scene}.txt");
+        string ResultPath => Path.Combine(Application.dataPath, "..", "Temp", $"arcade-test-{scene}{(twoPlayers ? "2" : "")}.txt");
 
         static void Drive(PoseSimulator simulator, IBotGame bot)
         {

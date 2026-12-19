@@ -18,6 +18,11 @@ namespace PokretArena.Pose
         /// <summary>Directions to reach with each arm, in the player's body frame (left +x, up +y, front -z). Null for the ready stance.</summary>
         public Vector3? LeftReach { get; set; }
         public Vector3? RightReach { get; set; }
+        /// <summary>Directions of the legs from the hips, like the arms; null for standing.</summary>
+        public Vector3? LeftLeg { get; set; }
+        public Vector3? RightLeg { get; set; }
+        /// <summary>This one plays the second person (see <see cref="PoseTracker.InjectSecond"/>).</summary>
+        public bool second;
 
         readonly Vector3[] _body = new Vector3[PoseTracker.LandmarkCount];
         readonly Vector2[] _picture = new Vector2[PoseTracker.LandmarkCount];
@@ -35,7 +40,8 @@ namespace PokretArena.Pose
             _left = Vector3.Lerp(_left, LeftReach ?? new Vector3(0.25f, -0.55f, -0.8f).normalized, blend);
             _right = Vector3.Lerp(_right, RightReach ?? new Vector3(-0.25f, -0.55f, -0.8f).normalized, blend);
             Build();
-            tracker.Inject(_body, _picture, _visibility);
+            if (second) tracker.InjectSecond(_body, _picture, _visibility);
+            else tracker.Inject(_body, _picture, _visibility);
         }
 
         void Build()
@@ -49,10 +55,22 @@ namespace PokretArena.Pose
                 Arm(11 + o, 13 + o, 15 + o, side == 0 ? _left : _right, x);
                 Set(23 + o, new Vector3(0.1f * x, 0f, 0f));
                 float bend = -squat;
-                Set(25 + o, new Vector3(0.14f * x, -0.43f + bend * 0.5f, -0.05f - bend * 0.8f));
-                Set(27 + o, new Vector3(0.15f * x, -0.86f + bend, 0f));
-                Set(29 + o, new Vector3(0.15f * x, -0.9f + bend, 0.05f));
-                Set(31 + o, new Vector3(0.15f * x, -0.93f + bend, -0.13f));
+                Vector3? leg = side == 0 ? LeftLeg : RightLeg;
+                if (leg.HasValue)
+                {
+                    Vector3 hip = _body[23 + o], d = leg.Value.normalized;
+                    Set(25 + o, hip + d * 0.43f);
+                    Set(27 + o, hip + d * 0.86f);
+                    Set(29 + o, hip + d * 0.9f);
+                    Set(31 + o, hip + d * 0.9f + new Vector3(0f, 0f, -0.12f));
+                }
+                else
+                {
+                    Set(25 + o, new Vector3(0.14f * x, -0.43f + bend * 0.5f, -0.05f - bend * 0.8f));
+                    Set(27 + o, new Vector3(0.15f * x, -0.86f + bend, 0f));
+                    Set(29 + o, new Vector3(0.15f * x, -0.9f + bend, 0.05f));
+                    Set(31 + o, new Vector3(0.15f * x, -0.93f + bend, -0.13f));
+                }
                 Set(7 + o, new Vector3(0.075f * x, 0.62f, 0.02f));
                 Set(9 + o, new Vector3(0.025f * x, 0.57f, -0.08f));
             }

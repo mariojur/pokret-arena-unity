@@ -37,14 +37,17 @@ namespace PokretArena.Arcade
         /// <summary>How fast the gates move towards the player, in metres per second.</summary>
         public float Speed { get => _speed; set => _speed = value; }
 
-        public static ArcadeStage Build(Theme theme, Camera view = null)
+        /// <summary>Builds a stage around <paramref name="origin"/>; a second stage for a second player goes beside the first.</summary>
+        public static ArcadeStage Build(Theme theme, Camera view = null, Vector3 origin = default, bool effects = true)
         {
             var stage = new GameObject("Stage").AddComponent<ArcadeStage>();
-            stage.Create(theme, view);
+            stage.Create(theme, view, effects);
+            stage.transform.position = origin;
+            stage.View.transform.position += origin;
             return stage;
         }
 
-        void Create(Theme theme, Camera view)
+        void Create(Theme theme, Camera view, bool effects)
         {
             View = view != null ? view : Camera.main;
             if (View == null) View = new GameObject("Main Camera", typeof(Camera)).GetComponent<Camera>();
@@ -106,7 +109,7 @@ namespace PokretArena.Arcade
             }
 
             Sparks(theme);
-            AddBloom();
+            if (effects) AddBloom();
         }
 
         static void Bar(Transform parent, Material material, Vector3 position, Vector3 size)
@@ -192,7 +195,7 @@ namespace PokretArena.Arcade
                 z -= _speed * dt;
                 if (z < 1.5f) z += _gates.Count * 7f;
                 _gates[i] = (gate, z);
-                gate.position = new Vector3(0f, 0f, z);
+                gate.localPosition = new Vector3(0f, 0f, z);
                 // Near the player the gates fade, so that they do not cover the game.
                 float near = Mathf.Clamp01((z - 1.5f) / 4f);
                 float far = Mathf.Clamp01(1f - (z - 40f) / 16f);

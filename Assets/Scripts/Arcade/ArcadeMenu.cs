@@ -38,6 +38,7 @@ namespace PokretArena.Arcade
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             DebugOverlay.Ensure();
             BodySpace.Ensure();
+            if (PoseTracker.Instance != null) PoseTracker.Instance.MaxPeople = 1;
             _stage = ArcadeStage.Build(ArcadeStage.Theme.Default);
             _stage.Speed = 1.5f;
             new GameObject("Player").AddComponent<NeonAvatar>();
