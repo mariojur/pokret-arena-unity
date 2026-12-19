@@ -373,6 +373,8 @@ namespace PokretArena.Arcade
         public static Mesh Sphere => _sphere != null ? _sphere : _sphere = Builtin(PrimitiveType.Sphere);
         public static Mesh Cylinder => _cylinder != null ? _cylinder : _cylinder = Builtin(PrimitiveType.Cylinder);
         public static Mesh Quad => _quad != null ? _quad : _quad = Builtin(PrimitiveType.Quad);
+        static Mesh _capsule;
+        public static Mesh Capsule => _capsule != null ? _capsule : _capsule = Builtin(PrimitiveType.Capsule);
 
         static Mesh Builtin(PrimitiveType type)
         {

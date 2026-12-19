@@ -171,7 +171,7 @@ namespace PokretArena.EditorTools
             return player;
         }
 
-        internal static Animator BuildPlayer(string name, GameObject model, string skinName, string skinTexture, string hair, Color hairColour, string jersey, Color shorts, Color socks, Color boots)
+        internal static Animator BuildPlayer(string name, GameObject model, string skinName, string skinTexture, string hair, Color hairColour, string jersey, Color shorts, Color socks, Color boots, string kit = null)
         {
             Texture2D Load(string file) => AssetDatabase.LoadAssetAtPath<Texture2D>($"{Models}/Textures/{file}.png");
             var materials = new MaterialSource(Materials);
@@ -195,7 +195,8 @@ namespace PokretArena.EditorTools
                 return material;
             }
             var shirt = AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/Textures/LookTest/Jersey_{jersey}.png");
-            string meshes = $"{Meshes}/{name}";
+            // The clothes' meshes; characters of the same model can share them (kit), only the materials differ.
+            string meshes = $"{Meshes}/{kit ?? name}";
             System.IO.Directory.CreateDirectory(meshes);
             AssetDatabase.Refresh();
             KitBuilder.Dress(character, new KitBuilder.Kit

@@ -51,7 +51,7 @@ namespace PokretArena.Arcade
             Outdoor.Solid("Board", Neon.Cube, white, pit, new Vector3(0f, 0.01f, Board - 0.1f), new Vector3(1.5f, 0.02f, 0.2f), null, false);
             Outdoor.Solid("Foul Band", Neon.Cube, Outdoor.Paint(new Color(0.85f, 0.3f, 0.3f), 0.3f), pit, new Vector3(0f, 0.012f, Board + 0.05f), new Vector3(1.5f, 0.02f, 0.1f), null, false);
             // The sand pit: a long tray of warm sand with a wooden edge, starting a metre past the board.
-            var sand = Outdoor.Paint(new Color(0.93f, 0.8f, 0.56f), 0.05f);
+            var sand = Props.Ground("coast_sand_01", new Vector2(3f, 11f), 2.5f, new Color(1.08f, 1.02f, 0.92f)) ?? Outdoor.Paint(new Color(0.93f, 0.8f, 0.56f), 0.05f);
             Outdoor.Solid("Sand", Neon.Cube, sand, pit, new Vector3(0f, 0.02f, Board + 1f + 5.5f), new Vector3(3f, 0.04f, 11f), null, false);
             var wood = Outdoor.Paint(new Color(0.6f, 0.42f, 0.25f), 0.3f);
             foreach (float x in new[] { -1.55f, 1.55f })

@@ -1,0 +1,4 @@
+Models and textures in this folder come from Poly Haven (https://polyhaven.com) and are CC0 (public domain).
+Models: food_apple_01, food_kiwi_01, food_lime_01, lemon, food_pomegranate_01, food_pears_asian_01, shrub_02, shrub_03, shrub_04, fern_02.
+Textures: coast_sand_01, leafy_grass, rubberized_track.
+1k resolution. For the leaves, the colour and cut-out maps are packed into <id>_leaves.png. The editor (PolyHavenImport.cs) builds a material for each model.

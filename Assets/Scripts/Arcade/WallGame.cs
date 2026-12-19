@@ -23,7 +23,7 @@ namespace PokretArena.Arcade
             public int index;
             public Vector3 origin;
             public BodySpace body;
-            public NeonAvatar avatar;
+            public PlayerAvatar avatar;
             public float centre;
             public Transform wall;
             public Vector3[] target;
@@ -57,8 +57,8 @@ namespace PokretArena.Arcade
 
         protected override void Build()
         {
-            // Sea-blue glass blocks, so the player can still see what comes behind; white blocks around the hole.
-            _block = Outdoor.Glass(new Color(0.2f, 0.6f, 0.95f), 0.72f, 0.6f);
+            // Solid sea-blue foam blocks; white blocks around the hole.
+            _block = Outdoor.Paint(new Color(0.16f, 0.5f, 0.85f), 0.35f);
             _edge = Outdoor.Paint(new Color(0.97f, 0.97f, 0.95f), 0.4f);
             BodySpace.EnsureSecond();
             Avatar.colourBones = true;
@@ -70,13 +70,14 @@ namespace PokretArena.Arcade
             _secondStage = ArcadeStage.Build(Theme, new GameObject("Second Camera", typeof(Camera)).GetComponent<Camera>(), SecondLane, false);
             _secondStage.gameObject.SetActive(false);
             _secondStage.View.gameObject.SetActive(false);
-            var second = new GameObject("Player 2").AddComponent<NeonAvatar>();
+            var second = new GameObject("Player 2").AddComponent<PlayerAvatar>();
             second.colourBones = true;
-            second.style = NeonAvatar.Style.Figure;
+            second.style = PlayerAvatar.Style.Character;
             second.shirtColor = PlayerColors[1];
             second.bodyColor = PlayerColors[1];
             second.handColors = new[] { PlayerColors[1], PlayerColors[1] };
             second.source = BodySpace.Second;
+            second.character = TakeCharacter("Player Character 2");
             _lanes[1].avatar = second;
             _lanes[1].body = BodySpace.Second;
             second.gameObject.SetActive(false);
@@ -154,6 +155,7 @@ namespace PokretArena.Arcade
             _secondStage.View.gameObject.SetActive(split);
             _secondStage.View.rect = new Rect(0.5f, 0f, 0.5f, 1f);
             _lanes[1].avatar.gameObject.SetActive(split);
+            if (_lanes[1].avatar.character != null) _lanes[1].avatar.character.gameObject.SetActive(split);
             ShowScorePanel(!split);
             foreach (var lane in _lanes) PlaceLaneScreen(lane, split);
         }
@@ -355,7 +357,7 @@ namespace PokretArena.Arcade
         void ColourBones(Lane lane, Color? color)
         {
             if (lane.avatar == null) return;
-            for (int i = 0; i < NeonAvatar.BoneCount; i++) lane.avatar.SetBoneColor(i, color ?? PlayerColors[lane.index]);
+            for (int i = 0; i < PlayerAvatar.BoneCount; i++) lane.avatar.SetBoneColor(i, color ?? PlayerColors[lane.index]);
         }
 
         protected override void OnRoundEnd()

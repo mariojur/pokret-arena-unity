@@ -19,6 +19,7 @@ namespace PokretArena.Arcade
         protected override string HowTo =>
             "Lopta leti preko mreže prema tebi.\nKad stigne iznad tebe, udari je podignutim rukama!\nŠalji je tamo gdje protivnici ne stignu.";
         protected override Color Accent => Look.TealBright;
+        protected override PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Hands;
         protected override Color[] HandColors => new[] { new Color(1f, 0.8f, 0.55f), new Color(1f, 0.8f, 0.55f) };
 
         Transform _ball, _shadow, _marker;
@@ -51,7 +52,7 @@ namespace PokretArena.Arcade
             var shirt = Outdoor.Glass(new Color(1f, 0.35f, 0.3f), 0.6f, 0.5f);
             for (int i = 0; i < 2; i++)
             {
-                _them[i] = Runner.Make(i == 0 ? "Left Opponent" : "Right Opponent", transform, skin, shirt);
+                _them[i] = Runner.Wrap(i == 0 ? "Left Opponent" : "Right Opponent", transform, Opponent(i + 1), skin, shirt);
                 _them[i].transform.rotation = Quaternion.Euler(0f, 180f, 0f);
             }
 
@@ -59,7 +60,7 @@ namespace PokretArena.Arcade
             UiKit.Place(back.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(360f, 64f));
             _tally = Look.Text(back.transform, "", 38, Color.white);
             UiKit.Fill(_tally.rectTransform);
-            PlaceCamera(new Vector3(0f, 2.4f, -3.8f), new Vector3(0f, 1.5f, 6f));
+            PlaceCamera(new Vector3(0f, 1.7f, -1.3f), new Vector3(0f, 1.8f, 6f));
         }
 
         void Court()

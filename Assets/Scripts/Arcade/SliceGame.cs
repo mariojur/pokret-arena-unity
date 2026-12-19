@@ -44,10 +44,10 @@ namespace PokretArena.Arcade
             "Brzim zamahom ruke sijeci voće koje leti.\nNE DIRAJ bodljikave kaktuse!\nViše voćki jednim zamahom = bonus.";
         protected override Color Accent => UI.Look.Coral;
         protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Garden);
-        protected override NeonAvatar.Style PlayerStyle => NeonAvatar.Style.Hands;
+        protected override PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Hands;
         protected override Color[] HandColors => new[] { new Color(0.55f, 0.85f, 1f), new Color(0.55f, 0.85f, 1f) };
 
-        static readonly Fruit.Kind[] Everyday = { Fruit.Kind.Watermelon, Fruit.Kind.Orange, Fruit.Kind.Pineapple, Fruit.Kind.Kiwi, Fruit.Kind.Strawberry };
+        static readonly Fruit.Kind[] Everyday = { Fruit.Kind.Watermelon, Fruit.Kind.Apple, Fruit.Kind.Lemon, Fruit.Kind.Kiwi, Fruit.Kind.Pomegranate, Fruit.Kind.Pear, Fruit.Kind.Lime };
 
         readonly List<Flyer> _flyers = new List<Flyer>();
         readonly List<Piece> _pieces = new List<Piece>();
@@ -66,7 +66,7 @@ namespace PokretArena.Arcade
         protected override void Build()
         {
             // Through the player's eyes, a little above and behind their head.
-            PlaceCamera(new Vector3(0f, 1.6f, -1.75f), new Vector3(0f, 1.3f, 2f));
+            PlaceCamera(new Vector3(0f, 1.7f, -1.1f), new Vector3(0f, 1.5f, 3f));
         }
 
         protected override void OnRoundStart()
@@ -171,7 +171,7 @@ namespace PokretArena.Arcade
             f.golden = golden;
             f.radius = Fruit.Of(kind).radius;
             float startX = Random.Range(-1.9f, 1.9f), apexX = Random.Range(-1.25f, 1.25f);
-            float apexY = Random.Range(1.35f, 2.05f), startY = -0.2f - delay * 2f;
+            float apexY = Random.Range(1.5f, 2.1f), startY = -0.2f - delay * 2f;
             float up = Mathf.Sqrt(2f * Gravity * (apexY - startY));
             float rise = up / Gravity;
             f.position = new Vector3(startX, startY, Plane);
@@ -255,7 +255,6 @@ namespace PokretArena.Arcade
             }
             else if (Combo > 0 && Combo % 5 == 0)
             {
-                ShowBanner($"NIZ x{Combo}!", UI.Look.Orange, 0.8f);
                 ArcadeSfx.Play(ArcadeSfx.Combo, 0.6f);
             }
 
@@ -320,7 +319,7 @@ namespace PokretArena.Arcade
             Vector3 hand = Body.Hand(side);
             foreach (var f in _flyers)
             {
-                if (!f.alive || f.mine || f.position.y < 0.6f) continue;
+                if (!f.alive || f.mine || f.position.y < 1.3f) continue; // cut where the player sees it
                 // Each hand takes its own half of the screen.
                 if ((side == 1) != (f.position.x > 0f)) continue;
                 float d = Vector3.Distance(f.position, hand);

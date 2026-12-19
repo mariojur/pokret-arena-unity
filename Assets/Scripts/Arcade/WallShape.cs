@@ -113,9 +113,9 @@ namespace PokretArena.Arcade
             if (body == null || !body.Visible || target == null) return 0f;
             Vector3 shift = new Vector3(-centre, 0f, 0f);
             int inside = 0, samples = 0;
-            for (int i = 0; i < NeonAvatar.BoneCount; i++)
+            for (int i = 0; i < PlayerAvatar.BoneCount; i++)
             {
-                var (from, to) = NeonAvatar.Bone(i);
+                var (from, to) = PlayerAvatar.Bone(i);
                 Vector3 a = body.Joint(from) + shift, b = body.Joint(to) + shift;
                 int boneInside = 0;
                 for (int k = 0; k < 3; k++)

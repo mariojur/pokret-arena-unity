@@ -136,7 +136,8 @@ namespace PokretArena.Arcade
 
         static void Beach(Transform root, System.Random random)
         {
-            var sand = Painted(Noise(new Color(0.96f, 0.87f, 0.68f), new Color(0.9f, 0.78f, 0.58f), 0.5f), Color.white, 0.05f, 14f);
+            var sand = Props.Ground("coast_sand_01", new Vector2(90f, 60f), 3f, new Color(1.08f, 1.02f, 0.92f))
+                ?? Painted(Noise(new Color(0.96f, 0.87f, 0.68f), new Color(0.9f, 0.78f, 0.58f), 0.5f), Color.white, 0.05f, 14f);
             Solid("Sand", Neon.Quad, sand, root, new Vector3(0f, 0f, 12f), new Vector3(90f, 60f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
             // The sea starts behind the play area and reaches the horizon; it is smooth, so the sun shines in it.
             var sea = Paint(new Color(0.1f, 0.6f, 0.75f), 0.92f);
@@ -164,7 +165,8 @@ namespace PokretArena.Arcade
 
         static void Garden(Transform root, System.Random random)
         {
-            var grass = Painted(Noise(new Color(0.52f, 0.72f, 0.38f), new Color(0.42f, 0.62f, 0.31f), 0.9f), Color.white, 0.05f, 20f);
+            var grass = Props.Ground("leafy_grass", new Vector2(120f, 100f), 2.5f, new Color(0.72f, 1f, 0.55f))
+                ?? Painted(Noise(new Color(0.52f, 0.72f, 0.38f), new Color(0.42f, 0.62f, 0.31f), 0.9f), Color.white, 0.05f, 20f);
             Solid("Grass", Neon.Quad, grass, root, new Vector3(0f, 0f, 30f), new Vector3(120f, 100f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
             Solid("Path", Neon.Quad, Paint(new Color(0.88f, 0.8f, 0.66f)), root, new Vector3(0f, 0.01f, 6f), new Vector3(4.5f, 16f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
 
@@ -176,22 +178,12 @@ namespace PokretArena.Arcade
             foreach (float z in new[] { 2.5f, 8.5f }) Solid("Beam", Neon.Cube, wood, root, new Vector3(0f, 3.55f, z), new Vector3(7.2f, 0.2f, 0.26f));
             for (int i = 0; i < 8; i++)
                 Solid("Slat", Neon.Cube, wood, root, new Vector3(0f, 3.72f, 2.2f + i * 0.9f), new Vector3(7.6f, 0.1f, 0.14f));
-            var vine = Paint(new Color(0.3f, 0.62f, 0.3f));
-            for (int i = 0; i < 26; i++)
-            {
-                float x = ((float)random.NextDouble() * 2f - 1f) * 3.6f, z = 2f + (float)random.NextDouble() * 7f;
-                float s = 0.5f + (float)random.NextDouble() * 0.6f;
-                Solid("Vine", Neon.Sphere, i % 3 == 0 ? Paint(new Color(0.42f, 0.72f, 0.34f)) : vine, root, new Vector3(x, 3.85f, z), new Vector3(s * 1.4f, s * 0.5f, s), null, true);
-            }
-            // Flowers along the sides.
-            Color[] flowers = { new Color(1f, 0.45f, 0.5f), new Color(1f, 0.8f, 0.25f), new Color(0.95f, 0.95f, 1f), new Color(0.75f, 0.5f, 1f) };
-            var stalk = Paint(new Color(0.3f, 0.55f, 0.25f));
-            for (int i = 0; i < 30; i++)
+            // Flowers along the sides; ferns and real shrubs where the models are there.
+            for (int i = 0; i < 24; i++)
             {
                 float side = i % 2 == 0 ? -1f : 1f;
-                float x = side * (4.5f + (float)random.NextDouble() * 4f), z = 2f + (float)random.NextDouble() * 20f, h = 0.3f + (float)random.NextDouble() * 0.25f;
-                Solid("Stalk", Neon.Cylinder, stalk, root, new Vector3(x, h * 0.5f, z), new Vector3(0.03f, h * 0.5f, 0.03f), null, false);
-                Solid("Flower", Neon.Sphere, Paint(flowers[i % flowers.Length], 0.3f), root, new Vector3(x, h, z), new Vector3(0.2f, 0.1f, 0.2f), null, false);
+                Props.Place("fern_02", root, new Vector3(side * (2.6f + (float)random.NextDouble() * 1.5f), 0f, 2f + (float)random.NextDouble() * 22f),
+                    0.5f + (float)random.NextDouble() * 0.35f, (float)random.NextDouble() * 360f, false);
             }
             Bushes(root, random, 16, 5f, 14f, 0f, 30f);
             float[] xs = { -9f, 9f, -13f, 12f, -6f, 7f };
@@ -202,29 +194,29 @@ namespace PokretArena.Arcade
 
         static void Track(Transform root, System.Random random)
         {
-            var grass = Painted(Noise(new Color(0.42f, 0.7f, 0.32f), new Color(0.36f, 0.62f, 0.28f), 0.9f), Color.white, 0.05f, 30f);
+            var grass = Props.Ground("leafy_grass", new Vector2(200f, 240f), 2.5f, new Color(0.72f, 1f, 0.55f))
+                ?? Painted(Noise(new Color(0.42f, 0.7f, 0.32f), new Color(0.36f, 0.62f, 0.28f), 0.9f), Color.white, 0.05f, 30f);
             Solid("Field", Neon.Quad, grass, root, new Vector3(0f, -0.01f, 60f), new Vector3(200f, 240f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
             // The running track: red lanes with white lines, going straight ahead into the distance.
-            var red = Painted(Noise(new Color(0.82f, 0.3f, 0.24f), new Color(0.74f, 0.26f, 0.2f), 0.3f), Color.white, 0.05f, 4f);
+            var red = Props.Ground("rubberized_track", new Vector2(9.6f, 180f), 2f, new Color(1f, 0.55f, 0.45f))
+                ?? Painted(Noise(new Color(0.82f, 0.3f, 0.24f), new Color(0.74f, 0.26f, 0.2f), 0.3f), Color.white, 0.05f, 4f);
             Solid("Track", Neon.Quad, red, root, new Vector3(0f, 0f, 60f), new Vector3(9.6f, 180f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
             var line = Paint(Color.white, 0.3f);
             for (int i = 0; i <= 6; i++)
                 Solid("Lane", Neon.Quad, line, root, new Vector3(-4.8f + i * 1.6f, 0.005f, 60f), new Vector3(0.06f, 180f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
-            // Stands with a colourful crowd on both sides.
-            Color[] crowd = { new Color(1f, 0.4f, 0.35f), new Color(0.3f, 0.55f, 1f), new Color(1f, 0.85f, 0.3f), Color.white, new Color(0.4f, 0.8f, 0.5f), new Color(0.95f, 0.5f, 0.8f) };
-            var concrete = Paint(new Color(0.82f, 0.84f, 0.88f));
+            // Stands on both sides with rows of plastic seats: blue, with a white stripe every few rows.
+            var seat = Paint(new Color(0.12f, 0.38f, 0.75f), 0.55f);
+            var white = Paint(new Color(0.95f, 0.95f, 0.97f), 0.55f);
+            var concrete = Painted(Noise(new Color(0.8f, 0.81f, 0.83f), new Color(0.72f, 0.73f, 0.75f), 0.8f), Color.white, 0.1f, 6f);
             foreach (float side in new[] { -1f, 1f })
             {
                 for (int step = 0; step < 6; step++)
                 {
                     float x = side * (9f + step * 1.1f);
                     Solid("Stand", Neon.Cube, concrete, root, new Vector3(x, 0.3f + step * 0.6f, 60f), new Vector3(1.1f, 0.6f + step * 1.2f, 160f), null, false);
-                    for (int k = 0; k < 40; k++)
-                    {
-                        float z = -15f + k * 4f + (float)random.NextDouble() * 2f;
-                        Solid("Fan", Neon.Sphere, Paint(crowd[random.Next(crowd.Length)], 0.2f), root,
-                            new Vector3(x, 0.95f + step * 1.2f, z), new Vector3(0.5f, 0.7f, 0.5f), null, false);
-                    }
+                    // One long row of seats per step: seat and back, made as one mesh each.
+                    var row = step % 3 == 2 ? white : seat;
+                    Solid("Seats", SeatRow, row, root, new Vector3(x, 0.6f + step * 1.2f, 60f), Vector3.one, side > 0f ? Quaternion.Euler(0f, 180f, 0f) : null, false);
                 }
                 Solid("Roof", Neon.Cube, Paint(new Color(0.15f, 0.45f, 0.4f)), root, new Vector3(side * 13f, 8.5f, 60f), new Vector3(8f, 0.3f, 160f), Quaternion.Euler(0f, 0f, side * -8f), false);
             }
@@ -248,8 +240,40 @@ namespace PokretArena.Arcade
             }
         }
 
+        static Mesh _seatRow;
+
+        /// <summary>160 m of stadium seats (each 0.5 m: a seat and a back), facing +x, as one mesh.</summary>
+        static Mesh SeatRow => _seatRow != null ? _seatRow : _seatRow = MakeSeatRow();
+
+        static Mesh MakeSeatRow()
+        {
+            var cube = Neon.Cube;
+            var parts = new List<CombineInstance>();
+            for (int k = 0; k < 320; k++)
+            {
+                float z = -80f + k * 0.5f;
+                parts.Add(new CombineInstance { mesh = cube, transform = Matrix4x4.TRS(new Vector3(0f, 0.22f, z), Quaternion.identity, new Vector3(0.42f, 0.06f, 0.42f)) });
+                parts.Add(new CombineInstance { mesh = cube, transform = Matrix4x4.TRS(new Vector3(-0.2f, 0.45f, z), Quaternion.Euler(0f, 0f, -8f), new Vector3(0.05f, 0.42f, 0.42f)) });
+            }
+            var mesh = new Mesh { name = "Seat Row", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.CombineMeshes(parts.ToArray(), true, true);
+            return mesh;
+        }
+
+        static readonly string[] Shrubs = { "shrub_02", "shrub_03", "shrub_04" };
+
         static void Bushes(Transform root, System.Random random, int count, float near, float far, float zMin, float zMax)
         {
+            if (Props.Get(Shrubs[0]) != null)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    float side = i % 2 == 0 ? -1f : 1f;
+                    var at = new Vector3(side * (near + (float)random.NextDouble() * (far - near)), 0f, zMin + (float)random.NextDouble() * (zMax - zMin));
+                    Props.Place(Shrubs[random.Next(Shrubs.Length)], root, at, 1.1f + (float)random.NextDouble() * 0.9f, (float)random.NextDouble() * 360f);
+                }
+                return;
+            }
             var leaf = Paint(new Color(0.3f, 0.6f, 0.32f));
             var light = Paint(new Color(0.42f, 0.7f, 0.36f));
             for (int i = 0; i < count; i++)

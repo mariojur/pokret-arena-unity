@@ -33,8 +33,9 @@ namespace PokretArena.Arcade
         protected override string HowTo =>
             "Udari mete kad dolete do tebe, u ritmu glazbe.\nIspod narančaste palice se sagni,\na plavi zid izbjegni korakom u stranu.\nSvaki pogodak troši snagu sparing partnera.";
         protected override Color Accent => UI.Look.Orange;
+        protected override PlayerAvatar.Gear HandGear => PlayerAvatar.Gear.Gloves;
         protected override Color[] HandColors => new[] { new Color(0.85f, 0.12f, 0.15f), new Color(0.85f, 0.12f, 0.15f) };
-        protected override NeonAvatar.Style PlayerStyle => NeonAvatar.Style.Hands;
+        protected override PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Hands;
 
         static readonly Color[] PadColors = { new Color(0.2f, 0.55f, 0.95f), new Color(0.92f, 0.2f, 0.22f), new Color(1f, 0.78f, 0.15f) };
         Transform _partner, _partnerBody;
@@ -61,10 +62,10 @@ namespace PokretArena.Arcade
 
         protected override void Build()
         {
-            PlaceCamera(new Vector3(0f, 1.62f, -1.75f), new Vector3(0f, 1.4f, 3f));
+            PlaceCamera(new Vector3(0f, 1.7f, -1.1f), new Vector3(0f, 1.5f, 3f));
             _padMaterials = new[] { Outdoor.Paint(PadColors[0], 0.3f), Outdoor.Paint(PadColors[1], 0.3f), Outdoor.Paint(PadColors[2], 0.5f) };
             _beamMaterial = Outdoor.Paint(new Color(1f, 0.55f, 0.15f), 0.35f);
-            _barrierFill = Outdoor.Glass(new Color(0.25f, 0.55f, 0.95f), 0.45f, 0.3f);
+            _barrierFill = Outdoor.Glass(new Color(0.25f, 0.55f, 0.95f), 0.75f, 0.3f);
             Ring();
             Partner();
             Bars();
@@ -264,7 +265,18 @@ namespace PokretArena.Arcade
             _partner = new GameObject("Partner").transform;
             _partner.SetParent(transform, false);
             _partner.localPosition = new Vector3(0f, 0f, PartnerZ);
-            var glass = Outdoor.Glass(new Color(1f, 0.35f, 0.3f), 0.65f, 0.25f);
+            var person = Opponent(1);
+            if (person != null)
+            {
+                // A real sparring partner, facing the player, holding the pads up (the pads fly from it).
+                person.transform.SetParent(_partner, false);
+                person.transform.localPosition = Vector3.zero;
+                person.transform.localRotation = Quaternion.identity;
+                PoseCharacter.FaceForward(person);
+                person.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * person.transform.localRotation;
+                return;
+            }
+            var glass = Outdoor.Paint(new Color(1f, 0.45f, 0.4f), 0.35f);
             _partnerBody = new GameObject("Body").transform;
             _partnerBody.SetParent(_partner, false);
             Neon.Shape("Torso", Neon.Sphere, glass, _partnerBody).transform.localPosition = new Vector3(0f, 1.25f, 0f);
@@ -325,7 +337,7 @@ namespace PokretArena.Arcade
             float target = Body.Visible ? Mathf.Clamp(Body.Shoulders.x, -1.2f, 1.2f) * 0.6f : 0f;
             _partnerX = Mathf.Lerp(_partnerX, target, 1f - Mathf.Exp(-dt / 0.6f));
             _partner.localPosition = new Vector3(_partnerX, Mathf.Abs(Mathf.Sin(Time.time * 5f)) * 0.04f, PartnerZ);
-            for (int side = 0; side < 2; side++)
+            for (int side = 0; side < 2 && _partnerBody != null; side++)
             {
                 float x = side == 0 ? -1f : 1f;
                 // Seen from the player: the partner's own right is on the player's left.
@@ -381,7 +393,6 @@ namespace PokretArena.Arcade
                 Shake(0.05f);
                 if (Combo > 0 && Combo % 10 == 0)
                 {
-                    ShowBanner($"NIZ x{Combo}!", Look.Orange, 0.8f);
                     ArcadeSfx.Play(ArcadeSfx.Combo, 0.6f);
                 }
                 t.transform.gameObject.SetActive(false);

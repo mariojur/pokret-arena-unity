@@ -21,7 +21,9 @@ namespace PokretArena.Arcade
         protected virtual float RoundSeconds => 60f;
         protected virtual ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Beach);
         /// <summary>How the player is drawn: a painted figure, or only gloves for games seen through the player's eyes.</summary>
-        protected virtual NeonAvatar.Style PlayerStyle => NeonAvatar.Style.Figure;
+        protected virtual PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Character;
+        /// <summary>What the hands hold in first-person games: nothing, boxing gloves, or a racket.</summary>
+        protected virtual PlayerAvatar.Gear HandGear => PlayerAvatar.Gear.Bare;
         protected virtual Color Accent => Neon.Cyan;
         protected virtual Color[] HandColors => new[] { Neon.Cyan, Neon.Magenta };
         /// <summary>How many people the tracking looks for in this game.</summary>
@@ -31,7 +33,7 @@ namespace PokretArena.Arcade
 
         protected ArcadeStage Stage { get; private set; }
         protected BodySpace Body { get; private set; }
-        protected NeonAvatar Avatar { get; private set; }
+        protected PlayerAvatar Avatar { get; private set; }
         protected Phase Current { get; private set; } = Phase.Ready;
         protected int Score { get; private set; }
         protected int Combo { get; private set; }
@@ -68,9 +70,15 @@ namespace PokretArena.Arcade
             if (PoseTracker.Instance != null) PoseTracker.Instance.MaxPeople = People;
             Stage = ArcadeStage.Build(Theme);
             _cameraHome = Stage.View.transform.position;
-            Avatar = new GameObject("Player").AddComponent<NeonAvatar>();
+            Avatar = new GameObject("Player").AddComponent<PlayerAvatar>();
             Avatar.handColors = HandColors;
-            Avatar.style = Theme.outdoor ? PlayerStyle : NeonAvatar.Style.Neon;
+            Avatar.style = PlayerStyle;
+            Avatar.gear = HandGear;
+            Avatar.character = TakeCharacter("Player Character");
+            if (Avatar.character == null && PlayerStyle == PlayerAvatar.Style.Character)
+                Debug.LogWarning("[Arcade] No 'Player Character' in the scene: run 'Pokret Arena/Složi igre' again");
+            // The second scene character is only for the two-player wall game; elsewhere it is not needed.
+            if (People < 2) { var spare = GameObject.Find("Player Character 2"); if (spare != null) spare.SetActive(false); }
             ArcadeSfx.PlayMusic(0.4f);
             BuildScreen();
             Build();
@@ -123,8 +131,8 @@ namespace PokretArena.Arcade
             UiKit.Place(scoreTitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(300f, 30f));
             _score = Look.Text(scorePanel.transform, "0", 70, Color.white);
             UiKit.Place(_score.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 4f), new Vector2(300f, 84f));
-            _combo = Look.Text(_hud, "", 64, Look.Orange);
-            UiKit.Place(_combo.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -232f), new Vector2(700f, 80f));
+            _combo = Look.Text(_hud, "", 40, Look.Orange);
+            UiKit.Place(_combo.rectTransform, new Vector2(1f, 1f), new Vector2(-170f, -290f), new Vector2(340f, 56f));
             Outlined(_combo, Color.white, 4f);
 
             // Top right: the time, and the way back to the menu under it.
@@ -415,6 +423,22 @@ namespace PokretArena.Arcade
         }
 
         /// <summary>Moves the game camera, for games that need to see further.</summary>
+        /// <summary>A real 3D person built into the scene by the editor, now moved by the player's pose.</summary>
+        protected static PoseCharacter TakeCharacter(string name)
+        {
+            var person = GameObject.Find(name);
+            if (person == null) return null;
+            var character = person.GetComponent<PoseCharacter>();
+            return character != null ? character : person.AddComponent<PoseCharacter>();
+        }
+
+        /// <summary>A real 3D person for a rival, built into the scene by the editor, playing its own animation.</summary>
+        protected static Animator Opponent(int number)
+        {
+            var person = GameObject.Find("Opponent " + number);
+            return person != null ? person.GetComponent<Animator>() : null;
+        }
+
         protected void PlaceCamera(Vector3 position, Vector3 lookAt)
         {
             Stage.View.transform.position = _cameraHome = position;

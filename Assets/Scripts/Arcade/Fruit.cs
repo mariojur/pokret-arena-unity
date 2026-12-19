@@ -9,7 +9,41 @@ namespace PokretArena.Arcade
     /// </summary>
     public static class Fruit
     {
-        public enum Kind { Watermelon, Orange, Pineapple, Kiwi, Strawberry, Golden, Cactus }
+        public enum Kind { Watermelon, Orange, Pineapple, Kiwi, Strawberry, Golden, Cactus, Apple, Lemon, Lime, Pomegranate, Pear }
+
+        /// <summary>The real scanned fruit (Poly Haven, CC0) for a kind, if there is one.</summary>
+        static string ModelId(Kind kind) => kind switch
+        {
+            Kind.Apple => "food_apple_01",
+            Kind.Golden => "food_apple_01",
+            Kind.Kiwi => "food_kiwi_01",
+            Kind.Lemon => "lemon",
+            Kind.Lime => "food_lime_01",
+            Kind.Pomegranate => "food_pomegranate_01",
+            Kind.Pear => "food_pears_asian_01",
+            _ => null,
+        };
+
+        static Material _gold;
+
+        /// <summary>The scanned model and its material (gold for the golden apple), or null.</summary>
+        static (Props.Model model, Material material) Real(Kind kind)
+        {
+            string id = ModelId(kind);
+            var model = id != null ? Props.Get(id) : null;
+            if (model == null) return (null, null);
+            if (kind != Kind.Golden) return (model, model.material);
+            if (_gold == null)
+            {
+                _gold = new Material(model.material);
+                _gold.SetColor("_BaseColor", new Color(1f, 0.8f, 0.25f));
+                _gold.SetFloat("_Smoothness", 0.85f);
+                _gold.SetFloat("_Metallic", 0.6f);
+            }
+            return (model, _gold);
+        }
+
+        static readonly Dictionary<Kind, (Mesh mesh, Vector2 cut)> Halves = new Dictionary<Kind, (Mesh, Vector2)>();
 
         public sealed class Look
         {
@@ -23,7 +57,7 @@ namespace PokretArena.Arcade
 
         public static Look Of(Kind kind)
         {
-            if (Looks.TryGetValue(kind, out var look) && look.skin != null) return look;
+            if (Looks.TryGetValue(kind, out var look) && look.flesh != null) return look;
             look = kind switch
             {
                 Kind.Watermelon => new Look { skin = Skin(Stripes(new Color(0.2f, 0.55f, 0.2f), new Color(0.12f, 0.38f, 0.14f)), 0.5f), flesh = Flesh(new Color(1f, 0.28f, 0.32f)),
@@ -38,12 +72,25 @@ namespace PokretArena.Arcade
                     scale = new Vector3(0.3f, 0.36f, 0.3f), juice = new Color(1f, 0.2f, 0.3f), radius = 0.2f },
                 Kind.Golden => new Look { skin = Skin(Speckle(new Color(1f, 0.82f, 0.2f), new Color(1f, 0.92f, 0.45f)), 0.9f, 0.35f), flesh = Flesh(new Color(1f, 0.95f, 0.6f)),
                     scale = Vector3.one * 0.32f, juice = new Color(1f, 0.85f, 0.2f), radius = 0.2f },
+                Kind.Apple => Real(Color.white, new Color(1f, 0.95f, 0.8f), new Color(1f, 0.95f, 0.75f), 0.2f),
+                Kind.Lemon => Real(Color.white, new Color(1f, 0.95f, 0.55f), new Color(1f, 0.95f, 0.3f), 0.2f),
+                Kind.Lime => Real(Color.white, new Color(0.75f, 0.92f, 0.45f), new Color(0.6f, 0.9f, 0.3f), 0.18f),
+                Kind.Pomegranate => Real(Color.white, new Color(0.85f, 0.12f, 0.2f), new Color(0.85f, 0.1f, 0.2f), 0.22f),
+                Kind.Pear => Real(Color.white, new Color(1f, 0.97f, 0.85f), new Color(0.95f, 0.95f, 0.7f), 0.2f),
                 _ => new Look { skin = Skin(Stripes(new Color(0.3f, 0.62f, 0.3f), new Color(0.2f, 0.48f, 0.22f)), 0.3f), flesh = Flesh(new Color(0.7f, 0.85f, 0.5f)),
                     scale = Vector3.one * 0.4f, juice = new Color(0.4f, 0.8f, 0.3f), radius = 0.22f },
             };
+            if (kind == Kind.Golden && Real(kind).model != null) look.scale = Vector3.one * 0.4f;
+            if (kind == Kind.Kiwi && Real(kind).model != null) look.scale = Vector3.one * 0.36f;
             Looks[kind] = look;
             return look;
         }
+
+        /// <summary>The look of a scanned fruit: its size across, flesh and juice colours.</summary>
+        static Look Real(Color unused, Color flesh, Color juice, float radius) => new Look
+        {
+            skin = null, flesh = Flesh(flesh), scale = Vector3.one * radius * 2f, juice = juice, radius = radius,
+        };
 
         /// <summary>Builds one fruit under a new object; the object's own scale stays 1, so it can spin freely.</summary>
         public static Transform Make(Kind kind, Transform parent)
@@ -51,6 +98,17 @@ namespace PokretArena.Arcade
             var look = Of(kind);
             var root = new GameObject(kind.ToString()).transform;
             root.SetParent(parent, false);
+            var (model, material) = Real(kind);
+            if (model != null)
+            {
+                // The scanned fruit, centred, as wide as the look says.
+                float scale = look.scale.x / Mathf.Max(model.bounds.size.x, model.bounds.size.z);
+                var real = Neon.Shape("Body", model.mesh, material, root);
+                real.transform.localScale = Vector3.one * scale;
+                real.transform.localPosition = -model.bounds.center * scale;
+                real.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                return root;
+            }
             var body = Outdoor.Solid("Body", Neon.Sphere, look.skin, root, Vector3.zero, look.scale);
             body.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             var leaf = Outdoor.Paint(new Color(0.25f, 0.65f, 0.25f), 0.4f, true);
@@ -97,6 +155,22 @@ namespace PokretArena.Arcade
         public static GameObject Half(Kind kind, Transform parent)
         {
             var look = Of(kind);
+            var (model, material) = Real(kind);
+            if (model != null)
+            {
+                // The upper half of the scanned fruit with a flat flesh-coloured cut, at y = 0 facing down.
+                if (!Halves.TryGetValue(kind, out var half) || half.mesh == null)
+                    Halves[kind] = half = (Props.UpperHalf(model.mesh, out var cut), cut);
+                float scale = look.scale.x / Mathf.Max(model.bounds.size.x, model.bounds.size.z);
+                var root = new GameObject("Half");
+                root.transform.SetParent(parent, false);
+                var skin = Neon.Shape("Skin", half.mesh, material, root.transform);
+                skin.transform.localScale = Vector3.one * scale;
+                var cap = Neon.Shape("Cut", Neon.Cylinder, look.flesh, root.transform);
+                cap.transform.localScale = new Vector3(half.cut.x * scale * 0.97f, 0.004f, half.cut.y * scale * 0.97f);
+                cap.transform.localPosition = new Vector3(0f, 0.004f, 0f);
+                return root;
+            }
             var go = Neon.Shape("Half", HalfMesh, look.skin, parent);
             go.GetComponent<MeshRenderer>().sharedMaterials = new[] { look.skin, look.flesh };
             go.transform.localScale = look.scale;

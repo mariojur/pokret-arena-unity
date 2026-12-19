@@ -3,7 +3,7 @@ using UnityEngine;
 namespace PokretArena.Arcade
 {
     /// <summary>
-    /// Svjetlosni tenis: a glowing robot across the net sends the ball; the player returns it with a swing of
+    /// Tennis: a player across the net sends the ball; the player returns it with a swing of
     /// either hand when it arrives. The direction of the swing aims the return; a ball the robot cannot reach is
     /// a point for the player, a ball the player misses is a point for the robot.
     /// </summary>
@@ -13,8 +13,10 @@ namespace PokretArena.Arcade
 
         protected override string Title => "TENIS";
         protected override string HowTo =>
-            "Robot ti šalje lopticu. Kad stigne do tebe, zamahni rukom i odbij je!\nSmjer zamaha određuje kamo ide.\nPošalji je tamo gdje robot ne stigne.";
+            "Suparnica ti šalje lopticu. Kad stigne do tebe, zamahni reketom i odbij je!\nSmjer zamaha određuje kamo ide.\nPošalji je tamo gdje ona ne stigne.";
         protected override Color Accent => UI.Look.Green;
+        protected override PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Hands;
+        protected override PlayerAvatar.Gear HandGear => PlayerAvatar.Gear.Racket;
         protected override Color[] HandColors => new[] { UI.Look.Orange, UI.Look.Orange };
 
         static readonly Color Ball = new Color(0.85f, 1f, 0.2f), Win = new Color(0.25f, 0.8f, 0.35f), Lose = new Color(0.95f, 0.3f, 0.3f);
@@ -79,14 +81,26 @@ namespace PokretArena.Arcade
             _racket.localScale = Vector3.one * 0.28f;
             _robot.position = new Vector3(0f, 0f, RobotZ);
             _robot.localScale = Vector3.one * 1.5f;
+            var person = Opponent(1);
+            if (person != null)
+            {
+                // A real player instead of the robot shapes: she faces the player, the racket in her right hand.
+                foreach (var part in new[] { torso, head, eye, base_, band.transform }) Destroy(part.gameObject);
+                person.transform.SetParent(_robot, false);
+                person.transform.localPosition = Vector3.zero;
+                person.transform.localScale = Vector3.one / 1.5f;
+                person.transform.localRotation = Quaternion.identity;
+                PoseCharacter.FaceForward(person);
+                person.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * person.transform.localRotation;
+                _racket.localPosition = new Vector3(0.36f, 0.78f, -0.12f);
+            }
 
             var tallyBack = UI.Look.HudPill(ScreenRoot, "Tally", 26f);
             UI.UiKit.Place(tallyBack.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(340f, 60f));
             _tally = UI.Look.Text(tallyBack.transform, "", 34, Color.white);
             UI.UiKit.Fill(_tally.rectTransform);
-            Stage.Speed = 0.6f;
             // Higher than in the other games, so the robot and the court show above the player's head.
-            PlaceCamera(new Vector3(0f, 2.5f, -3.6f), new Vector3(0f, 1f, 5f));
+            PlaceCamera(new Vector3(0f, 1.75f, -1.3f), new Vector3(0f, 1.2f, 8f));
         }
 
         void Court()
@@ -128,7 +142,7 @@ namespace PokretArena.Arcade
             Tally();
         }
 
-        void Tally() => _tally.text = $"TI {PlayerPoints}  :  {RobotPoints} ROBOT";
+        void Tally() => _tally.text = $"TI {PlayerPoints}  :  {RobotPoints} ONA";
 
         protected override void OnAnyFrame(float dt)
         {
@@ -268,7 +282,7 @@ namespace PokretArena.Arcade
             {
                 RobotPoints++;
                 BreakCombo();
-                Popup("ROBOT DOBIVA POEN", new Vector3(0f, 1.9f, 1f), Lose, 56, 1.1f);
+                Popup("ONA DOBIVA POEN", new Vector3(0f, 1.9f, 1f), Lose, 56, 1.1f);
                 ArcadeSfx.Play(ArcadeSfx.Bad, 0.5f);
             }
             Tally();

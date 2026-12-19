@@ -33,6 +33,8 @@ namespace PokretArena.Arcade
         {
             public Transform root;
             public Material material;
+            /// <summary>The real person showing this pose, when the scene has one free.</summary>
+            public PoseCharacter person;
             public Vector3[] target;
             public string name;
             public float arrive, best;
@@ -50,6 +52,20 @@ namespace PokretArena.Arcade
             Right = new Color(0.25f, 0.8f, 0.35f), Nearly = new Color(1f, 0.78f, 0.15f), Wrong = new Color(0.95f, 0.3f, 0.3f);
 
         readonly List<Ghost> _ghosts = new List<Ghost>();
+        /// <summary>Real people who show the coming poses, beside the player (built into the scene by the editor).</summary>
+        readonly List<PoseCharacter> _dancers = new List<PoseCharacter>();
+        const float DancerX = 1.25f;
+
+        void Release(Ghost g)
+        {
+            Destroy(g.root.gameObject);
+            if (g.material != null) Destroy(g.material);
+            if (g.person == null) return;
+            g.person.pose = null;
+            g.person.tint = Color.clear;
+            g.person.gameObject.SetActive(false);
+            _dancers.Add(g.person);
+        }
         double _musicStart;
         float _nextBeat;
         int _planned, _lastBeat = -1;
@@ -65,6 +81,13 @@ namespace PokretArena.Arcade
 
         protected override void Build()
         {
+            for (int n = 1; n <= 5; n++)
+            {
+                var person = TakeCharacter("Opponent " + n);
+                if (person == null) break;
+                person.gameObject.SetActive(false);
+                _dancers.Add(person);
+            }
             Avatar.colourBones = true;
             Avatar.bodyColor = Mine;
             Avatar.shirtColor = Mine;
@@ -76,7 +99,7 @@ namespace PokretArena.Arcade
 
         protected override void OnRoundStart()
         {
-            foreach (var g in _ghosts) Destroy(g.root.gameObject);
+            foreach (var g in _ghosts) Release(g);
             _ghosts.Clear();
             Judged = Good = 0;
             FitSum = 0f;
@@ -124,11 +147,17 @@ namespace PokretArena.Arcade
                 // Eases in, so the figure slows down as it lands.
                 float z = Mathf.Lerp(StartZ, 0.05f, 1f - (1f - k) * (1f - k));
                 g.root.position = new Vector3(0f, 0f, z);
+                if (g.person != null)
+                {
+                    // A real person beside the player walks the pose in; green or red once judged.
+                    g.person.offset = new Vector3(DancerX, 0f, z);
+                    g.person.tint = g.judged ? (g.best >= 0.6f ? Right : Wrong) : Color.clear;
+                }
                 float glow = left > 0f ? Mathf.Lerp(0.9f, 1.5f, k) : Mathf.Max(0f, 1.5f + left * 4f);
                 // See-through pink, clearer as it lands; green or red once judged.
                 var tint = g.judged ? (g.best >= 0.6f ? Right : Wrong) : Ghostly;
                 tint.a = Mathf.Clamp01(glow * 0.45f);
-                g.material.SetColor("_BaseColor", tint);
+                if (g.material != null) g.material.SetColor("_BaseColor", tint);
 
                 bool near = Mathf.Abs(left) < 0.6f;
                 if (!g.judged && Mathf.Abs(left) < 0.3f)
@@ -136,14 +165,13 @@ namespace PokretArena.Arcade
                 if (!g.judged && left < -0.18f) Judge(g);
                 if (left < -0.45f)
                 {
-                    Destroy(g.root.gameObject);
-                    Destroy(g.material);
+                    Release(g);
                     _ghosts.RemoveAt(i);
                 }
             }
             bool anyNear = false;
             foreach (var g in _ghosts) anyNear |= Mathf.Abs(g.arrive - now) < 0.6f;
-            if (!anyNear) for (int b = 0; b < NeonAvatar.BoneCount; b++) Avatar.SetBoneColor(b, Mine);
+            if (!anyNear) for (int b = 0; b < PlayerAvatar.BoneCount; b++) Avatar.SetBoneColor(b, Mine);
         }
 
         void ColourBone(int bone, int inside) => Avatar.SetBoneColor(bone, inside == 3 ? Right : inside >= 2 ? Nearly : Wrong, 2.6f);
@@ -155,9 +183,20 @@ namespace PokretArena.Arcade
             while (_planned < 3 && (move.leftThigh > 30f || move.rightThigh > 30f || move.name == "ČUČANJ"));
             _planned++;
             var g = new Ghost { arrive = arrive, name = move.name, target = move.Joints() };
-            g.material = Outdoor.Glass(Ghostly, 0.4f, 0.5f);
             g.root = new GameObject("Pose " + move.name).transform;
             g.root.SetParent(transform, false);
+            if (_dancers.Count > 0)
+            {
+                g.person = _dancers[_dancers.Count - 1];
+                _dancers.RemoveAt(_dancers.Count - 1);
+                g.person.pose = g.target;
+                g.person.offset = new Vector3(DancerX, 0f, StartZ);
+                g.person.gameObject.SetActive(true);
+                _ghosts.Add(g);
+                return;
+            }
+            g.material = Outdoor.Paint(Ghostly, 0.4f);
+            g.material = new Material(g.material);
             foreach (var (a, b, radius) in WallShape.Parts)
             {
                 Vector3 p = WallShape.End(g.target, a), q = WallShape.End(g.target, b);
@@ -198,7 +237,6 @@ namespace PokretArena.Arcade
                 AddScore(points * multiplier, at, color, multiplier > 1 ? $"{text} x{multiplier}" : $"{text} +{points}");
                 Burst(at + Vector3.down * 0.8f, color, 40, 3f);
                 ArcadeSfx.Play(g.best >= 0.8f ? ArcadeSfx.Combo : ArcadeSfx.Pop, 0.6f);
-                if (Combo > 0 && Combo % 8 == 0) ShowBanner($"NIZ x{Combo}!", UI.Look.Orange, 0.9f);
             }
             else
             {
@@ -212,13 +250,9 @@ namespace PokretArena.Arcade
 
         protected override void OnRoundEnd()
         {
-            foreach (var g in _ghosts)
-            {
-                Destroy(g.root.gameObject);
-                Destroy(g.material);
-            }
+            foreach (var g in _ghosts) Release(g);
             _ghosts.Clear();
-            for (int b = 0; b < NeonAvatar.BoneCount; b++) Avatar.SetBoneColor(b, Mine);
+            for (int b = 0; b < PlayerAvatar.BoneCount; b++) Avatar.SetBoneColor(b, Mine);
         }
 
         public Vector3? BotHand(int side) => null;

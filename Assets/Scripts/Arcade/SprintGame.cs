@@ -66,7 +66,7 @@ namespace PokretArena.Arcade
                 _chevrons[i] = c;
             }
 
-            _rival = Runner.Make("Rival", transform, Outdoor.Glass(new Color(0.55f, 0.85f, 1f), 0.45f, 0.5f), Outdoor.Glass(new Color(0.3f, 0.6f, 1f), 0.55f, 0.5f));
+            _rival = Runner.Wrap("Rival", transform, Opponent(1), Outdoor.Glass(new Color(0.55f, 0.85f, 1f), 0.45f, 0.5f), Outdoor.Glass(new Color(0.3f, 0.6f, 1f), 0.55f, 0.5f));
 
             // A tall progress bar on the right with the player and the rival.
             var back = Look.Image(ScreenRoot, "Progress", Look.Round, Look.Hud, true);

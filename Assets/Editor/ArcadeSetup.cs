@@ -42,6 +42,7 @@ namespace PokretArena.EditorTools
                 return;
             }
             MakeMaterials();
+            PolyHavenImport.MakeMaterials();
             var list = new EditorBuildSettingsScene[Scenes.Length];
             for (int i = 0; i < Scenes.Length; i++)
             {
@@ -51,6 +52,8 @@ namespace PokretArena.EditorTools
                 GameSetup.AddSystems();
                 new GameObject(Scenes[i].scene).AddComponent(Scenes[i].game);
                 if (Scenes[i].scene == "MainMenu") MenuPeople();
+                if (Scenes[i].scene is "Zid" or "Ritam" or "Sprint" or "Skok") PlayerCharacters(Scenes[i].scene == "Zid" ? 2 : 1);
+                if (Scenes[i].scene is "Sprint" or "Odbojka" or "Boks" or "Ritam" or "Tenis") Opponents(Scenes[i].scene);
                 EditorSceneManager.SaveScene(scene, path);
                 list[i] = new EditorBuildSettingsScene(path, true);
             }
@@ -105,6 +108,60 @@ namespace PokretArena.EditorTools
         }
 
         /// <summary>A plain coloured shirt instead of the football jersey picture.</summary>
+        /// <summary>
+        /// The real 3D players the pose moves (<see cref="PoseCharacter"/>): dressed Quaternius characters standing
+        /// in an idle loop, named "Player Character" and "Player Character 2"; the game takes them over.
+        /// </summary>
+        static void PlayerCharacters(int count)
+        {
+            var library = AssetDatabase.LoadAllAssetsAtPath(LookTestSetup.Models + "/Animations/UAL1_Standard.fbx").OfType<AnimationClip>().ToDictionary(clip => clip.name);
+            for (int i = 0; i < count; i++)
+            {
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + (i == 0 ? "/Characters/Superhero_Male_FullBody.fbx" : "/Characters/Superhero_Female_FullBody.fbx"));
+                var person = i == 0
+                    ? LookTestSetup.BuildPlayer("Player Character", model, "Male", "T_Superhero_Male_Ligh", "Hair_Buzzed", new Color(0.3f, 0.2f, 0.12f), "None",
+                        new Color(0.15f, 0.2f, 0.3f), Color.white, new Color(0.95f, 0.95f, 0.95f), "Kit Male")
+                    : LookTestSetup.BuildPlayer("Player Character 2", model, "Female", "T_Superhero_Female_Light_BaseColor", "Hair_Buns", new Color(0.35f, 0.2f, 0.1f), "None",
+                        new Color(0.15f, 0.2f, 0.3f), Color.white, new Color(0.95f, 0.95f, 0.95f), "Kit Female");
+                Shirt(person, i == 0 ? new Color(0.25f, 0.6f, 0.95f) : new Color(1f, 0.5f, 0.4f));
+                person.runtimeAnimatorController = LookTestSetup.BuildController("PlayerIdle", new Dictionary<string, AnimationClip> { ["Idle"] = library["Idle_Loop"] });
+                person.transform.position = new Vector3(i * 3f, 0f, 0f);
+            }
+        }
+
+        /// <summary>
+        /// Real people for the rivals: runners for the sprint, two volleyball players, the sparring partner, and a
+        /// dancer to copy in the rhythm game ("Opponent 1", "Opponent 2"; the game moves and animates them).
+        /// </summary>
+        static void Opponents(string scene)
+        {
+            var library = AssetDatabase.LoadAllAssetsAtPath(LookTestSetup.Models + "/Animations/UAL1_Standard.fbx").OfType<AnimationClip>().ToDictionary(clip => clip.name);
+            var male = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Male_FullBody.fbx");
+            var female = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Female_FullBody.fbx");
+            string Clip(params string[] names) { foreach (var n in names) if (library.ContainsKey(n)) return n; return "Idle_Loop"; }
+            var clips = scene switch
+            {
+                "Sprint" => new[] { Clip("Sprint_Loop", "Jog_Fwd_Loop", "Walk_Loop") },
+                "Odbojka" => new[] { Clip("Idle_Loop"), Clip("Idle_Loop") },
+                "Boks" => new[] { Clip("Idle_Loop") },
+                "Tenis" => new[] { Clip("Idle_Loop") },
+                _ => new[] { Clip("Idle_Loop"), Clip("Idle_Loop"), Clip("Idle_Loop"), Clip("Idle_Loop"), Clip("Idle_Loop") },
+            };
+            for (int i = 0; i < clips.Length; i++)
+            {
+                bool woman = i % 2 == (scene is "Odbojka" or "Ritam" or "Tenis" ? 0 : 1);
+                var person = woman
+                    ? LookTestSetup.BuildPlayer($"{scene} Opponent {i + 1}", female, "Female", "T_Superhero_Female_Light_BaseColor", "Hair_Buns", new Color(0.1f, 0.07f, 0.05f), "None",
+                        new Color(0.2f, 0.2f, 0.25f), Color.white, new Color(0.95f, 0.45f, 0.3f), "Kit Female")
+                    : LookTestSetup.BuildPlayer($"{scene} Opponent {i + 1}", male, "MaleDark", "T_Superhero_Male_Dark", "Hair_Buzzed", new Color(0.07f, 0.05f, 0.04f), "None",
+                        new Color(0.2f, 0.2f, 0.25f), Color.white, new Color(0.95f, 0.45f, 0.3f), "Kit Male");
+                Shirt(person, scene == "Sprint" ? new Color(0.95f, 0.75f, 0.2f) : new Color(0.95f, 0.45f, 0.3f));
+                person.runtimeAnimatorController = LookTestSetup.BuildController($"{scene}Opponent{i}", new Dictionary<string, AnimationClip> { ["Move"] = library[clips[i]] });
+                person.name = "Opponent " + (i + 1);
+                person.transform.position = new Vector3(-3f - i * 2f, 0f, 8f);
+            }
+        }
+
         static void Shirt(Animator person, Color color)
         {
             foreach (var part in person.GetComponentsInChildren<SkinnedMeshRenderer>())

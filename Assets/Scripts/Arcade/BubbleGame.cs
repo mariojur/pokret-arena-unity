@@ -24,6 +24,7 @@ namespace PokretArena.Arcade
         protected override string HowTo =>
             "Mjehurići od sapunice lete prema nebu.\nPucaj ih rukama – dodirni ih pokretom ruke!\nMali mjehurići nose više bodova, zlatna zvijezda duplo.";
         protected override Color Accent => UI.Look.Violet;
+        protected override PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Hands;
         protected override Color[] HandColors => new[] { new Color(0.6f, 0.45f, 1f), new Color(0.6f, 0.45f, 1f) };
 
         readonly List<Bubble> _bubbles = new List<Bubble>();
@@ -37,11 +38,13 @@ namespace PokretArena.Arcade
         protected override void Build()
         {
             Avatar.shirtColor = new Color(0.6f, 0.45f, 1f);
+            // Through the player's eyes: the hands low in front, the bubbles rising past them.
+            PlaceCamera(new Vector3(0f, 1.7f, -1.1f), new Vector3(0f, 1.4f, 3f));
             _soap = Outdoor.Glass(Color.white, 0.32f, 0.95f);
             _soap.SetTexture("_BaseMap", SoapFilm());
-            _soap.SetColor("_EmissionColor", new Color(0.12f, 0.12f, 0.14f));
+
             _star = Outdoor.Glass(new Color(1f, 0.85f, 0.3f), 0.55f, 0.95f);
-            _star.SetColor("_EmissionColor", new Color(0.5f, 0.35f, 0.05f));
+
             _shine = Neon.Fade(new Color(1f, 1f, 1f, 0.85f), Neon.Dot);
         }
 
@@ -167,7 +170,6 @@ namespace PokretArena.Arcade
             Sparks.Burst(b.position, new Color(0.9f, 0.97f, 1f), 8, 1.2f, 0.035f);
             if (Combo > 0 && Combo % 10 == 0)
             {
-                ShowBanner($"NIZ x{Combo}!", UI.Look.Orange, 0.8f);
                 ArcadeSfx.Play(ArcadeSfx.Combo, 0.5f);
             }
         }
