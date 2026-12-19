@@ -9,6 +9,6 @@ EditorBuildSettings:
     path: Assets/Scenes/MainMenu.unity
     guid: bd26e6edb418ada4a9856b01349d9b7e
   - enabled: 1
-    path: Assets/Scenes/Penali.unity
-    guid: c4b571d6d11a43548ba8ca35fb314473
+    path: Assets/Scenes/Rez.unity
+    guid: 917828814bdf04a4ab248446cd5bb120
   m_configObjects: {}

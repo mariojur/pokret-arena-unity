@@ -67,7 +67,7 @@ namespace PokretArena.UI
             Vector2? target = Active ? FindHand() : null;
             if (target.HasValue)
             {
-                Vector2 screen = Vector2.Scale(target.Value, new Vector2(Screen.width, Screen.height));
+                Vector2 screen = Magnet(Vector2.Scale(target.Value, new Vector2(Screen.width, Screen.height)));
                 _position = _placed ? Vector2.Lerp(_position, screen, 1f - Mathf.Exp(-Time.unscaledDeltaTime / 0.03f)) : screen;
                 _placed = true;
                 _seenUntil = Time.unscaledTime + 0.4f;
@@ -98,8 +98,45 @@ namespace PokretArena.UI
                 }
             }
             _fill.fillAmount = _hovered != null ? _dwell / HoldTime : 0f;
+            // The button grows a little while it fills, so the player sees it is about to be pressed.
+            if (_hovered != null) _hovered.transform.localScale = Vector3.one * (1.05f + 0.06f * Mathf.Clamp01(_dwell / HoldTime));
             _dot.color = _hovered != null ? UiKit.Lime : Color.white;
             _cursor.localScale = Vector3.one * (_hovered != null ? 1.1f : 1f);
+        }
+
+        Button[] _buttons = new Button[0];
+        float _nextScan;
+        readonly Vector3[] _corners = new Vector3[4];
+
+        /// <summary>Pulls the pointer towards the nearest button, so a shaky hand still lands on it.</summary>
+        Vector2 Magnet(Vector2 screen)
+        {
+            if (Time.unscaledTime > _nextScan)
+            {
+                _buttons = FindObjectsByType<Button>(FindObjectsSortMode.None);
+                _nextScan = Time.unscaledTime + 0.5f;
+            }
+            float reach = 120f * Screen.height / 1080f, best = reach;
+            Vector2 centre = screen;
+            bool found = false;
+            foreach (var button in _buttons)
+            {
+                if (button == null || !button.isActiveAndEnabled || !button.IsInteractable()) continue;
+                ((RectTransform)button.transform).GetWorldCorners(_corners);
+                // The game screens are overlays, where world corners are screen points.
+                var rect = Rect.MinMaxRect(_corners[0].x, _corners[0].y, _corners[2].x, _corners[2].y);
+                float dx = Mathf.Max(rect.xMin - screen.x, 0f, screen.x - rect.xMax), dy = Mathf.Max(rect.yMin - screen.y, 0f, screen.y - rect.yMax);
+                float distance = Mathf.Sqrt(dx * dx + dy * dy);
+                if (distance < best)
+                {
+                    best = distance;
+                    centre = rect.center;
+                    found = true;
+                }
+            }
+            if (!found) return screen;
+            float pull = best <= 0f ? 0.3f : 0.4f * (1f - best / reach);
+            return Vector2.Lerp(screen, centre, pull);
         }
 
         float HoldTime => _hovered != null && _hovered.TryGetComponent(out SlowPress slow) ? slow.seconds : DwellTime;

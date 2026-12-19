@@ -15,10 +15,11 @@ namespace PokretArena.EditorTools
     /// <summary>Builds the scenes of the game itself, the main menu and the penalties, and puts them in the build.</summary>
     public static class GameSetup
     {
-        const string MenuPath = "Assets/Scenes/MainMenu.unity", PenaltyPath = "Assets/Scenes/Penali.unity";
+        const string PenaltyPath = "Assets/Scenes/Penali.unity";
         const string SimulateFlag = "Temp/pose-simulate.flag";
 
-        [MenuItem("Pokret Arena/Složi igru (izbornik i Penali)")]
+        /// <summary>The penalty game is no longer in the menu or the build; this keeps it buildable for later.</summary>
+        [MenuItem("Pokret Arena/Stari Penali: složi scenu")]
         public static void BuildAll()
         {
             if (Application.isPlaying)
@@ -31,13 +32,9 @@ namespace PokretArena.EditorTools
             FootballClips.BuildAll(male, library["Idle_Loop"], LookTestSetup.Animations);
             LookTestSetup.ImproveRendering();
 
-            BuildMenu(library);
             BuildPenalties(library, male);
-
-            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(MenuPath, true), new EditorBuildSettingsScene(PenaltyPath, true) };
             AssetDatabase.SaveAssets();
-            EditorSceneManager.OpenScene(MenuPath);
-            Debug.Log("[Game] Main menu and penalty scenes built");
+            Debug.Log("[Game] Penalty scene built (not in the build)");
         }
 
         [MenuItem("Pokret Arena/Test: simulirani igrač (bez kamere)")]
@@ -269,23 +266,6 @@ namespace PokretArena.EditorTools
             new GameObject("Orientation Test").AddComponent<OrientationTest>();
         }
 
-        static void BuildMenu(Dictionary<string, AnimationClip> library)
-        {
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
-            LookTestSetup.BuildLighting();
-            StadiumBuilder.Build(LookTestSetup.Materials, LookTestSetup.Meshes);
-
-            // The keeper waits in goal and the ball lies on the spot, as a hint of the game.
-            var keeper = BuildKeeper(library, false);
-            keeper.transform.position = new Vector3(0f, 0f, -0.35f);
-            LookTestSetup.BuildBall().position = new Vector3(0f, 0.11f, -11f);
-
-            var camera = BuildCamera(new Vector3(20f, 14f, -30f), new Vector3(0f, 2f, -20f), 50f);
-            AddSystems();
-            new GameObject("Main Menu").AddComponent<MainMenu>().Assign(camera);
-            EditorSceneManager.SaveScene(scene, MenuPath);
-        }
-
         static void BuildPenalties(Dictionary<string, AnimationClip> library, GameObject male)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -335,7 +315,7 @@ namespace PokretArena.EditorTools
             return keeper;
         }
 
-        static Camera BuildCamera(Vector3 position, Vector3 lookAt, float fieldOfView)
+        internal static Camera BuildCamera(Vector3 position, Vector3 lookAt, float fieldOfView)
         {
             var camera = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener)).GetComponent<Camera>();
             camera.tag = "MainCamera";
@@ -351,7 +331,7 @@ namespace PokretArena.EditorTools
         }
 
         /// <summary>The camera tracker, which stays from scene to scene, and the hand pointer.</summary>
-        static void AddSystems()
+        internal static void AddSystems()
         {
             new GameObject("Pose Tracker").AddComponent<PoseTracker>();
             new GameObject("Hand Cursor").AddComponent<HandCursor>();

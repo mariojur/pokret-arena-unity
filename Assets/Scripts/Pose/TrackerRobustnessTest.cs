@@ -111,7 +111,7 @@ namespace PokretArena.Pose
                 $"answers in 1 s after: {answers}");
 
             // 5. Scene loads keep the tracking going.
-            foreach (string scene in new[] { "Penali", "MainMenu" })
+            foreach (string scene in new[] { "Rez", "MainMenu" })
             {
                 SceneManager.LoadScene(scene);
                 yield return new WaitForSecondsRealtime(2f);

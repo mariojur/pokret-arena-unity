@@ -68,7 +68,7 @@ namespace PokretArena.Game
         }
 
         /// <summary>Random numbers for noise, plain or smoothed to sound muffled like a distant crowd.</summary>
-        sealed class Noise
+        public sealed class Noise
         {
             uint _state = 2463534242u;
             float _low;
@@ -85,7 +85,7 @@ namespace PokretArena.Game
             public float Smooth(float amount) => _low += (Next() - _low) * amount;
         }
 
-        static AudioClip Make(string name, float seconds, System.Func<float, Noise, float> wave)
+        public static AudioClip Make(string name, float seconds, System.Func<float, Noise, float> wave)
         {
             int count = Mathf.CeilToInt(seconds * Rate);
             var samples = new float[count];

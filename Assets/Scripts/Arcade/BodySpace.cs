@@ -1,0 +1,139 @@
+using PokretArena.Pose;
+using UnityEngine;
+
+namespace PokretArena.Arcade
+{
+    /// <summary>
+    /// The player's joints in the game world, in metres, on the plane z = 0, seen from behind:
+    /// world +x is the player's right, +y is up, and the player looks towards +z (into the screen).
+    /// Built from the camera picture, which MediaPipe tracks best. The size of the player's torso in the picture
+    /// gives the scale, so steps, jumps and reaches are about the real distances whatever the camera and distance.
+    /// </summary>
+    public sealed class BodySpace : MonoBehaviour
+    {
+        public const int Nose = 0, LeftShoulder = 11, RightShoulder = 12, LeftElbow = 13, RightElbow = 14, LeftWrist = 15, RightWrist = 16,
+            LeftIndex = 19, RightIndex = 20, LeftHip = 23, RightHip = 24, LeftKnee = 25, RightKnee = 26, LeftAnkle = 27, RightAnkle = 28,
+            LeftFoot = 31, RightFoot = 32;
+
+        /// <summary>Shoulders to hips of a grown-up, in metres.</summary>
+        const float TorsoMetres = 0.52f;
+        /// <summary>Where the hips are when the player stands normally.</summary>
+        public const float HipHeight = 1f;
+
+        public static BodySpace Instance { get; private set; }
+
+        readonly Vector3[] _joints = new Vector3[PoseTracker.LandmarkCount];
+        readonly Vector3[] _previous = new Vector3[PoseTracker.LandmarkCount];
+        readonly OneEuroFilter[] _filters = new OneEuroFilter[PoseTracker.LandmarkCount];
+        readonly Vector3[] _handSpeed = new Vector3[2];
+        readonly Vector3[] _handPrevious = new Vector3[2];
+        readonly Vector3[] _hand = new Vector3[2];
+        int _lastResult = -1;
+        float _lastResultTime, _scale, _baseHipY = -1f, _visibleWeight;
+        bool _hasScale;
+
+        /// <summary>True while the player is seen.</summary>
+        public bool Visible { get; private set; }
+        /// <summary>0..1, fades in and out with <see cref="Visible"/>, for drawing.</summary>
+        public float Weight => _visibleWeight;
+        /// <summary>Counts every new tracking result; games read hand movement once per result.</summary>
+        public int Frame { get; private set; }
+        /// <summary>Seconds between the last two results.</summary>
+        public float FrameTime { get; private set; } = 1f / 30f;
+
+        public Vector3 Joint(int index) => _joints[index];
+        /// <summary>The player's left (0) or right (1) hand, a little beyond the wrist towards the fingers.</summary>
+        public Vector3 Hand(int side) => _hand[side];
+        public Vector3 HandPrevious(int side) => _handPrevious[side];
+        /// <summary>Metres per second.</summary>
+        public Vector3 HandSpeed(int side) => _handSpeed[side];
+        public Vector3 Head => _joints[Nose] + Vector3.up * 0.05f;
+        public Vector3 Hips => (_joints[LeftHip] + _joints[RightHip]) * 0.5f;
+        public Vector3 Shoulders => (_joints[LeftShoulder] + _joints[RightShoulder]) * 0.5f;
+        /// <summary>How far the hips are above standing height; negative while ducking.</summary>
+        public float Rise => Hips.y - HipHeight;
+
+        public static BodySpace Ensure()
+        {
+            if (Instance != null) return Instance;
+            return new GameObject("Body Space").AddComponent<BodySpace>();
+        }
+
+        void Awake()
+        {
+            Instance = this;
+            for (int i = 0; i < _joints.Length; i++) _joints[i] = new Vector3(0f, HipHeight, 0f);
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        void Update()
+        {
+            var tracker = PoseTracker.Instance;
+            bool seen = tracker != null && tracker.HasPose && Mathf.Min(tracker.Visibility[LeftShoulder], tracker.Visibility[RightShoulder]) > 0.4f;
+            Visible = seen;
+            _visibleWeight = Mathf.MoveTowards(_visibleWeight, seen ? 1f : 0f, Time.deltaTime * 4f);
+            if (seen && tracker.ResultId != _lastResult) Read(tracker);
+        }
+
+        void Read(PoseTracker tracker)
+        {
+            _lastResult = tracker.ResultId;
+            float now = Time.time;
+            float dt = Mathf.Clamp(now - _lastResultTime, 0.01f, 0.2f);
+            _lastResultTime = now;
+            FrameTime = dt;
+
+            var p = tracker.Picture;
+            // Picture values are shares of the width and the height; the width is longer.
+            float aspect = 1f;
+            var picture = tracker.PreviewTexture;
+            if (!tracker.Simulated && picture != null && picture.height > 0) aspect = picture.width / (float)picture.height;
+
+            Vector2 hips = (p[LeftHip] + p[RightHip]) * 0.5f, shoulders = (p[LeftShoulder] + p[RightShoulder]) * 0.5f;
+            float torso = new Vector2((shoulders.x - hips.x) * aspect, shoulders.y - hips.y).magnitude;
+            bool hipsSeen = Mathf.Min(tracker.Visibility[LeftHip], tracker.Visibility[RightHip]) > 0.3f;
+            if (hipsSeen && torso > 0.03f)
+            {
+                float scale = TorsoMetres / torso;
+                // The scale follows slowly: it changes only when the player walks closer or further away.
+                _scale = _hasScale ? Mathf.Lerp(_scale, scale, 1f - Mathf.Exp(-dt / 1.2f)) : scale;
+                _hasScale = true;
+            }
+            if (!_hasScale) _scale = 3f;
+
+            // Standing height follows slowly too, so a jump or a duck shows, but a different camera height does not.
+            float hipY = hipsSeen ? hips.y : shoulders.y + torso;
+            if (_baseHipY < 0f) _baseHipY = hipY;
+            float offset = (_baseHipY - hipY) * _scale;
+            float follow = Mathf.Abs(offset) < 0.08f ? 1.5f : offset < 0f ? 6f : 25f;
+            _baseHipY = Mathf.Lerp(_baseHipY, hipY, 1f - Mathf.Exp(-dt / follow));
+
+            for (int i = 0; i < _joints.Length; i++)
+            {
+                // Mirror: the picture shows the player's right on its left, the world shows it on the right.
+                var raw = new Vector3((0.5f - p[i].x) * aspect * _scale, HipHeight + (_baseHipY - p[i].y) * _scale, 0f);
+                _previous[i] = _joints[i];
+                _joints[i] = _filters[i].Filter(raw, dt, 2.2f, 1.2f);
+            }
+
+            for (int side = 0; side < 2; side++)
+            {
+                // Each hand keeps its landmark, so crossing the arms does not make a hand jump.
+                int wrist = side == 0 ? LeftWrist : RightWrist;
+                int finger = wrist == LeftWrist ? LeftIndex : RightIndex, elbow = wrist == LeftWrist ? LeftElbow : RightElbow;
+                Vector3 along = (_joints[wrist] - _joints[elbow]);
+                Vector3 hand = _joints[wrist] + (along.sqrMagnitude > 1e-4f ? along.normalized * 0.07f : Vector3.zero);
+                if (tracker.Visibility[finger] > 0.5f) hand = Vector3.Lerp(hand, _joints[finger], 0.5f);
+                _handPrevious[side] = Frame == 0 ? hand : _hand[side];
+                _hand[side] = hand;
+                Vector3 speed = (_hand[side] - _handPrevious[side]) / dt;
+                _handSpeed[side] = Vector3.Lerp(_handSpeed[side], speed, 0.7f);
+            }
+            Frame++;
+        }
+    }
+}
