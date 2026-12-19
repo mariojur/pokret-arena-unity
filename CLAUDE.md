@@ -49,7 +49,7 @@ Mario adds the secrets `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` on Gi
 - Zid ide for two players: the tracker looks for 2 people only in this game, keeps each in their place by hip position; the screen splits.
 
 ## Last worked on
-19.–20.12.: the bright look after Mario's concept images: 9c208b9 (look kit, home, game selection, settings, help, profile), 4e76a71 (the five games restyled), 05ccce9 Mjehurići, 0985235 Sprint 100 m, 6e29ff6 Skok u dalj, 145848e Odbojka.
+19.12. (evening): the bright look after Mario's concept images: 9c208b9 (look kit, home, game selection, settings, help, profile), 4e76a71 (the five games restyled), 05ccce9 Mjehurići, 0985235 Sprint 100 m, 6e29ff6 Skok u dalj, 145848e Odbojka.
 
 Earlier:
 19.12.: Mario tried the football build: arms worked, legs/steps felt bad, the goal too wide, and he disliked the graphics and football. He asked for the five games above (and sent a Wooshi video showing a split-screen wall game for two as inspiration). Built and pushed: dc259d1 (menu, slicing), 2c35ae1 (boxing), 9e1fdcf (wall, 2 players), 90cea6c (rhythm), then tennis.
