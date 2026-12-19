@@ -19,7 +19,9 @@ namespace PokretArena.Arcade
         protected abstract string Title { get; }
         protected abstract string HowTo { get; }
         protected virtual float RoundSeconds => 60f;
-        protected virtual ArcadeStage.Theme Theme => ArcadeStage.Theme.Default;
+        protected virtual ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Beach);
+        /// <summary>How the player is drawn: a painted figure, or only gloves for games seen through the player's eyes.</summary>
+        protected virtual NeonAvatar.Style PlayerStyle => NeonAvatar.Style.Figure;
         protected virtual Color Accent => Neon.Cyan;
         protected virtual Color[] HandColors => new[] { Neon.Cyan, Neon.Magenta };
         /// <summary>How many people the tracking looks for in this game.</summary>
@@ -68,6 +70,7 @@ namespace PokretArena.Arcade
             _cameraHome = Stage.View.transform.position;
             Avatar = new GameObject("Player").AddComponent<NeonAvatar>();
             Avatar.handColors = HandColors;
+            Avatar.style = Theme.outdoor ? PlayerStyle : NeonAvatar.Style.Neon;
             ArcadeSfx.PlayMusic(0.4f);
             BuildScreen();
             Build();
@@ -91,6 +94,8 @@ namespace PokretArena.Arcade
         {
             _canvas = UiKit.Canvas("Game Screen", 20, transform);
             var root = _canvas.transform;
+            int index = GameCatalog.Find(SceneManager.GetActiveScene().name);
+            var entry = index >= 0 ? GameCatalog.Games[index] : new GameCatalog.Entry { title = Title, art = "", color = Look.Teal };
 
             _flash = UiKit.Panel(root, "Flash", new Color(1f, 1f, 1f, 0f), false);
             UiKit.Fill(_flash.rectTransform);
@@ -98,65 +103,105 @@ namespace PokretArena.Arcade
             _hud = new GameObject("HUD", typeof(RectTransform)).GetComponent<RectTransform>();
             _hud.SetParent(root, false);
             UiKit.Fill(_hud);
-            var scorePanel = UiKit.Panel(_hud, "Score Panel", new Color(0.02f, 0.02f, 0.08f, 0.72f));
+
+            // Top left: the game's picture and name.
+            var name = Look.HudPill(_hud, "Game", 40f);
+            UiKit.Place(name.rectTransform, new Vector2(0f, 1f), new Vector2(36f, -30f), new Vector2(460f, 100f));
+            var thumb = Look.Image(name.transform, "Art", Look.Round, Color.white, true);
+            Look.Radius(thumb, 30f);
+            UiKit.Place(thumb.rectTransform, new Vector2(0f, 0.5f), new Vector2(12f, 0f), new Vector2(78f, 78f));
+            thumb.gameObject.AddComponent<Mask>().showMaskGraphic = true;
+            GameArt.Make(thumb.rectTransform, entry.art, entry.color);
+            var nameText = Look.Text(name.transform, entry.title, 34, Color.white, TextAnchor.MiddleLeft);
+            UiKit.Place(nameText.rectTransform, new Vector2(0f, 0.5f), new Vector2(108f, 0f), new Vector2(340f, 60f));
+
+            // Top middle: the score.
+            var scorePanel = Look.HudPill(_hud, "Score", 34f);
             _scorePanel = scorePanel.gameObject;
-            UiKit.Place(scorePanel.rectTransform, new Vector2(0f, 1f), new Vector2(40f, -36f), new Vector2(420f, 150f));
-            var scoreTitle = UiKit.Label(scorePanel.transform, "BODOVI", 28, Accent, TextAnchor.UpperLeft);
-            UiKit.Place(scoreTitle.rectTransform, new Vector2(0f, 1f), new Vector2(30f, -14f), new Vector2(360f, 40f));
-            _score = UiKit.Label(scorePanel.transform, "0", 86, Color.white, TextAnchor.UpperLeft);
-            UiKit.Place(_score.rectTransform, new Vector2(0f, 1f), new Vector2(28f, -44f), new Vector2(380f, 100f));
-            _combo = UiKit.Label(_hud, "", 46, Neon.Yellow, TextAnchor.UpperLeft);
-            UiKit.Place(_combo.rectTransform, new Vector2(0f, 1f), new Vector2(50f, -196f), new Vector2(500f, 60f));
+            UiKit.Place(scorePanel.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -30f), new Vector2(320f, 120f));
+            var scoreTitle = Look.Text(scorePanel.transform, "BODOVI", 22, Look.MintDeep);
+            UiKit.Place(scoreTitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(300f, 30f));
+            _score = Look.Text(scorePanel.transform, "0", 70, Color.white);
+            UiKit.Place(_score.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 4f), new Vector2(300f, 84f));
+            _combo = Look.Text(_hud, "", 64, Look.Orange);
+            UiKit.Place(_combo.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -232f), new Vector2(700f, 80f));
+            Outlined(_combo, Color.white, 4f);
 
-            var timerPanel = UiKit.Panel(_hud, "Timer Panel", new Color(0.02f, 0.02f, 0.08f, 0.72f));
-            UiKit.Place(timerPanel.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -36f), new Vector2(240f, 120f));
-            _timer = UiKit.Label(timerPanel.transform, "60", 80, Color.white);
-            UiKit.Fill(_timer.rectTransform);
+            // Top right: the time, and the way back to the menu under it.
+            var timerPanel = Look.HudPill(_hud, "Timer", 34f);
+            UiKit.Place(timerPanel.rectTransform, new Vector2(1f, 1f), new Vector2(-36f, -30f), new Vector2(230f, 100f));
+            var clock = Look.Image(timerPanel.transform, "Icon", Look.Icon("bolt"), Look.Yellow);
+            UiKit.Place(clock.rectTransform, new Vector2(0f, 0.5f), new Vector2(22f, 0f), new Vector2(50f, 50f));
+            _timer = Look.Text(timerPanel.transform, "60", 60, Color.white);
+            UiKit.Place(_timer.rectTransform, new Vector2(1f, 0.5f), new Vector2(-24f, 0f), new Vector2(140f, 80f));
+            _timer.alignment = TextAnchor.MiddleRight;
+            var menu = Look.Pill(_hud, "IZBORNIK", Color.white, ToMenu, 24, Look.Icon("back"));
+            Look.PlacePill(menu, new Vector2(1f, 1f), new Vector2(-36f, -150f), new Vector2(230f, 70f));
 
-            var menu = UiKit.Button(_hud, "IZBORNIK", new Color(0.08f, 0.06f, 0.2f, 0.85f), ToMenu, 30);
-            UiKit.Place((RectTransform)menu.transform, new Vector2(1f, 1f), new Vector2(-40f, -36f), new Vector2(240f, 90f));
-
-            _banner = UiKit.Label(root, "", 120, Color.white);
+            _banner = Look.Text(root, "", 120, Color.white);
             UiKit.Place(_banner.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 180f), new Vector2(1800f, 200f));
-            _countdown = UiKit.Label(root, "", 260, Color.white);
-            UiKit.Place(_countdown.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 60f), new Vector2(800f, 320f));
-            _pause = UiKit.Label(root, "", 64, Color.white);
+            Outlined(_banner, Color.white, 6f);
+            _countdown = Look.Text(root, "", 280, Color.white);
+            UiKit.Place(_countdown.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 60f), new Vector2(800f, 340f));
+            Outlined(_countdown, Look.Teal, 8f);
+            _pause = Look.Text(root, "", 60, Color.white);
             UiKit.Place(_pause.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, -40f), new Vector2(1600f, 200f));
+            Outlined(_pause, Look.TealDeep, 5f);
 
-            // The start card: what to do, and that the game starts by itself when the player is seen.
-            var card = UiKit.Panel(root, "Start Card", new Color(0.03f, 0.02f, 0.1f, 0.88f));
-            _card = card.rectTransform;
-            UiKit.Place(_card, new Vector2(0.5f, 0.5f), new Vector2(0f, 40f), new Vector2(1240f, 620f));
-            var title = UiKit.Label(_card, Title, 96, Accent);
-            UiKit.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(1180f, 120f));
-            var how = UiKit.Label(_card, HowTo, 40, Color.white, TextAnchor.UpperCenter, false);
-            UiKit.Place(how.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -190f), new Vector2(1100f, 220f));
-            _readyStatus = UiKit.Label(_card, "", 44, Neon.Yellow);
-            UiKit.Place(_readyStatus.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 150f), new Vector2(1180f, 70f));
-            var start = UiKit.Button(_card, "KRENI", Neon.Lime, StartCountdown, 54);
-            UiKit.Place((RectTransform)start.transform, new Vector2(0.5f, 0f), new Vector2(0f, 30f), new Vector2(420f, 110f));
+            // The start card: the game's picture, what to do, and that it starts by itself when the player is seen.
+            var card = Look.Glass(root, "Start Card", 40f, 0.9f);
+            _card = Look.PlaceGlass(card, new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(1320f, 640f));
+            _cardRoot = (RectTransform)_card.parent;
+            var art = Look.Image(_card, "Art", Look.Round, Color.white, true);
+            Look.Radius(art, 30f);
+            UiKit.Place(art.rectTransform, new Vector2(0f, 0.5f), new Vector2(34f, 20f), new Vector2(420f, 420f));
+            art.gameObject.AddComponent<Mask>().showMaskGraphic = true;
+            GameArt.Make(art.rectTransform, entry.art, entry.color);
+            var title = Look.Text(_card, Title, 80, Look.Teal, TextAnchor.UpperLeft);
+            UiKit.Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(490f, -44f), new Vector2(800f, 100f));
+            var how = Look.Text(_card, HowTo, 32, Look.Ink, TextAnchor.UpperLeft, false);
+            how.lineSpacing = 1.15f;
+            UiKit.Place(how.rectTransform, new Vector2(0f, 1f), new Vector2(490f, -160f), new Vector2(790f, 260f));
+            _readyStatus = Look.Text(_card, "", 32, Look.Orange, TextAnchor.MiddleLeft);
+            UiKit.Place(_readyStatus.rectTransform, new Vector2(0f, 0f), new Vector2(490f, 140f), new Vector2(800f, 60f));
+            var start = Look.Pill(_card, "KRENI", Look.Green, StartCountdown, 46, Look.Icon("play"));
+            Look.PlacePill(start, new Vector2(0f, 0f), new Vector2(490f, 26f), new Vector2(360f, 100f));
 
-            var results = UiKit.Panel(root, "Results", new Color(0.03f, 0.02f, 0.1f, 0.9f));
-            _results = results.rectTransform;
-            UiKit.Place(_results, new Vector2(0.5f, 0.5f), new Vector2(0f, 20f), new Vector2(1100f, 700f));
-            var over = UiKit.Label(_results, "KRAJ RUNDE", 64, Accent);
-            UiKit.Place(over.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(1000f, 90f));
-            _resultScore = UiKit.Label(_results, "", 150, Color.white);
-            UiKit.Place(_resultScore.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -130f), new Vector2(1000f, 180f));
-            _resultBest = UiKit.Label(_results, "", 42, Neon.Yellow);
-            UiKit.Place(_resultBest.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -320f), new Vector2(1000f, 120f));
-            var again = UiKit.Button(_results, "IGRAJ PONOVO", Neon.Lime, () => { HideResults(); StartCountdown(); }, 48);
-            UiKit.Place((RectTransform)again.transform, new Vector2(0.5f, 0f), new Vector2(-250f, 50f), new Vector2(460f, 150f));
-            var back = UiKit.Button(_results, "IZBORNIK", new Color(0.15f, 0.12f, 0.35f, 0.95f), ToMenu, 48);
-            UiKit.Place((RectTransform)back.transform, new Vector2(0.5f, 0f), new Vector2(250f, 50f), new Vector2(460f, 150f));
-            _results.gameObject.SetActive(false);
+            var results = Look.Glass(root, "Results", 40f, 0.92f);
+            _results = Look.PlaceGlass(results, new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(1100f, 700f));
+            _resultsRoot = (RectTransform)_results.parent;
+            var trophy = Look.Image(_results, "Trophy", Look.Icon("trophy"), Look.Yellow);
+            UiKit.Place(trophy.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -30f), new Vector2(90f, 90f));
+            var over = Look.Text(_results, "KRAJ RUNDE", 56, Look.Teal);
+            UiKit.Place(over.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -120f), new Vector2(1000f, 70f));
+            _resultScore = Look.Text(_results, "", 150, Look.Ink);
+            UiKit.Place(_resultScore.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -190f), new Vector2(1000f, 170f));
+            _resultBest = Look.Text(_results, "", 38, Look.Orange);
+            UiKit.Place(_resultBest.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -370f), new Vector2(1000f, 110f));
+            var again = Look.Pill(_results, "IGRAJ PONOVO", Look.Green, () => { HideResults(); StartCountdown(); }, 40, Look.Icon("play"));
+            Look.PlacePill(again, new Vector2(0.5f, 0f), new Vector2(-240f, 40f), new Vector2(440f, 120f));
+            var back = Look.Pill(_results, "IZBORNIK", Color.white, ToMenu, 40, Look.Icon("games"));
+            Look.PlacePill(back, new Vector2(0.5f, 0f), new Vector2(240f, 40f), new Vector2(440f, 120f));
+            _resultsRoot.gameObject.SetActive(false);
+        }
+
+        RectTransform _cardRoot, _resultsRoot;
+
+        static void Outlined(Text text, Color color, float width)
+        {
+            var outline = text.gameObject.AddComponent<Outline>();
+            outline.effectColor = color;
+            outline.effectDistance = new Vector2(width, -width);
+            var shadow = text.gameObject.AddComponent<Shadow>();
+            shadow.effectColor = new Color(0.03f, 0.2f, 0.16f, 0.35f);
+            shadow.effectDistance = new Vector2(2f, -width - 4f);
         }
 
         void ShowReady()
         {
             Current = Phase.Ready;
             _readySince = Time.unscaledTime;
-            _card.gameObject.SetActive(true);
+            _cardRoot.gameObject.SetActive(true);
             _hud.gameObject.SetActive(false);
             SetCursor(true);
         }
@@ -165,8 +210,8 @@ namespace PokretArena.Arcade
         {
             if (Current == Phase.Countdown || Current == Phase.Play) return;
             Current = Phase.Countdown;
-            _card.gameObject.SetActive(false);
-            _results.gameObject.SetActive(false);
+            _cardRoot.gameObject.SetActive(false);
+            _resultsRoot.gameObject.SetActive(false);
             _hud.gameObject.SetActive(true);
             _countdownLeft = 3f;
             _lastCount = 4;
@@ -181,9 +226,13 @@ namespace PokretArena.Arcade
             OnRoundStart();
         }
 
-        void HideResults() => _results.gameObject.SetActive(false);
+        void HideResults() => _resultsRoot.gameObject.SetActive(false);
 
-        static void ToMenu() => SceneManager.LoadScene("MainMenu");
+        static void ToMenu()
+        {
+            ArcadeMenu.StartPage = ArcadeMenu.Page.Games;
+            SceneManager.LoadScene("MainMenu");
+        }
 
         protected void SetCursor(bool active)
         {
@@ -224,7 +273,7 @@ namespace PokretArena.Arcade
                     if (_countdownLeft <= 0f)
                     {
                         Current = Phase.Play;
-                        ShowBanner("KRENI!", Neon.Lime, 0.8f);
+                        ShowBanner("KRENI!", Look.Green, 0.8f);
                         if (Avatar != null) Avatar.ClearTrails();
                     }
                     break;
@@ -269,7 +318,7 @@ namespace PokretArena.Arcade
                 _resultBest.text = parts.Length > 1 ? parts[1] : "";
                 _resultScore.fontSize = parts[0].Length > 6 ? 96 : 150;
             }
-            _results.gameObject.SetActive(true);
+            _resultsRoot.gameObject.SetActive(true);
             _hud.gameObject.SetActive(false);
             _pause.text = "";
             SetCursor(true);
@@ -282,7 +331,7 @@ namespace PokretArena.Arcade
         {
             _score.text = Score.ToString();
             _timer.text = Mathf.CeilToInt(Mathf.Max(TimeLeft, 0f)).ToString();
-            _timer.color = TimeLeft < 10f ? Neon.Orange : Color.white;
+            _timer.color = TimeLeft < 10f ? Look.Orange : Color.white;
             _combo.text = Combo > 1 ? $"NIZ x{Combo}" : "";
         }
 
@@ -317,10 +366,8 @@ namespace PokretArena.Arcade
 
         Text NewPopup(int size, Color color)
         {
-            var label = UiKit.Label(_canvas.transform, "", size, color);
-            var outline = label.gameObject.AddComponent<Outline>();
-            outline.effectColor = new Color(0f, 0f, 0.05f, 0.85f);
-            outline.effectDistance = new Vector2(3f, -3f);
+            var label = Look.Text(_canvas.transform, "", size, color);
+            Outlined(label, new Color(0.05f, 0.22f, 0.18f, 0.9f), 4f);
             return label;
         }
 

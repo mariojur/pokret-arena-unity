@@ -35,6 +35,27 @@ namespace PokretArena.Arcade
             return material;
         }
 
+        /// <summary>A lit see-through material, like coloured glass.</summary>
+        public static Material Glass(Color color, float alpha, float smoothness = 0.8f)
+        {
+            var material = new Material(Paint(color, smoothness));
+            color.a = alpha;
+            material.SetColor("_BaseColor", color);
+            material.SetFloat("_Surface", 1f);
+            material.SetFloat("_Blend", 0f);
+            material.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            material.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            material.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
+            material.SetFloat("_DstBlendAlpha", (float)BlendMode.OneMinusSrcAlpha);
+            material.SetFloat("_ZWrite", 0f);
+            material.SetOverrideTag("RenderType", "Transparent");
+            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            material.renderQueue = (int)RenderQueue.Transparent;
+            material.EnableKeyword("_EMISSION");
+            material.SetColor("_EmissionColor", new Color(color.r, color.g, color.b) * 0.1f);
+            return material;
+        }
+
         /// <summary>A textured lit material.</summary>
         public static Material Painted(Texture texture, Color tint, float smoothness = 0.1f, float tiles = 1f)
         {
@@ -60,6 +81,7 @@ namespace PokretArena.Arcade
         public static void Build(Transform root, Place place, Camera view, bool lights = true)
         {
             if (lights) Lights(root, view);
+            else if (RenderSettings.skybox != null) view.clearFlags = CameraClearFlags.Skybox;
             var random = new System.Random(7);
             switch (place)
             {
@@ -142,7 +164,7 @@ namespace PokretArena.Arcade
 
         static void Garden(Transform root, System.Random random)
         {
-            var grass = Painted(Noise(new Color(0.48f, 0.74f, 0.33f), new Color(0.38f, 0.64f, 0.27f), 0.9f), Color.white, 0.05f, 20f);
+            var grass = Painted(Noise(new Color(0.52f, 0.72f, 0.38f), new Color(0.42f, 0.62f, 0.31f), 0.9f), Color.white, 0.05f, 20f);
             Solid("Grass", Neon.Quad, grass, root, new Vector3(0f, 0f, 30f), new Vector3(120f, 100f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
             Solid("Path", Neon.Quad, Paint(new Color(0.88f, 0.8f, 0.66f)), root, new Vector3(0f, 0.01f, 6f), new Vector3(4.5f, 16f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
 
@@ -163,11 +185,13 @@ namespace PokretArena.Arcade
             }
             // Flowers along the sides.
             Color[] flowers = { new Color(1f, 0.45f, 0.5f), new Color(1f, 0.8f, 0.25f), new Color(0.95f, 0.95f, 1f), new Color(0.75f, 0.5f, 1f) };
-            for (int i = 0; i < 40; i++)
+            var stalk = Paint(new Color(0.3f, 0.55f, 0.25f));
+            for (int i = 0; i < 30; i++)
             {
                 float side = i % 2 == 0 ? -1f : 1f;
-                float x = side * (4f + (float)random.NextDouble() * 4f), z = 1f + (float)random.NextDouble() * 20f;
-                Solid("Flower", Neon.Sphere, Paint(flowers[i % flowers.Length], 0.3f), root, new Vector3(x, 0.35f, z), Vector3.one * 0.28f, null, false);
+                float x = side * (4.5f + (float)random.NextDouble() * 4f), z = 2f + (float)random.NextDouble() * 20f, h = 0.3f + (float)random.NextDouble() * 0.25f;
+                Solid("Stalk", Neon.Cylinder, stalk, root, new Vector3(x, h * 0.5f, z), new Vector3(0.03f, h * 0.5f, 0.03f), null, false);
+                Solid("Flower", Neon.Sphere, Paint(flowers[i % flowers.Length], 0.3f), root, new Vector3(x, h, z), new Vector3(0.2f, 0.1f, 0.2f), null, false);
             }
             Bushes(root, random, 16, 5f, 14f, 0f, 30f);
             float[] xs = { -9f, 9f, -13f, 12f, -6f, 7f };

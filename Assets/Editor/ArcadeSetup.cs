@@ -199,6 +199,9 @@ namespace PokretArena.EditorTools
         [MenuItem("Pokret Arena/Test: arkada RitamMiran (simulirani igrač)")]
         static void TestRhythmIdle() => StartTest("Ritam", false, true);
 
+        [MenuItem("Pokret Arena/Test: arkada RezMiran (simulirani igrač)")]
+        static void TestSliceIdle() => StartTest("Rez", false, true);
+
         [MenuItem("Pokret Arena/Test: arkada ZidMiran (simulirani igrač)")]
         static void TestWallIdle() => StartTest("Zid", false, true);
 

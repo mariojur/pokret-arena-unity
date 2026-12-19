@@ -143,7 +143,7 @@ namespace PokretArena.UI
                     texture.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.Clamp01(radius - distance + 0.5f)));
                 }
             texture.Apply();
-            return Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, Vector4.one * (radius + 2));
+            return Look.Keep(Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, Vector4.one * (radius + 2)));
         }
 
         static Sprite MakeCircle(int size, float hole)
@@ -159,7 +159,7 @@ namespace PokretArena.UI
                     texture.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
                 }
             texture.Apply();
-            return Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+            return Look.Keep(Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f)));
         }
     }
 }

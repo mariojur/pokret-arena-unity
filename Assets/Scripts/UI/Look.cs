@@ -70,7 +70,7 @@ namespace PokretArena.UI
             texture.SetPixels32(pixels);
             texture.Apply();
             float border = blurred ? size * 0.5f - 1f : radius + 1f;
-            return Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, Vector4.one * border);
+            return Keep(Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, Vector4.one * border));
         }
 
         static Sprite MakeGloss()
@@ -83,7 +83,7 @@ namespace PokretArena.UI
                 for (int x = 0; x < 4; x++) texture.SetPixel(x, y, new Color(1f, 1f, 1f, a));
             }
             texture.Apply();
-            return Sprite.Create(texture, new Rect(0, 0, 4, 64), new Vector2(0.5f, 0.5f));
+            return Keep(Sprite.Create(texture, new Rect(0, 0, 4, 64), new Vector2(0.5f, 0.5f)));
         }
 
         /// <summary>A vertical gradient sprite, bottom colour to top colour.</summary>
@@ -96,7 +96,7 @@ namespace PokretArena.UI
                 for (int x = 0; x < 4; x++) texture.SetPixel(x, y, c);
             }
             texture.Apply();
-            return Sprite.Create(texture, new Rect(0, 0, 4, 128), new Vector2(0.5f, 0.5f));
+            return Keep(Sprite.Create(texture, new Rect(0, 0, 4, 128), new Vector2(0.5f, 0.5f)));
         }
 
         // ---------- Building blocks ----------
@@ -229,7 +229,8 @@ namespace PokretArena.UI
         /// music, heart, back, close, sound, level, globe, info, people, trophy, bolt.</summary>
         public static Sprite Icon(string name)
         {
-            if (Icons.TryGetValue(name, out var sprite)) return sprite;
+            // A sprite from an earlier play session in the editor may be destroyed: then it is drawn again.
+            if (Icons.TryGetValue(name, out var sprite) && sprite != null && sprite.texture != null) return sprite;
             const float w = 0.09f; // line width, in the icon's -1..1 units
             Func<Vector2, float> shape = name switch
             {
@@ -285,7 +286,15 @@ namespace PokretArena.UI
                 }
             texture.SetPixels32(pixels);
             texture.Apply(true);
-            return Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+            return Keep(Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f)));
+        }
+
+        /// <summary>Keeps a sprite made in code, and its texture, when a new scene is loaded.</summary>
+        public static Sprite Keep(Sprite sprite)
+        {
+            sprite.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            sprite.texture.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            return sprite;
         }
 
         public static float Segment(Vector2 p, Vector2 a, Vector2 b)

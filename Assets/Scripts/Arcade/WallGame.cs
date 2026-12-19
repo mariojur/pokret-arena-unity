@@ -7,7 +7,7 @@ using UnityEngine.UI;
 namespace PokretArena.Arcade
 {
     /// <summary>
-    /// Zid ide: walls of glowing blocks come towards the player with a body-shaped hole. The player takes the pose
+    /// Zid ide: walls of see-through blue blocks come towards the player with a body-shaped hole. The player takes the pose
     /// to fit through. Body parts that fit light up green. One or two players: with two, the screen splits and
     /// each player has their own wall and score.
     /// </summary>
@@ -15,7 +15,8 @@ namespace PokretArena.Arcade
     {
         const float WallWidth = 2.6f, WallHeight = 2.5f, Cell = 0.1f, StartZ = 14f, JudgeZ = 0.15f, Margin = 0.08f;
         static readonly Vector3 SecondLane = new Vector3(40f, 0f, 0f);
-        static readonly Color[] PlayerColors = { Neon.Cyan, Neon.Magenta };
+        static readonly Color[] PlayerColors = { new Color(0.25f, 0.7f, 1f), new Color(1f, 0.45f, 0.35f) };
+        static readonly Color Good = new Color(0.25f, 0.8f, 0.35f), Close = new Color(1f, 0.78f, 0.15f), Bad = new Color(0.95f, 0.3f, 0.3f);
 
         sealed class Lane
         {
@@ -39,7 +40,8 @@ namespace PokretArena.Arcade
         protected override string Title => "ZID IDE";
         protected override string HowTo =>
             "Zid s rupom u obliku tijela ide prema tebi.\nNamjesti ruke i noge kao rupa – zeleni dijelovi tijela pašu.\nIgraju 1 ili 2 igrača: stanite jedan pored drugoga.";
-        protected override Color Accent => Neon.Lime;
+        protected override Color Accent => Look.Sky;
+        protected override Color[] HandColors => new[] { PlayerColors[0], PlayerColors[0] };
         protected override int People => 2;
 
         readonly Lane[] _lanes = { new Lane { index = 0 }, new Lane { index = 1, origin = SecondLane } };
@@ -55,11 +57,13 @@ namespace PokretArena.Arcade
 
         protected override void Build()
         {
-            _block = Neon.Glow(new Color(0.16f, 0.07f, 0.42f), 1f);
-            _edge = Neon.Glow(Neon.Lime, 3f);
+            // Sea-blue glass blocks, so the player can still see what comes behind; white blocks around the hole.
+            _block = Outdoor.Glass(new Color(0.2f, 0.6f, 0.95f), 0.72f, 0.6f);
+            _edge = Outdoor.Paint(new Color(0.97f, 0.97f, 0.95f), 0.4f);
             BodySpace.EnsureSecond();
             Avatar.colourBones = true;
             Avatar.bodyColor = PlayerColors[0];
+            Avatar.shirtColor = PlayerColors[0];
             _lanes[0].avatar = Avatar;
             _lanes[0].body = Body;
 
@@ -68,8 +72,10 @@ namespace PokretArena.Arcade
             _secondStage.View.gameObject.SetActive(false);
             var second = new GameObject("Player 2").AddComponent<NeonAvatar>();
             second.colourBones = true;
+            second.style = NeonAvatar.Style.Figure;
+            second.shirtColor = PlayerColors[1];
             second.bodyColor = PlayerColors[1];
-            second.handColors = new[] { Neon.Magenta, Neon.Orange };
+            second.handColors = new[] { PlayerColors[1], PlayerColors[1] };
             second.source = BodySpace.Second;
             _lanes[1].avatar = second;
             _lanes[1].body = BodySpace.Second;
@@ -82,12 +88,19 @@ namespace PokretArena.Arcade
         {
             var root = ScreenRoot;
             var color = PlayerColors[lane.index];
-            lane.scoreLabel = UiKit.Label(root, "", 56, color, TextAnchor.UpperLeft);
-            lane.verdict = UiKit.Label(root, "", 96, Color.white);
-            lane.shapeName = UiKit.Label(root, "", 44, Color.white);
-            lane.fitBack = UiKit.Panel(root, "Fit", new Color(0f, 0f, 0f, 0.55f));
-            lane.fitBar = UiKit.Panel(lane.fitBack.transform, "Bar", Neon.Lime);
-            lane.verdict.gameObject.AddComponent<Outline>().effectColor = new Color(0f, 0f, 0f, 0.8f);
+            lane.scoreLabel = Look.Text(root, "", 56, color, TextAnchor.UpperLeft);
+            lane.verdict = Look.Text(root, "", 96, Color.white);
+            lane.shapeName = Look.Text(root, "", 44, Color.white);
+            lane.fitBack = Look.Image(root, "Fit", Look.Round, Look.Hud, true);
+            Look.Radius(lane.fitBack, 17f);
+            lane.fitBar = Look.Image(lane.fitBack.transform, "Bar", Look.Round, Good, true);
+            Look.Radius(lane.fitBar, 13f);
+            foreach (var label in new[] { lane.scoreLabel, lane.verdict, lane.shapeName })
+            {
+                var outline = label.gameObject.AddComponent<Outline>();
+                outline.effectColor = new Color(0.05f, 0.22f, 0.18f, 0.9f);
+                outline.effectDistance = new Vector2(3f, -3f);
+            }
             PlaceLaneScreen(lane, false);
         }
 
@@ -212,7 +225,7 @@ namespace PokretArena.Arcade
                 lane.wall.position = lane.origin + new Vector3(0f, 0f, lane.z);
                 float fit = Fit(lane, true);
                 lane.fitBar.rectTransform.sizeDelta = new Vector2((lane.fitBack.rectTransform.rect.width - 8f) * fit, 0f);
-                lane.fitBar.color = fit >= 0.8f ? Neon.Lime : fit >= 0.6f ? Neon.Yellow : Neon.Orange;
+                lane.fitBar.color = fit >= 0.8f ? Good : fit >= 0.6f ? Close : Look.Orange;
                 if (lane.z < 2.5f) lane.bestFit = Mathf.Max(lane.bestFit, fit);
                 if (!lane.judged && lane.z <= JudgeZ) Judge(lane);
                 if (lane.z < -3.5f)
@@ -298,7 +311,7 @@ namespace PokretArena.Arcade
             if (lane.body == null || lane.target == null) return 0f;
             bool near = lane.z < 6f;
             return WallShape.Fit(lane.body, lane.target, lane.centre, colour && lane.avatar != null
-                ? (bone, inside) => lane.avatar.SetBoneColor(bone, !near ? PlayerColors[lane.index] : inside == 3 ? Neon.Lime : inside >= 2 ? Neon.Yellow : Neon.Red, near ? 2.6f : 2.2f)
+                ? (bone, inside) => lane.avatar.SetBoneColor(bone, !near ? PlayerColors[lane.index] : inside == 3 ? Good : inside >= 2 ? Close : Bad, near ? 2.6f : 2.2f)
                 : null);
         }
 
@@ -311,10 +324,10 @@ namespace PokretArena.Arcade
             int points;
             string text;
             Color color;
-            if (fit >= 0.8f) { points = 100; text = "SAVRŠENO!"; color = Neon.Lime; lane.perfect++; }
-            else if (fit >= 0.62f) { points = 60; text = "DOBRO!"; color = Neon.Yellow; }
-            else if (fit >= 0.45f) { points = 25; text = "TIJESNO"; color = Neon.Orange; }
-            else { points = 0; text = "BUM!"; color = Neon.Red; }
+            if (fit >= 0.8f) { points = 100; text = "SAVRŠENO!"; color = Good; lane.perfect++; }
+            else if (fit >= 0.62f) { points = 60; text = "DOBRO!"; color = Close; }
+            else if (fit >= 0.45f) { points = 25; text = "TIJESNO"; color = Look.Orange; }
+            else { points = 0; text = "BUM!"; color = Bad; }
             lane.score += points;
             lane.verdict.text = points > 0 ? $"{text} +{points}" : text;
             lane.verdict.color = color;
@@ -331,8 +344,8 @@ namespace PokretArena.Arcade
             {
                 ArcadeSfx.Play(ArcadeSfx.Thud, 1f);
                 ArcadeSfx.Play(ArcadeSfx.Bad, 0.6f);
-                Burst(chest, Neon.Red, 70, 4f, 0.12f);
-                if (!_two) FlashScreen(Neon.Red, 0.4f);
+                Burst(chest, PlayerColors[0], 60, 4f, 0.1f);
+                if (!_two) FlashScreen(Look.Coral, 0.35f);
                 Shake(0.1f);
             }
             lane.scoreLabel.text = $"IGRAČ {lane.index + 1}: {lane.score}";

@@ -34,7 +34,7 @@ namespace PokretArena.Arcade
                 limit.dampen = 0.08f;
                 limit.limit = 0.5f;
                 var renderer = go.GetComponent<ParticleSystemRenderer>();
-                renderer.sharedMaterial = Neon.Additive(Color.white, 3f);
+                renderer.sharedMaterial = Neon.Particles();
                 renderer.renderMode = ParticleSystemRenderMode.Stretch;
                 renderer.velocityScale = 0.06f;
                 renderer.lengthScale = 1f;
@@ -51,7 +51,7 @@ namespace PokretArena.Arcade
             {
                 emit.position = position;
                 emit.velocity = Random.onUnitSphere * speed * Random.Range(0.4f, 1f);
-                emit.startColor = Color.Lerp(color, Color.white, Random.Range(0f, 0.35f));
+                emit.startColor = Color.Lerp(color, Color.white, Random.Range(0f, Neon.Daylight ? 0.15f : 0.35f));
                 emit.startSize = size * Random.Range(0.6f, 1.3f);
                 emit.startLifetime = Random.Range(0.35f, 0.8f);
                 system.Emit(emit, 1);

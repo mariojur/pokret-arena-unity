@@ -4,8 +4,9 @@ using UnityEngine;
 namespace PokretArena.Arcade
 {
     /// <summary>
-    /// Kristalni rez: glowing crystals are thrown up in front of the player, who cuts them with quick hand swipes.
-    /// Red spiked mines must not be touched. Cuts close together make a combo; three in one swipe is a bonus.
+    /// Voćni rez: fruit is thrown up in a sunny garden, and the player cuts it with quick hand swipes.
+    /// Spiky cactus balls must not be touched. Cuts close together make a combo; three in one swipe is a bonus.
+    /// Seen through the player's eyes: only the gloves are drawn.
     /// </summary>
     public sealed class SliceGame : ArcadeGame, IBotGame
     {
@@ -16,7 +17,7 @@ namespace PokretArena.Arcade
         sealed class Flyer
         {
             public Transform transform;
-            public Transform halo;
+            public Fruit.Kind kind;
             public Vector3 position, velocity, spin;
             public float radius, age;
             public int colour;
@@ -38,10 +39,15 @@ namespace PokretArena.Arcade
             public float age;
         }
 
-        protected override string Title => "KRISTALNI REZ";
+        protected override string Title => "VOĆNI REZ";
         protected override string HowTo =>
-            "Brzim zamahom ruke sijeci kristale koji lete.\nNE DIRAJ crvene mine!\nViše kristala jednim zamahom = bonus.";
-        protected override Color Accent => Neon.Cyan;
+            "Brzim zamahom ruke sijeci voće koje leti.\nNE DIRAJ bodljikave kaktuse!\nViše voćki jednim zamahom = bonus.";
+        protected override Color Accent => UI.Look.Coral;
+        protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Garden);
+        protected override NeonAvatar.Style PlayerStyle => NeonAvatar.Style.Hands;
+        protected override Color[] HandColors => new[] { new Color(0.55f, 0.85f, 1f), new Color(0.55f, 0.85f, 1f) };
+
+        static readonly Fruit.Kind[] Everyday = { Fruit.Kind.Watermelon, Fruit.Kind.Orange, Fruit.Kind.Pineapple, Fruit.Kind.Kiwi, Fruit.Kind.Strawberry };
 
         readonly List<Flyer> _flyers = new List<Flyer>();
         readonly List<Piece> _pieces = new List<Piece>();
@@ -49,8 +55,6 @@ namespace PokretArena.Arcade
         readonly Vector3[] _lastHand = new Vector3[2];
         readonly float[] _lastCutTime = { -9f, -9f };
         readonly int[] _cutsThisSwipe = new int[2];
-        Material[] _gemMaterials, _gemHalos;
-        Material _mineMaterial, _mineHalo, _goldMaterial, _goldHalo;
         float _nextWave, _lastCut = -9f;
         int _lastBodyFrame = -1;
 
@@ -61,17 +65,8 @@ namespace PokretArena.Arcade
 
         protected override void Build()
         {
-            _gemMaterials = new Material[Neon.Palette.Length];
-            _gemHalos = new Material[Neon.Palette.Length];
-            for (int i = 0; i < Neon.Palette.Length; i++)
-            {
-                _gemMaterials[i] = Neon.Solid(Neon.Palette[i], 1.8f, 0.9f);
-                _gemHalos[i] = Neon.Additive(Neon.Palette[i], 1.5f);
-            }
-            _mineMaterial = Neon.Solid(new Color(0.5f, 0.02f, 0.05f), 1.2f, 0.6f);
-            _mineHalo = Neon.Additive(Neon.Red, 1.4f);
-            _goldMaterial = Neon.Solid(new Color(1f, 0.8f, 0.2f), 2f, 0.95f);
-            _goldHalo = Neon.Additive(Neon.Yellow, 2f);
+            // Through the player's eyes, a little above and behind their head.
+            PlaceCamera(new Vector3(0f, 1.6f, -1.75f), new Vector3(0f, 1.3f, 2f));
         }
 
         protected override void OnRoundStart()
@@ -99,7 +94,6 @@ namespace PokretArena.Arcade
                 f.position += f.velocity * dt;
                 f.transform.position = f.position;
                 f.transform.Rotate(f.spin * dt, Space.World);
-                if (f.mine) f.halo.localScale = Vector3.one * (2.4f + Mathf.Sin(f.age * 14f) * 0.35f);
                 if (f.position.y < -0.6f && f.velocity.y < 0f)
                 {
                     if (!f.mine)
@@ -135,7 +129,7 @@ namespace PokretArena.Arcade
                 w.age += dt;
                 float t = w.age / 0.35f;
                 w.transform.localScale = Vector3.one * Mathf.Lerp(0.2f, 0.9f, t);
-                w.material.SetColor("_BaseColor", Neon.Bright(w.color, 3f * (1f - t)));
+                Neon.Tint(w.material, w.color, 3f * (1f - t));
                 if (t >= 1f)
                 {
                     Destroy(w.transform.gameObject);
@@ -150,7 +144,7 @@ namespace PokretArena.Arcade
             foreach (var f in _flyers)
                 if (f.alive)
                 {
-                    Burst(f.position, f.mine ? Neon.Red : Neon.Palette[f.colour], 10, 2f);
+                    Burst(f.position, Fruit.Of(f.kind).juice, 10, 2f);
                     Kill(f);
                 }
         }
@@ -170,14 +164,14 @@ namespace PokretArena.Arcade
 
         void Launch(bool mine, bool golden, float delay)
         {
-            var f = Take();
+            var kind = mine ? Fruit.Kind.Cactus : golden ? Fruit.Kind.Golden : Everyday[Random.Range(0, Everyday.Length)];
+            var f = Take(kind);
             Launched++;
             f.mine = mine;
             f.golden = golden;
-            f.colour = Random.Range(0, Neon.Palette.Length);
-            f.radius = golden ? 0.2f : mine ? 0.22f : 0.27f;
+            f.radius = Fruit.Of(kind).radius;
             float startX = Random.Range(-1.9f, 1.9f), apexX = Random.Range(-1.25f, 1.25f);
-            float apexY = Random.Range(1.45f, 2.3f), startY = -0.4f - delay * 2f;
+            float apexY = Random.Range(1.35f, 2.05f), startY = -0.2f - delay * 2f;
             float up = Mathf.Sqrt(2f * Gravity * (apexY - startY));
             float rise = up / Gravity;
             f.position = new Vector3(startX, startY, Plane);
@@ -186,25 +180,15 @@ namespace PokretArena.Arcade
             f.age = 0f;
             f.alive = true;
 
-            var renderer = f.transform.GetComponent<MeshRenderer>();
-            var filter = f.transform.GetComponent<MeshFilter>();
-            filter.sharedMesh = mine ? Neon.Spike : Neon.Gem;
-            renderer.sharedMaterial = mine ? _mineMaterial : golden ? _goldMaterial : _gemMaterials[f.colour];
-            f.transform.localScale = Vector3.one * (mine ? 0.7f : golden ? 0.42f : 0.58f);
-            f.halo.GetComponent<MeshRenderer>().sharedMaterial = mine ? _mineHalo : golden ? _goldHalo : _gemHalos[f.colour];
-            f.halo.localScale = Vector3.one * 2.4f;
             f.transform.position = f.position;
             f.transform.gameObject.SetActive(true);
         }
 
-        Flyer Take()
+        Flyer Take(Fruit.Kind kind)
         {
             foreach (var f in _flyers)
-                if (!f.alive) return f;
-            var go = Neon.Shape("Flyer", Neon.Gem, _gemMaterials[0], transform);
-            var halo = Neon.Shape("Halo", Neon.Quad, _gemHalos[0], go.transform);
-            halo.AddComponent<FaceCamera>();
-            var flyer = new Flyer { transform = go.transform, halo = halo.transform };
+                if (!f.alive && f.kind == kind) return f;
+            var flyer = new Flyer { transform = Fruit.Make(kind, transform), kind = kind };
             _flyers.Add(flyer);
             return flyer;
         }
@@ -260,35 +244,34 @@ namespace PokretArena.Arcade
             _lastCutTime[side] = Time.time;
             _cutsThisSwipe[side]++;
 
-            Color color = f.golden ? Neon.Yellow : Neon.Palette[f.colour];
+            Color color = Fruit.Of(f.kind).juice;
             int points = f.golden ? 50 : 10 + 5 * Mathf.Min(Combo - 1, 6);
             AddScore(points, f.position, color);
             if (_cutsThisSwipe[side] == 3)
             {
-                AddScore(30, f.position + Vector3.up * 0.3f, Neon.Yellow, "TROSTRUKI REZ! +30");
+                AddScore(30, f.position + Vector3.up * 0.3f, UI.Look.Yellow, "TROSTRUKI REZ! +30");
                 ArcadeSfx.Play(ArcadeSfx.Combo, 0.7f);
                 Stage.Flash(1f);
             }
             else if (Combo > 0 && Combo % 5 == 0)
             {
-                ShowBanner($"NIZ x{Combo}!", Neon.Yellow, 0.8f);
+                ShowBanner($"NIZ x{Combo}!", UI.Look.Orange, 0.8f);
                 ArcadeSfx.Play(ArcadeSfx.Combo, 0.6f);
             }
 
             ArcadeSfx.Play(ArcadeSfx.Slice, 0.8f, 1f + Mathf.Min(Combo, 8) * 0.04f);
-            Burst(f.position, color, f.golden ? 50 : 30, 3.2f);
-            Shockwave(f.position, color);
-            Stage.Flash(0.35f);
+            // Juice splashes out.
+            Burst(f.position, color, f.golden ? 50 : 34, 3.2f, 0.07f);
+            Shockwave(f.position, Color.white);
 
             // Two halves fly apart across the swipe.
             Vector3 across = Vector3.Cross(swipe.sqrMagnitude > 1e-6f ? swipe.normalized : Vector3.right, Vector3.forward);
-            var renderer = f.transform.GetComponent<MeshRenderer>();
             for (int half = -1; half <= 1; half += 2)
             {
-                var piece = Neon.Shape("Half", Neon.Gem, renderer.sharedMaterial, transform).transform;
+                // The flat cut side faces the other half.
+                var piece = Fruit.Half(f.kind, transform).transform;
                 piece.position = f.position + across * half * 0.06f;
-                piece.rotation = f.transform.rotation;
-                piece.localScale = new Vector3(f.transform.localScale.x, f.transform.localScale.y * 0.55f, f.transform.localScale.z);
+                piece.rotation = Quaternion.FromToRotation(Vector3.down, -across * half) * Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
                 _pieces.Add(new Piece
                 {
                     transform = piece,
@@ -303,12 +286,12 @@ namespace PokretArena.Arcade
         {
             MinesHit++;
             BreakCombo();
-            AddScore(-30, f.position, Neon.Red, "MINA! -30");
+            AddScore(-30, f.position, UI.Look.Coral, "KAKTUS! -30");
             ArcadeSfx.Play(ArcadeSfx.Bad, 0.8f);
             ArcadeSfx.Play(ArcadeSfx.Thud, 0.9f);
-            Burst(f.position, Neon.Red, 60, 4f, 0.12f);
-            Shockwave(f.position, Neon.Red);
-            FlashScreen(Neon.Red, 0.45f);
+            Burst(f.position, new Color(0.35f, 0.7f, 0.3f), 50, 4f, 0.1f);
+            Shockwave(f.position, UI.Look.Coral);
+            FlashScreen(UI.Look.Coral, 0.4f);
             Shake(0.12f);
             Kill(f);
         }

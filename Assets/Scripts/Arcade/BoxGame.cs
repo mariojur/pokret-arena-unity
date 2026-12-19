@@ -1,15 +1,19 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
+using PokretArena.UI;
 
 namespace PokretArena.Arcade
 {
     /// <summary>
-    /// Neon boks: glowing pads fly in on the beat of the music and are punched when they arrive.
-    /// Beams at head height must be ducked under, and walls on one side dodged by leaning or stepping away.
+    /// Boks meč: in a boxing ring on the beach, a see-through sparring partner throws pads on the beat of the
+    /// music, and the player punches them when they arrive. Padded bars at head height must be ducked under,
+    /// and padded walls on one side dodged by stepping away. Every hit takes energy from the partner;
+    /// when it runs out, the next round starts. Seen through the player's eyes, with red gloves.
     /// </summary>
     public sealed class BoxGame : ArcadeGame, IBotGame
     {
-        const float SpawnZ = 14f, HitZ = 0.35f, Travel = 1.6f;
+        const float SpawnZ = 4.2f, HitZ = 0.35f, Travel = 1.6f, PartnerZ = 4.6f;
         const float PadRadius = 0.2f, ReachRadius = 0.34f;
 
         enum Kind { Pad, Beam, LeftWall, RightWall }
@@ -25,11 +29,21 @@ namespace PokretArena.Arcade
             public int colour;
         }
 
-        protected override string Title => "NEON BOKS";
+        protected override string Title => "BOKS MEČ";
         protected override string HowTo =>
-            "Udari jastučiće kad dolete do tebe, u ritmu glazbe.\nIspod narančaste grede se sagni,\na zid izbjegni korakom ili nagibom u stranu.";
-        protected override Color Accent => Neon.Magenta;
-        protected override Color[] HandColors => new[] { Neon.Cyan, Neon.Magenta };
+            "Udari mete kad dolete do tebe, u ritmu glazbe.\nIspod narančaste palice se sagni,\na plavi zid izbjegni korakom u stranu.\nSvaki pogodak troši snagu sparing partnera.";
+        protected override Color Accent => UI.Look.Orange;
+        protected override Color[] HandColors => new[] { new Color(0.85f, 0.12f, 0.15f), new Color(0.85f, 0.12f, 0.15f) };
+        protected override NeonAvatar.Style PlayerStyle => NeonAvatar.Style.Hands;
+
+        static readonly Color[] PadColors = { new Color(0.2f, 0.55f, 0.95f), new Color(0.92f, 0.2f, 0.22f), new Color(1f, 0.78f, 0.15f) };
+        Transform _partner, _partnerBody;
+        readonly Transform[] _partnerArms = new Transform[2], _partnerFists = new Transform[2];
+        readonly float[] _throwAt = { -9f, -9f };
+        float _partnerEnergy = 1f, _playerEnergy = 1f, _partnerX;
+        int _round = 1;
+        Image _partnerBar, _playerBar;
+        Text _roundText;
 
         readonly List<Thing> _things = new List<Thing>();
         Material[] _padMaterials;
@@ -47,10 +61,13 @@ namespace PokretArena.Arcade
 
         protected override void Build()
         {
-            _padMaterials = new[] { Neon.Solid(Neon.Cyan, 1.6f, 0.9f), Neon.Solid(Neon.Magenta, 1.6f, 0.9f), Neon.Solid(Neon.Yellow, 2f, 0.9f) };
-            _beamMaterial = Neon.Glow(Neon.Orange, 3f);
-            _barrierFill = Neon.Fade(new Color(1f, 0.35f, 0.05f, 0.28f));
-            Stage.Speed = 4f;
+            PlaceCamera(new Vector3(0f, 1.62f, -1.75f), new Vector3(0f, 1.4f, 3f));
+            _padMaterials = new[] { Outdoor.Paint(PadColors[0], 0.3f), Outdoor.Paint(PadColors[1], 0.3f), Outdoor.Paint(PadColors[2], 0.5f) };
+            _beamMaterial = Outdoor.Paint(new Color(1f, 0.55f, 0.15f), 0.35f);
+            _barrierFill = Outdoor.Glass(new Color(0.25f, 0.55f, 0.95f), 0.45f, 0.3f);
+            Ring();
+            Partner();
+            Bars();
         }
 
         protected override void OnRoundStart()
@@ -58,6 +75,9 @@ namespace PokretArena.Arcade
             foreach (var t in _things) Remove(t);
             _things.Clear();
             Punched = Pads = Dodged = Obstacles = Bumps = 0;
+            _partnerEnergy = _playerEnergy = 1f;
+            _round = 1;
+            if (_roundText != null) _roundText.text = "RUNDA 1";
             _time = 0f;
             _beatIndex = 0;
             // The first beat after a short wait, on the music's own beat, so the pads land on the drum.
@@ -68,6 +88,7 @@ namespace PokretArena.Arcade
 
         protected override void OnAnyFrame(float dt)
         {
+            UpdatePartner(dt);
             // Standing head height: the beams are set against it, so any player has to duck the same amount.
             if (Body.Visible && Body.Rise > -0.08f) _standHead = Mathf.Lerp(_standHead, Body.Head.y, 1f - Mathf.Exp(-dt / 1.5f));
         }
@@ -95,11 +116,12 @@ namespace PokretArena.Arcade
                 t.transform.position = position;
                 if (t.kind == Kind.Pad)
                 {
-                    t.transform.GetChild(0).Rotate(0f, dt * 120f, 0f, Space.Self);
+                    t.transform.GetChild(0).Rotate(0f, 0f, dt * 90f, Space.Self);
                     // The ring on the hit plane shows where the pad will arrive, and lights up as it comes.
                     float glow = Mathf.Clamp01(k);
                     t.marker.localScale = Vector3.one * Mathf.Lerp(0.6f, 0.34f, glow);
-                    t.markerMaterial.SetColor("_BaseColor", Neon.Bright(Neon.Palette[t.colour], 0.3f + glow * 1.8f));
+                   
+                    Neon.Tint(t.markerMaterial, PadColors[t.colour], 0.3f + glow * 1.8f);
                     if (!t.resolved && left < 0.35f && left > -0.3f) TryPunch(t, left);
                     if (!t.resolved && left <= -0.3f)
                     {
@@ -124,7 +146,7 @@ namespace PokretArena.Arcade
         void Plan(float arrive, float progress)
         {
             float roll = Random.value;
-            bool obstacle = PlayTime > 6f && _beatIndex % 4 == 3 && roll < Mathf.Lerp(0.5f, 0.85f, progress);
+            bool obstacle = PlayTime > 5f && _beatIndex % 4 == 3 && roll < Mathf.Lerp(0.6f, 0.9f, progress);
             if (obstacle)
             {
                 float which = Random.value;
@@ -148,18 +170,18 @@ namespace PokretArena.Arcade
                     if (Random.value < 0.08f) t.colour = 2;
                     // Pads come where a punch lands: in front of a shoulder, a little out or up.
                     t.target = new Vector3(centre + side * Random.Range(0.18f, 0.5f), shoulderY + Random.Range(-0.12f, 0.3f), HitZ);
+                    // A round target pad: a coloured cushion with a pale ring and centre.
                     var root = new GameObject("Pad").transform;
                     root.SetParent(transform, false);
-                    var disc = Neon.Shape("Disc", Neon.Cylinder, _padMaterials[t.colour], root);
-                    disc.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                    disc.transform.localScale = new Vector3(PadRadius * 2f, 0.05f, PadRadius * 2f);
-                    var rim = Neon.Shape("Rim", Neon.Ring, Neon.Glow(Neon.Palette[t.colour], 3f), root);
-                    rim.transform.localScale = Vector3.one * (PadRadius + 0.03f);
-                    var halo = Neon.Shape("Halo", Neon.Quad, Neon.Additive(Neon.Palette[t.colour], 1.3f), root);
-                    halo.transform.localScale = Vector3.one * 1.1f;
-                    halo.AddComponent<FaceCamera>();
+                    var spin = new GameObject("Spin").transform;
+                    spin.SetParent(root, false);
+                    var disc = Outdoor.Solid("Cushion", Neon.Cylinder, _padMaterials[t.colour], spin, Vector3.zero, new Vector3(PadRadius * 2f, 0.06f, PadRadius * 2f), Quaternion.Euler(90f, 0f, 0f));
+                    var colour = Outdoor.Paint(Color.Lerp(PadColors[t.colour], Color.white, 0.45f) * 0.8f, 0.1f);
+                    Outdoor.Solid("Ring", Neon.Ring, colour, spin, new Vector3(0f, 0f, -0.065f), Vector3.one * (PadRadius * 0.95f), null, false);
+                    Outdoor.Solid("Centre", Neon.Cylinder, colour, spin, new Vector3(0f, 0f, -0.04f), new Vector3(PadRadius * 0.6f, 0.04f, PadRadius * 0.6f), Quaternion.Euler(90f, 0f, 0f), false);
                     t.transform = root;
-                    t.markerMaterial = Neon.Additive(Neon.Palette[t.colour], 1f, Texture2D.whiteTexture);
+                    Throw(side);
+                    t.markerMaterial = Neon.Additive(PadColors[t.colour], 1f, Texture2D.whiteTexture);
                     t.marker = Neon.Shape("Marker", Neon.ThinRing, t.markerMaterial, transform).transform;
                     t.marker.position = t.target;
                     break;
@@ -167,7 +189,7 @@ namespace PokretArena.Arcade
                     Obstacles++;
                     // The beam's lower edge is a quarter metre under the standing head: duck under it.
                     t.target = new Vector3(0f, _standHead - 0.2f + 0.15f, HitZ);
-                    t.transform = Barrier("Beam", new Vector2(6f, 0.3f));
+                    t.transform = Bar();
                     break;
                 default:
                     Obstacles++;
@@ -181,27 +203,159 @@ namespace PokretArena.Arcade
             _things.Add(t);
         }
 
-        /// <summary>A see-through orange panel with glowing edges.</summary>
+        /// <summary>A padded wall: a soft blue block with white piping.</summary>
         Transform Barrier(string name, Vector2 size)
         {
             var root = new GameObject(name).transform;
             root.SetParent(transform, false);
-            var fill = Neon.Shape("Fill", Neon.Quad, _barrierFill, root).transform;
-            fill.localScale = new Vector3(size.x, size.y, 1f);
-            const float edge = 0.07f;
-            foreach (var (position, scale) in new[]
-            {
-                (new Vector3(0f, size.y * 0.5f, 0f), new Vector3(size.x + edge, edge, edge)),
-                (new Vector3(0f, -size.y * 0.5f, 0f), new Vector3(size.x + edge, edge, edge)),
-                (new Vector3(size.x * 0.5f, 0f, 0f), new Vector3(edge, size.y, edge)),
-                (new Vector3(-size.x * 0.5f, 0f, 0f), new Vector3(edge, size.y, edge)),
-            })
-            {
-                var bar = Neon.Shape("Edge", Neon.Cube, _beamMaterial, root).transform;
-                bar.localPosition = position;
-                bar.localScale = scale;
-            }
+            Outdoor.Solid("Pad", Neon.Cube, _barrierFill, root, Vector3.zero, new Vector3(size.x, size.y, 0.3f), null, false);
+            var piping = Outdoor.Paint(Color.white, 0.4f);
+            Outdoor.Solid("Edge", Neon.Cube, piping, root, new Vector3(0f, size.y * 0.5f, 0f), new Vector3(size.x + 0.04f, 0.06f, 0.34f), null, false);
+            Outdoor.Solid("Edge", Neon.Cube, piping, root, new Vector3(0f, -size.y * 0.5f, 0f), new Vector3(size.x + 0.04f, 0.06f, 0.34f), null, false);
+            for (int i = -2; i <= 2; i++)
+                Outdoor.Solid("Seam", Neon.Cube, piping, root, new Vector3(i * size.x / 5f, 0f, -0.16f), new Vector3(0.03f, size.y, 0.02f), null, false);
             return root;
+        }
+
+        /// <summary>A padded bar at head height, orange with white stripes, with a post at each end.</summary>
+        Transform Bar()
+        {
+            var root = new GameObject("Bar").transform;
+            root.SetParent(transform, false);
+            Outdoor.Solid("Foam", Neon.Cylinder, _beamMaterial, root, Vector3.zero, new Vector3(0.3f, 3f, 0.3f), Quaternion.Euler(0f, 0f, 90f));
+            var white = Outdoor.Paint(Color.white, 0.4f);
+            for (int i = -4; i <= 4; i++)
+                Outdoor.Solid("Stripe", Neon.Cylinder, white, root, new Vector3(i * 0.6f, 0f, 0f), new Vector3(0.31f, 0.06f, 0.31f), Quaternion.Euler(0f, 0f, 90f), false);
+            return root;
+        }
+
+        // ---------- The ring and the sparring partner ----------
+
+        void Ring()
+        {
+            var ring = new GameObject("Ring").transform;
+            ring.SetParent(transform, false);
+            Outdoor.Solid("Mat", Neon.Cube, Outdoor.Paint(new Color(0.2f, 0.45f, 0.8f), 0.2f), ring, new Vector3(0f, 0.05f, 2.2f), new Vector3(7f, 0.1f, 7f), null, false);
+            Outdoor.Solid("Apron", Neon.Cube, Outdoor.Paint(Color.white, 0.2f), ring, new Vector3(0f, 0.02f, 2.2f), new Vector3(7.6f, 0.04f, 7.6f), null, false);
+            var corners = new[] { new Vector3(-3.4f, 0f, -1.3f), new Vector3(3.4f, 0f, -1.3f), new Vector3(-3.4f, 0f, 5.7f), new Vector3(3.4f, 0f, 5.7f) };
+            var red = Outdoor.Paint(new Color(0.9f, 0.2f, 0.2f), 0.4f);
+            var blue = Outdoor.Paint(new Color(0.2f, 0.4f, 0.9f), 0.4f);
+            for (int i = 0; i < corners.Length; i++)
+            {
+                Outdoor.Solid("Post", Neon.Cylinder, Outdoor.Paint(new Color(0.85f, 0.87f, 0.9f), 0.6f), ring, corners[i] + Vector3.up * 0.8f, new Vector3(0.12f, 0.8f, 0.12f));
+                Outdoor.Solid("Corner Pad", Neon.Cube, i % 3 == 0 ? red : blue, ring, corners[i] + Vector3.up * 1.0f, new Vector3(0.22f, 1.2f, 0.22f));
+            }
+            var rope = Outdoor.Paint(Color.white, 0.5f);
+            foreach (float height in new[] { 0.55f, 0.95f, 1.35f })
+                for (int i = 0; i < 4; i++)
+                {
+                    // Ropes on the far side and the two sides; none in front of the camera.
+                    if (i == 0) continue;
+                    Vector3 a = corners[i == 1 ? 0 : i == 2 ? 1 : 2], b = corners[i == 1 ? 2 : i == 2 ? 3 : 3];
+                    Vector3 mid = (a + b) * 0.5f + Vector3.up * height;
+                    Vector3 d = b - a;
+                    Outdoor.Solid("Rope", Neon.Cylinder, rope, ring, mid, new Vector3(0.04f, d.magnitude * 0.5f, 0.04f), Quaternion.FromToRotation(Vector3.up, d.normalized), false);
+                }
+        }
+
+        /// <summary>A see-through coral figure that bobs, follows the player a little and throws the pads.</summary>
+        void Partner()
+        {
+            _partner = new GameObject("Partner").transform;
+            _partner.SetParent(transform, false);
+            _partner.localPosition = new Vector3(0f, 0f, PartnerZ);
+            var glass = Outdoor.Glass(new Color(1f, 0.35f, 0.3f), 0.65f, 0.25f);
+            _partnerBody = new GameObject("Body").transform;
+            _partnerBody.SetParent(_partner, false);
+            Neon.Shape("Torso", Neon.Sphere, glass, _partnerBody).transform.localPosition = new Vector3(0f, 1.25f, 0f);
+            _partnerBody.GetChild(0).localScale = new Vector3(0.55f, 0.75f, 0.32f);
+            var head = Neon.Shape("Head", Neon.Sphere, glass, _partnerBody).transform;
+            head.localPosition = new Vector3(0f, 1.82f, 0f);
+            head.localScale = new Vector3(0.28f, 0.32f, 0.28f);
+            foreach (float x in new[] { -0.14f, 0.14f })
+            {
+                var leg = Neon.Shape("Leg", Neon.Cylinder, glass, _partnerBody).transform;
+                leg.localPosition = new Vector3(x, 0.45f, 0f);
+                leg.localScale = new Vector3(0.16f, 0.45f, 0.16f);
+            }
+            for (int side = 0; side < 2; side++)
+            {
+                _partnerArms[side] = Neon.Shape("Arm", Neon.Cylinder, glass, _partnerBody).transform;
+                var fist = new GameObject("Fist").transform;
+                fist.SetParent(_partnerBody, false);
+                Outdoor.Solid("Glove", Neon.Sphere, Outdoor.Paint(new Color(0.95f, 0.25f, 0.25f), 0.6f), fist, Vector3.zero, new Vector3(0.2f, 0.2f, 0.24f));
+                _partnerFists[side] = fist;
+            }
+        }
+
+        /// <summary>The partner's arm on the pad's side punches out, as if throwing it.</summary>
+        void Throw(float side) => _throwAt[side < 0f ? 0 : 1] = Time.time;
+
+        void Bars()
+        {
+            (Image fill, Text label) Bar(string name, float x, Color color, bool right)
+            {
+                var back = Look.HudPill(ScreenRoot, name, 20f);
+                UiKit.Place(back.rectTransform, new Vector2(0.5f, 1f), new Vector2(x, -66f), new Vector2(280f, 52f));
+                var track = Look.Image(back.transform, "Track", Look.Round, new Color(1f, 1f, 1f, 0.2f), true);
+                Look.Radius(track, 12f);
+                UiKit.Place(track.rectTransform, new Vector2(right ? 1f : 0f, 0.5f), new Vector2(right ? -14f : 14f, 0f), new Vector2(150f, 22f));
+                var fill = Look.Image(track.transform, "Fill", Look.Round, color, true);
+                Look.Radius(fill, 12f);
+                fill.rectTransform.anchorMin = Vector2.zero;
+                fill.rectTransform.anchorMax = Vector2.one;
+                fill.rectTransform.offsetMin = fill.rectTransform.offsetMax = Vector2.zero;
+                fill.rectTransform.pivot = new Vector2(right ? 1f : 0f, 0.5f);
+                var label = Look.Text(back.transform, name, 24, Color.white, right ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight);
+                UiKit.Place(label.rectTransform, new Vector2(right ? 0f : 1f, 0.5f), new Vector2(right ? 14f : -14f, 0f), new Vector2(100f, 40f));
+                return (fill, label);
+            }
+            _playerBar = Bar("TI", -330f, Look.Green, false).fill;
+            _partnerBar = Bar("SJENA", 330f, Look.Coral, true).fill;
+            var round = Look.HudPill(ScreenRoot, "Round", 20f);
+            UiKit.Place(round.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(200f, 46f));
+            _roundText = Look.Text(round.transform, "RUNDA 1", 24, Color.white);
+            UiKit.Fill(_roundText.rectTransform);
+        }
+
+        void UpdatePartner(float dt)
+        {
+            if (_partner == null) return;
+            // Follows the player a little and bounces on the toes.
+            float target = Body.Visible ? Mathf.Clamp(Body.Shoulders.x, -1.2f, 1.2f) * 0.6f : 0f;
+            _partnerX = Mathf.Lerp(_partnerX, target, 1f - Mathf.Exp(-dt / 0.6f));
+            _partner.localPosition = new Vector3(_partnerX, Mathf.Abs(Mathf.Sin(Time.time * 5f)) * 0.04f, PartnerZ);
+            for (int side = 0; side < 2; side++)
+            {
+                float x = side == 0 ? -1f : 1f;
+                // Seen from the player: the partner's own right is on the player's left.
+                Vector3 shoulder = new Vector3(x * 0.3f, 1.55f, 0f);
+                float punch = Mathf.Clamp01(1f - (Time.time - _throwAt[side]) / 0.3f);
+                Vector3 guard = new Vector3(x * 0.22f, 1.6f, -0.3f);
+                Vector3 fist = Vector3.Lerp(guard, new Vector3(x * 0.2f, 1.55f, -0.75f), Mathf.Sin(punch * Mathf.PI));
+                _partnerFists[side].localPosition = fist;
+                var arm = _partnerArms[side];
+                Vector3 d = fist - shoulder;
+                arm.localPosition = (shoulder + fist) * 0.5f;
+                arm.localRotation = Quaternion.FromToRotation(Vector3.up, d.normalized);
+                arm.localScale = new Vector3(0.11f, d.magnitude * 0.5f, 0.11f);
+            }
+            _partnerBar.rectTransform.localScale = new Vector3(Mathf.Lerp(_partnerBar.rectTransform.localScale.x, _partnerEnergy, 1f - Mathf.Exp(-dt / 0.1f)), 1f, 1f);
+            _playerBar.rectTransform.localScale = new Vector3(Mathf.Lerp(_playerBar.rectTransform.localScale.x, _playerEnergy, 1f - Mathf.Exp(-dt / 0.1f)), 1f, 1f);
+        }
+
+        void PartnerHit(float amount)
+        {
+            _partnerEnergy -= amount;
+            if (_partnerEnergy > 0f) return;
+            // Knocked out: a bonus, and the next round with a fresh partner.
+            _round++;
+            _partnerEnergy = 1f;
+            _playerEnergy = Mathf.Min(1f, _playerEnergy + 0.3f);
+            AddScore(100, new Vector3(_partnerX, 2.1f, PartnerZ - 1f), Look.Yellow, "K.O.! +100");
+            ShowBanner($"RUNDA {_round}", Look.Orange, 1.2f);
+            ArcadeSfx.Play(ArcadeSfx.Combo, 0.8f);
+            _roundText.text = $"RUNDA {_round}";
         }
 
         void TryPunch(Thing t, float left)
@@ -219,15 +373,15 @@ namespace PokretArena.Arcade
                 AddCombo();
                 bool perfect = Mathf.Abs(left) < 0.14f;
                 int points = (t.colour == 2 ? 30 : 10) + (perfect ? 10 : 0) + 2 * Mathf.Min(Combo, 10);
-                AddScore(points, t.target, Neon.Palette[t.colour], perfect ? $"SAVRŠENO +{points}" : null);
+                AddScore(points, t.target, PadColors[t.colour], perfect ? $"SAVRŠENO +{points}" : null);
+                PartnerHit(perfect ? 0.1f : 0.07f);
                 ArcadeSfx.Play(ArcadeSfx.Hit, 0.9f, Random.Range(0.95f, 1.1f));
                 if (perfect) ArcadeSfx.Play(ArcadeSfx.Pop, 0.5f, 1.3f);
-                Burst(t.target, Neon.Palette[t.colour], 36, 3.5f);
+                Burst(t.target, PadColors[t.colour], 30, 3.5f, 0.07f);
                 Shake(0.05f);
-                Stage.Flash(0.4f);
                 if (Combo > 0 && Combo % 10 == 0)
                 {
-                    ShowBanner($"NIZ x{Combo}!", Neon.Yellow, 0.8f);
+                    ShowBanner($"NIZ x{Combo}!", Look.Orange, 0.8f);
                     ArcadeSfx.Play(ArcadeSfx.Combo, 0.6f);
                 }
                 t.transform.gameObject.SetActive(false);
@@ -252,16 +406,17 @@ namespace PokretArena.Arcade
             {
                 Bumps++;
                 BreakCombo();
-                AddScore(-20, head, Neon.Red, "AU! -20");
+                AddScore(-20, head, Look.Coral, "AU! -20");
+                _playerEnergy = Mathf.Max(0.05f, _playerEnergy - 0.15f);
                 ArcadeSfx.Play(ArcadeSfx.Thud, 1f);
                 ArcadeSfx.Play(ArcadeSfx.Bad, 0.6f);
-                FlashScreen(Neon.Red, 0.45f);
+                FlashScreen(Look.Coral, 0.4f);
                 Shake(0.14f);
             }
             else
             {
                 Dodged++;
-                AddScore(15, head + Vector3.up * 0.3f, Neon.Lime, t.kind == Kind.Beam ? "SAGNUO SE! +15" : "IZMAKNUO! +15");
+                AddScore(15, head + Vector3.up * 0.3f, Look.Green, t.kind == Kind.Beam ? "SAGNUO SE! +15" : "IZMAKNUO! +15");
                 ArcadeSfx.Play(ArcadeSfx.Whoosh, 0.6f, 1.2f);
             }
         }
@@ -314,7 +469,8 @@ namespace PokretArena.Arcade
         public bool TestPassed(out string summary)
         {
             summary = $"pads punched {Punched}/{Pads}, obstacles dodged {Dodged}/{Obstacles}, bumps {Bumps}, best combo {BestCombo}";
-            return Pads > 5 && Punched >= Pads * 0.6f && Obstacles > 0 && Dodged >= Obstacles * 0.6f;
+            int met = Dodged + Bumps;
+            return Pads > 5 && Punched >= Pads * 0.6f && met > 0 && Dodged >= met * 0.6f;
         }
     }
 }

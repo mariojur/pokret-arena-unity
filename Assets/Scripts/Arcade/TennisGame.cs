@@ -11,11 +11,13 @@ namespace PokretArena.Arcade
     {
         const float HitZ = 0.35f, RobotZ = 12f, Gravity = 6f, BallRadius = 0.11f;
 
-        protected override string Title => "SVJETLOSNI TENIS";
+        protected override string Title => "TENIS";
         protected override string HowTo =>
             "Robot ti šalje lopticu. Kad stigne do tebe, zamahni rukom i odbij je!\nSmjer zamaha određuje kamo ide.\nPošalji je tamo gdje robot ne stigne.";
-        protected override Color Accent => Neon.Orange;
-        protected override Color[] HandColors => new[] { Neon.Orange, Neon.Orange };
+        protected override Color Accent => UI.Look.Green;
+        protected override Color[] HandColors => new[] { UI.Look.Orange, UI.Look.Orange };
+
+        static readonly Color Ball = new Color(0.85f, 1f, 0.2f), Win = new Color(0.25f, 0.8f, 0.35f), Lose = new Color(0.95f, 0.3f, 0.3f);
 
         enum State { Wait, ToPlayer, ToRobot }
 
@@ -36,48 +38,52 @@ namespace PokretArena.Arcade
         protected override void Build()
         {
             Court();
-            _ball = Neon.Shape("Ball", Neon.Sphere, Neon.Glow(Neon.Yellow, 3f), transform).transform;
-            _ball.localScale = Vector3.one * BallRadius * 2f;
-            var glow = Neon.Shape("Glow", Neon.Quad, Neon.Additive(Neon.Yellow, 1.6f), _ball);
-            glow.transform.localScale = Vector3.one * 4f;
-            glow.AddComponent<FaceCamera>();
+            // A real-looking tennis ball: bright yellow-green felt with a white seam.
+            _ball = Outdoor.Solid("Ball", Neon.Sphere, Outdoor.Paint(Ball, 0.1f), transform, Vector3.zero, Vector3.one * BallRadius * 2f, null, false).transform;
+            var seam = Outdoor.Solid("Seam", Neon.Ring, Outdoor.Paint(Color.white, 0.2f), _ball, Vector3.zero, Vector3.one * 0.5f, Quaternion.Euler(0f, 90f, 20f), false);
             _trail = _ball.gameObject.AddComponent<TrailRenderer>();
             _trail.time = 0.25f;
             _trail.widthMultiplier = BallRadius * 1.6f;
             _trail.widthCurve = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0f));
-            _trail.sharedMaterial = Neon.Additive(Neon.Yellow, 2f);
-            _shadow = Neon.Shape("Ball Shadow", Neon.Quad, Neon.Additive(Neon.Yellow, 0.8f), transform).transform;
+            _trail.sharedMaterial = Neon.Particles(new Color(1f, 1f, 0.75f, 0.5f));
+            _trail.sharedMaterial.SetTexture("_BaseMap", Texture2D.whiteTexture);
+            _trail.colorGradient = new Gradient { alphaKeys = new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) } };
+            _shadow = Neon.Shape("Ball Shadow", Neon.Quad, Neon.Fade(new Color(0.1f, 0.15f, 0.1f, 0.35f), Neon.Dot), transform).transform;
             _shadow.rotation = Quaternion.Euler(90f, 0f, 0f);
             _shadow.localScale = Vector3.one * 0.5f;
-            _markerMaterial = Neon.Additive(Neon.Yellow, 1f, Texture2D.whiteTexture);
+            _markerMaterial = Neon.Additive(Color.white, 1f, Texture2D.whiteTexture);
             _marker = Neon.Shape("Marker", Neon.ThinRing, _markerMaterial, transform).transform;
             _marker.localScale = Vector3.one * 0.35f;
 
-            // The robot: a glowing body with a ring for a racket.
+            // The robot: a friendly white and orange body with a racket.
             _robot = new GameObject("Robot").transform;
             _robot.SetParent(transform, false);
-            var body = Neon.Glow(Neon.Lime, 2f);
+            var body = Outdoor.Paint(new Color(0.95f, 0.95f, 0.97f), 0.6f);
             var torso = Neon.Shape("Body", Neon.Cylinder, body, _robot).transform;
             torso.localPosition = new Vector3(0f, 1.15f, 0f);
             torso.localScale = new Vector3(0.36f, 0.45f, 0.36f);
-            var head = Neon.Shape("Head", Neon.Sphere, Neon.Glow(Neon.Lime, 2.6f), _robot).transform;
+            var head = Neon.Shape("Head", Neon.Sphere, body, _robot).transform;
             head.localPosition = new Vector3(0f, 1.85f, 0f);
             head.localScale = Vector3.one * 0.34f;
-            var eye = Neon.Shape("Eye", Neon.Cube, Neon.Glow(Color.white, 4f), _robot).transform;
+            var eye = Neon.Shape("Eye", Neon.Cube, Neon.Glow(new Color(0.2f, 0.75f, 1f), 3f), _robot).transform;
             eye.localPosition = new Vector3(0f, 1.87f, -0.17f);
             eye.localScale = new Vector3(0.22f, 0.05f, 0.02f);
-            var base_ = Neon.Shape("Base", Neon.Ring, Neon.Glow(Neon.Lime, 2.5f), _robot).transform;
+            var base_ = Neon.Shape("Base", Neon.Cylinder, Outdoor.Paint(UI.Look.Orange, 0.4f), _robot).transform;
             base_.localPosition = new Vector3(0f, 0.05f, 0f);
-            base_.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            base_.localScale = Vector3.one * 0.5f;
-            _racket = Neon.Shape("Racket", Neon.Ring, Neon.Glow(Neon.Cyan, 3f), _robot).transform;
+            base_.localScale = new Vector3(0.7f, 0.05f, 0.7f);
+            var band = Outdoor.Solid("Band", Neon.Cylinder, Outdoor.Paint(UI.Look.Orange, 0.4f), _robot, new Vector3(0f, 1.3f, 0f), new Vector3(0.38f, 0.06f, 0.38f), null, false);
+            _racket = Neon.Shape("Racket", Neon.Ring, Outdoor.Paint(UI.Look.Coral, 0.4f, true), _robot).transform;
+            var strings = Outdoor.Solid("Strings", Neon.Cylinder, Neon.Fade(new Color(1f, 1f, 1f, 0.45f)), _racket, Vector3.zero, new Vector3(1.75f, 0.01f, 1.75f), Quaternion.Euler(90f, 0f, 0f), false);
+            Outdoor.Solid("Handle", Neon.Cylinder, Outdoor.Paint(new Color(0.25f, 0.25f, 0.3f), 0.3f), _racket, new Vector3(0f, -1.6f, 0f), new Vector3(0.18f, 0.6f, 0.18f), null, false);
             _racket.localPosition = new Vector3(0.45f, 1.3f, -0.1f);
             _racket.localScale = Vector3.one * 0.28f;
             _robot.position = new Vector3(0f, 0f, RobotZ);
             _robot.localScale = Vector3.one * 1.5f;
 
-            _tally = UI.UiKit.Label(ScreenRoot, "", 52, Color.white);
-            UI.UiKit.Place(_tally.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -170f), new Vector2(900f, 70f));
+            var tallyBack = UI.Look.HudPill(ScreenRoot, "Tally", 26f);
+            UI.UiKit.Place(tallyBack.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(340f, 60f));
+            _tally = UI.Look.Text(tallyBack.transform, "", 34, Color.white);
+            UI.UiKit.Fill(_tally.rectTransform);
             Stage.Speed = 0.6f;
             // Higher than in the other games, so the robot and the court show above the player's head.
             PlaceCamera(new Vector3(0f, 2.5f, -3.6f), new Vector3(0f, 1f, 5f));
@@ -85,7 +91,9 @@ namespace PokretArena.Arcade
 
         void Court()
         {
-            var line = Neon.Glow(Neon.Orange, 2.6f);
+            // A sand court: a smooth clay-coloured floor with white lines, posts and a real net.
+            var floor = Outdoor.Solid("Court", Neon.Cube, Outdoor.Paint(new Color(0.85f, 0.55f, 0.38f), 0.1f), transform, new Vector3(0f, 0.005f, 6.5f), new Vector3(6.6f, 0.01f, 16f), null, false);
+            var line = Outdoor.Paint(Color.white, 0.3f);
             void Bar(Vector3 position, Vector3 size)
             {
                 var bar = Neon.Shape("Line", Neon.Cube, line, transform).transform;
@@ -98,11 +106,13 @@ namespace PokretArena.Arcade
             Bar(new Vector3(0f, 0.02f, -0.5f), new Vector3(half * 2f, 0.02f, 0.05f));
             Bar(new Vector3(0f, 0.02f, 13.5f), new Vector3(half * 2f, 0.02f, 0.05f));
             Bar(new Vector3(0f, 0.02f, 6.5f), new Vector3(0.04f, 0.02f, 14f));
-            // The net: a glowing band with a see-through panel under it.
-            var net = Neon.Shape("Net", Neon.Quad, Neon.Fade(new Color(1f, 0.3f, 0.8f, 0.18f)), transform).transform;
+            // The net: a dark see-through mesh with a white band on top and a post at each end.
+            var net = Neon.Shape("Net", Neon.Quad, Neon.Fade(new Color(0.1f, 0.12f, 0.15f, 0.45f), Neon.Grid(30, 6)), transform).transform;
             net.position = new Vector3(0f, 0.45f, 6.5f);
             net.localScale = new Vector3(half * 2f + 0.4f, 0.9f, 1f);
-            var top = Neon.Shape("Net Top", Neon.Cube, Neon.Glow(Neon.Magenta, 3f), transform).transform;
+            foreach (float x in new[] { -half - 0.25f, half + 0.25f })
+                Outdoor.Solid("Net Post", Neon.Cylinder, Outdoor.Paint(new Color(0.3f, 0.32f, 0.35f), 0.5f), transform, new Vector3(x, 0.5f, 6.5f), new Vector3(0.07f, 0.5f, 0.07f));
+            var top = Neon.Shape("Net Top", Neon.Cube, Outdoor.Paint(Color.white, 0.3f), transform).transform;
             top.position = new Vector3(0f, 0.92f, 6.5f);
             top.localScale = new Vector3(half * 2f + 0.4f, 0.05f, 0.05f);
         }
@@ -145,7 +155,7 @@ namespace PokretArena.Arcade
                     // The ring shows where the ball will come; it tightens as it arrives.
                     float near = Mathf.Clamp01(1f - left / _duration);
                     _marker.localScale = Vector3.one * Mathf.Lerp(0.7f, 0.3f, near);
-                    _markerMaterial.SetColor("_BaseColor", Neon.Bright(Neon.Yellow, 0.4f + near * 2f));
+                    Neon.Tint(_markerMaterial, Color.white, 0.4f + near * 2f);
                     // A generous moment to hit: from a third of a second before the ball arrives to just after.
                     if (left < 0.32f && left > -0.15f) TryHit();
                     if (_state == State.ToPlayer && left <= -0.15f) PointTo(false);
@@ -232,9 +242,9 @@ namespace PokretArena.Arcade
                 _state = State.ToRobot;
                 _marker.gameObject.SetActive(false);
                 int points = 10 + 5 * Mathf.Min(_rally - 1, 6);
-                AddScore(points, _ball.position + Vector3.up * 0.3f, Neon.Yellow, _rally > 2 ? $"IZMJENA {_rally}! +{points}" : null);
+                AddScore(points, _ball.position + Vector3.up * 0.3f, UI.Look.Orange, _rally > 2 ? $"IZMJENA {_rally}! +{points}" : null);
                 ArcadeSfx.Play(ArcadeSfx.Hit, 0.9f, 1.25f);
-                Burst(_ball.position, Neon.Yellow, 26, 3f);
+                Burst(_ball.position, Ball, 20, 3f, 0.06f);
                 Shake(0.04f);
                 return;
             }
@@ -245,12 +255,12 @@ namespace PokretArena.Arcade
             _state = State.Wait;
             _wait = 1.3f;
             _marker.gameObject.SetActive(false);
-            Burst(_ball.position, player ? Neon.Lime : Neon.Red, 40, 3f);
+            Burst(_ball.position, player ? Win : Lose, 30, 3f, 0.07f);
             _ball.gameObject.SetActive(false);
             if (player)
             {
                 PlayerPoints++;
-                AddScore(50, new Vector3(0f, 2f, 3f), Neon.Lime, "POEN! +50");
+                AddScore(50, new Vector3(0f, 2f, 3f), Win, "POEN! +50");
                 ArcadeSfx.Play(ArcadeSfx.Combo, 0.7f);
                 Stage.Flash(1f);
             }
@@ -258,7 +268,7 @@ namespace PokretArena.Arcade
             {
                 RobotPoints++;
                 BreakCombo();
-                Popup("ROBOT DOBIVA POEN", new Vector3(0f, 1.9f, 1f), Neon.Red, 56, 1.1f);
+                Popup("ROBOT DOBIVA POEN", new Vector3(0f, 1.9f, 1f), Lose, 56, 1.1f);
                 ArcadeSfx.Play(ArcadeSfx.Bad, 0.5f);
             }
             Tally();

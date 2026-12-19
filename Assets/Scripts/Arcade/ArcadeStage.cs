@@ -54,6 +54,7 @@ namespace PokretArena.Arcade
 
         void Create(Theme theme, Camera view, bool effects)
         {
+            Neon.Daylight = theme.outdoor;
             View = view != null ? view : Camera.main;
             if (View == null) View = new GameObject("Main Camera", typeof(Camera)).GetComponent<Camera>();
             View.clearFlags = CameraClearFlags.SolidColor;
@@ -238,7 +239,7 @@ namespace PokretArena.Arcade
                 // Near the player the gates fade, so that they do not cover the game.
                 float near = Mathf.Clamp01((z - 1.5f) / 4f);
                 float far = Mathf.Clamp01(1f - (z - 40f) / 16f);
-                _gateMaterials[i].SetColor("_BaseColor", Neon.Bright(_gateColors[i], (1.6f + Pulse * 2.5f) * near * far));
+                Neon.Tint(_gateMaterials[i], _gateColors[i], (1.6f + Pulse * 2.5f) * near * far);
             }
             if (_ring != null) _ring.Rotate(0f, 0f, dt * 6f, Space.Self);
         }

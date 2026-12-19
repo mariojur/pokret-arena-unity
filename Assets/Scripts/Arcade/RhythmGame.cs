@@ -41,9 +41,13 @@ namespace PokretArena.Arcade
 
         protected override string Title => "RITAM POZA";
         protected override string HowTo =>
-            "Svjetleće figure dolaze u ritmu glazbe.\nKad figura stigne do tebe, budi u istoj pozi!\nŠto točnije, to više bodova.";
-        protected override Color Accent => Neon.Yellow;
-        protected override Color[] HandColors => new[] { Neon.Yellow, Neon.Magenta };
+            "Prozirne figure dolaze u ritmu glazbe.\nKad figura stigne do tebe, budi u istoj pozi!\nŠto točnije, to više bodova.";
+        protected override Color Accent => UI.Look.Berry;
+        protected override Color[] HandColors => new[] { Mine, Mine };
+        protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Garden);
+
+        static readonly Color Mine = new Color(0.25f, 0.7f, 1f), Ghostly = new Color(1f, 0.45f, 0.75f),
+            Right = new Color(0.25f, 0.8f, 0.35f), Nearly = new Color(1f, 0.78f, 0.15f), Wrong = new Color(0.95f, 0.3f, 0.3f);
 
         readonly List<Ghost> _ghosts = new List<Ghost>();
         double _musicStart;
@@ -62,8 +66,9 @@ namespace PokretArena.Arcade
         protected override void Build()
         {
             Avatar.colourBones = true;
-            Avatar.bodyColor = Neon.Cyan;
-            _floorRingMaterial = Neon.Additive(Neon.Yellow, 1f, Texture2D.whiteTexture);
+            Avatar.bodyColor = Mine;
+            Avatar.shirtColor = Mine;
+            _floorRingMaterial = Neon.Additive(UI.Look.Orange, 1f, Texture2D.whiteTexture);
             _floorRing = Neon.Shape("Beat Ring", Neon.ThinRing, _floorRingMaterial, transform).transform;
             _floorRing.rotation = Quaternion.Euler(90f, 0f, 0f);
             _floorRing.position = new Vector3(0f, 0.03f, 0f);
@@ -98,7 +103,7 @@ namespace PokretArena.Arcade
             }
             float phase = (float)(music / beat - index);
             _floorRing.localScale = Vector3.one * Mathf.Lerp(1.3f, 0.9f, phase);
-            _floorRingMaterial.SetColor("_BaseColor", Neon.Bright(Neon.Yellow, 2.5f * (1f - phase)));
+            Neon.Tint(_floorRingMaterial, UI.Look.Orange, 2.5f * (1f - phase));
         }
 
         protected override void OnPlay(float dt)
@@ -120,7 +125,10 @@ namespace PokretArena.Arcade
                 float z = Mathf.Lerp(StartZ, 0.05f, 1f - (1f - k) * (1f - k));
                 g.root.position = new Vector3(0f, 0f, z);
                 float glow = left > 0f ? Mathf.Lerp(0.9f, 1.5f, k) : Mathf.Max(0f, 1.5f + left * 4f);
-                g.material.SetColor("_BaseColor", Neon.Bright(g.judged ? (g.best >= 0.6f ? Neon.Lime : Neon.Red) : Neon.Yellow, glow));
+                // See-through pink, clearer as it lands; green or red once judged.
+                var tint = g.judged ? (g.best >= 0.6f ? Right : Wrong) : Ghostly;
+                tint.a = Mathf.Clamp01(glow * 0.45f);
+                g.material.SetColor("_BaseColor", tint);
 
                 bool near = Mathf.Abs(left) < 0.6f;
                 if (!g.judged && Mathf.Abs(left) < 0.3f)
@@ -135,10 +143,10 @@ namespace PokretArena.Arcade
             }
             bool anyNear = false;
             foreach (var g in _ghosts) anyNear |= Mathf.Abs(g.arrive - now) < 0.6f;
-            if (!anyNear) for (int b = 0; b < NeonAvatar.BoneCount; b++) Avatar.SetBoneColor(b, Neon.Cyan);
+            if (!anyNear) for (int b = 0; b < NeonAvatar.BoneCount; b++) Avatar.SetBoneColor(b, Mine);
         }
 
-        void ColourBone(int bone, int inside) => Avatar.SetBoneColor(bone, inside == 3 ? Neon.Lime : inside >= 2 ? Neon.Yellow : Neon.Red, 2.6f);
+        void ColourBone(int bone, int inside) => Avatar.SetBoneColor(bone, inside == 3 ? Right : inside >= 2 ? Nearly : Wrong, 2.6f);
 
         void Spawn(float arrive, float progress)
         {
@@ -147,7 +155,7 @@ namespace PokretArena.Arcade
             while (_planned < 3 && (move.leftThigh > 30f || move.rightThigh > 30f || move.name == "ČUČANJ"));
             _planned++;
             var g = new Ghost { arrive = arrive, name = move.name, target = move.Joints() };
-            g.material = Neon.Additive(Neon.Yellow, 1f, Texture2D.whiteTexture);
+            g.material = Outdoor.Glass(Ghostly, 0.4f, 0.5f);
             g.root = new GameObject("Pose " + move.name).transform;
             g.root.SetParent(transform, false);
             foreach (var (a, b, radius) in WallShape.Parts)
@@ -177,10 +185,10 @@ namespace PokretArena.Arcade
             int points;
             string text;
             Color color;
-            if (g.best >= 0.8f) { points = 100; text = "SAVRŠENO"; color = Neon.Lime; }
-            else if (g.best >= 0.62f) { points = 60; text = "DOBRO"; color = Neon.Yellow; }
-            else if (g.best >= 0.45f) { points = 20; text = "SKORO"; color = Neon.Orange; }
-            else { points = 0; text = "PROMAŠAJ"; color = Neon.Red; }
+            if (g.best >= 0.8f) { points = 100; text = "SAVRŠENO"; color = Right; }
+            else if (g.best >= 0.62f) { points = 60; text = "DOBRO"; color = Nearly; }
+            else if (g.best >= 0.45f) { points = 20; text = "SKORO"; color = UI.Look.Orange; }
+            else { points = 0; text = "PROMAŠAJ"; color = Wrong; }
             Vector3 at = new Vector3(0f, 1.95f, 0.2f);
             if (points >= 60)
             {
@@ -190,7 +198,7 @@ namespace PokretArena.Arcade
                 AddScore(points * multiplier, at, color, multiplier > 1 ? $"{text} x{multiplier}" : $"{text} +{points}");
                 Burst(at + Vector3.down * 0.8f, color, 40, 3f);
                 ArcadeSfx.Play(g.best >= 0.8f ? ArcadeSfx.Combo : ArcadeSfx.Pop, 0.6f);
-                if (Combo > 0 && Combo % 8 == 0) ShowBanner($"NIZ x{Combo}!", Neon.Yellow, 0.9f);
+                if (Combo > 0 && Combo % 8 == 0) ShowBanner($"NIZ x{Combo}!", UI.Look.Orange, 0.9f);
             }
             else
             {
@@ -210,7 +218,7 @@ namespace PokretArena.Arcade
                 Destroy(g.material);
             }
             _ghosts.Clear();
-            for (int b = 0; b < NeonAvatar.BoneCount; b++) Avatar.SetBoneColor(b, Neon.Cyan);
+            for (int b = 0; b < NeonAvatar.BoneCount; b++) Avatar.SetBoneColor(b, Mine);
         }
 
         public Vector3? BotHand(int side) => null;

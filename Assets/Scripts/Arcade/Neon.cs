@@ -34,12 +34,44 @@ namespace PokretArena.Arcade
             return slot;
         }
 
-        /// <summary>A flat colour that ignores the lights. Brightness above 1 glows.</summary>
+        /// <summary>
+        /// The sunny look: glowing materials become bright painted ones that the sun lights, and added light
+        /// becomes soft see-through colour. Set by the stage before a game builds its things.
+        /// </summary>
+        public static bool Daylight
+        {
+            get => _daylight;
+            set
+            {
+                if (_daylight == value) return;
+                _daylight = value;
+                GlowCache.Clear();
+                AdditiveCache.Clear();
+            }
+        }
+        static bool _daylight;
+
+        /// <summary>A flat colour that ignores the lights. Brightness above 1 glows. In daylight: a bright painted surface.</summary>
         public static Material Glow(Color color, float brightness = 1f)
         {
             if (GlowCache.TryGetValue((color, brightness), out var cached) && cached != null) return cached;
-            var material = new Material(Base(ref _glow, "Glow", "Universal Render Pipeline/Unlit"));
-            material.SetColor("_BaseColor", Bright(color, brightness));
+            Material material;
+            if (Daylight)
+            {
+                material = new Material(Base(ref _lit, "Lit", "Universal Render Pipeline/Lit"));
+                var paint = Color.Lerp(color, Color.white, 0.08f) * Mathf.Min(brightness, 1f);
+                paint.a = 1f;
+                material.SetColor("_BaseColor", paint);
+                material.SetFloat("_Smoothness", 0.45f);
+                material.SetFloat("_Metallic", 0f);
+                material.EnableKeyword("_EMISSION");
+                material.SetColor("_EmissionColor", paint * 0.22f);
+            }
+            else
+            {
+                material = new Material(Base(ref _glow, "Glow", "Universal Render Pipeline/Unlit"));
+                material.SetColor("_BaseColor", Bright(color, brightness));
+            }
             GlowCache[(color, brightness)] = material;
             return material;
         }
@@ -48,10 +80,47 @@ namespace PokretArena.Arcade
         public static Material Additive(Color color, float brightness = 1f, Texture texture = null)
         {
             if (texture == null && AdditiveCache.TryGetValue((color, brightness), out var cached) && cached != null) return cached;
-            var material = new Material(Base(ref _additive, "Additive", "Universal Render Pipeline/Particles/Unlit"));
-            material.SetColor("_BaseColor", Bright(color, brightness));
+            Material material;
+            if (Daylight)
+            {
+                // Added light would vanish against a bright sky: soft see-through colour instead.
+                material = new Material(Base(ref _fade, "Fade", "Universal Render Pipeline/Unlit"));
+                var soft = Color.Lerp(color, Color.white, 0.25f);
+                soft.a = Mathf.Clamp01(0.3f * brightness);
+                material.SetColor("_BaseColor", soft);
+            }
+            else
+            {
+                material = new Material(Base(ref _additive, "Additive", "Universal Render Pipeline/Particles/Unlit"));
+                material.SetColor("_BaseColor", Bright(color, brightness));
+            }
             material.SetTexture("_BaseMap", texture != null ? texture : Dot);
             if (texture == null) AdditiveCache[(color, brightness)] = material;
+            return material;
+        }
+
+        /// <summary>
+        /// Material for particles that keep their own colour: added light at night, see-through colour by day
+        /// (a plain unlit material would ignore the particle colours and paint every spark white).
+        /// </summary>
+        public static Material Particles() => Particles(new Color(1f, 1f, 1f, 0.85f));
+
+        public static Material Particles(Color tint)
+        {
+            var material = new Material(Base(ref _additive, "Additive", "Universal Render Pipeline/Particles/Unlit"));
+            material.SetTexture("_BaseMap", Dot);
+            if (!Daylight)
+            {
+                material.SetColor("_BaseColor", Bright(Color.white, 3f));
+                return material;
+            }
+            material.SetColor("_BaseColor", tint);
+            material.SetFloat("_Blend", 0f);
+            material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            material.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            material.DisableKeyword("_BLENDMODE_ADD");
+            material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             return material;
         }
 
@@ -74,6 +143,33 @@ namespace PokretArena.Arcade
             material.SetColor("_BaseColor", color);
             if (texture != null) material.SetTexture("_BaseMap", texture);
             return material;
+        }
+
+        /// <summary>
+        /// Changes a material's colour and brightness while it lives (fades, pulses). In daylight see-through
+        /// materials fade by their alpha and painted ones stay within normal colours.
+        /// </summary>
+        public static void Tint(Material material, Color color, float brightness)
+        {
+            if (!Daylight)
+            {
+                material.SetColor("_BaseColor", Bright(color, brightness));
+                return;
+            }
+            bool clear = material.HasProperty("_Surface") && material.GetFloat("_Surface") > 0.5f;
+            if (clear)
+            {
+                var soft = Color.Lerp(color, Color.white, 0.25f);
+                soft.a = Mathf.Clamp01(brightness * 0.35f);
+                material.SetColor("_BaseColor", soft);
+            }
+            else
+            {
+                var paint = Color.Lerp(Color.Lerp(color, Color.white, 0.08f) * 0.55f, Color.Lerp(color, Color.white, 0.35f), Mathf.Clamp01(brightness / 2.5f));
+                paint.a = 1f;
+                material.SetColor("_BaseColor", paint);
+                if (material.HasProperty("_EmissionColor")) material.SetColor("_EmissionColor", paint * 0.22f);
+            }
         }
 
         public static Color Bright(Color color, float brightness) => new Color(color.r * brightness, color.g * brightness, color.b * brightness, color.a);
@@ -208,7 +304,11 @@ namespace PokretArena.Arcade
                 both[triangles.Length + i + 2] = triangles[i + 1];
             }
             mesh.triangles = both;
-            mesh.RecalculateNormals();
+            // Both sides share the vertices, so worked-out normals would cancel to nothing and lit materials
+            // would light it with NaN (a white blob under bloom). All normals face the player instead.
+            var normals = new Vector3[vertices.Length];
+            for (int i = 0; i < normals.Length; i++) normals[i] = Vector3.back;
+            mesh.normals = normals;
             mesh.RecalculateBounds();
             return mesh;
         }

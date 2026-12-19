@@ -152,7 +152,7 @@ namespace PokretArena.UI
         /// <summary>Draws a shape once (cached by key) and places it: centre in 0..1 of the area, size as a share of the area's height.</summary>
         static Image Shape(RectTransform area, string key, Func<Vector2, float> distance, Color color, Vector2 centre, float size, float angle = 0f, bool flip = false)
         {
-            if (!Cache.TryGetValue(key, out var sprite)) Cache[key] = sprite = Look.Draw(160, distance, null);
+            if (!Cache.TryGetValue(key, out var sprite) || sprite == null || sprite.texture == null) Cache[key] = sprite = Look.Draw(160, distance, null);
             var image = Look.Image(area, key, sprite, color);
             Put(image.rectTransform, centre, size);
             image.rectTransform.localRotation = Quaternion.Euler(0f, 0f, angle);
