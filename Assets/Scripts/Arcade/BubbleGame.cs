@@ -59,7 +59,7 @@ namespace PokretArena.Arcade
 
         protected override void OnPlay(float dt)
         {
-            float progress = Mathf.Clamp01(PlayTime / RoundSeconds);
+            float progress = Mathf.Clamp01(PlayTime / RoundLength);
             if (PlayTime >= _nextSpawn)
             {
                 Spawn(progress);

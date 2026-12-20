@@ -13,6 +13,8 @@ namespace PokretArena.Pose
 
         /// <summary>Where the player stands, in metres; positive is the player's left.</summary>
         public float BodyX { get; set; }
+        /// <summary>Metres closer to the camera than the usual three metres (negative: further away).</summary>
+        public float BodyZ { get; set; }
         /// <summary>Metres the hips rise; negative for a squat.</summary>
         public float Lift { get; set; }
         /// <summary>Directions to reach with each arm, in the player's body frame (left +x, up +y, front -z). Null for the ready stance.</summary>
@@ -85,10 +87,12 @@ namespace PokretArena.Pose
                 _body[15] += new Vector3(0.7f, 0.5f, 0f);
             }
             // The picture: the player's left shows on the right, as a camera looking at them sees it.
+            // A camera at hip height: closer means bigger, and the feet lower in the picture.
+            float near = 3f / Mathf.Max(1f, 3f - BodyZ);
             for (int i = 0; i < _body.Length; i++)
             {
                 Vector3 j = _body[i];
-                _picture[i] = new Vector2(0.5f + (BodyX + j.x) * PictureScale, 0.56f - (j.y + Lift) * PictureScale);
+                _picture[i] = new Vector2(0.5f + (BodyX + j.x) * PictureScale * near, 0.56f - (j.y + Lift) * PictureScale * near);
                 _visibility[i] = 0.98f;
             }
         }

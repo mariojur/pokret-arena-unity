@@ -285,7 +285,18 @@ namespace PokretArena.Arcade
                 var animated = s.bone.rotation;
                 s.bone.localRotation = s.restLocal;
                 Vector3 restWorld = s.bone.parent.TransformDirection(s.restDirection);
-                var posed = Quaternion.FromToRotation(restWorld, direction.normalized) * s.bone.rotation;
+                // Nearly opposite to the rest direction (an arm straight up) the turn's axis is undefined and can flip
+                // from frame to frame: go through a direction leaning to the front first, then the small rest of the way.
+                Vector3 goal = direction.normalized;
+                float opposite = Mathf.InverseLerp(-0.85f, -1f, Vector3.Dot(restWorld.normalized, goal));
+                Quaternion swing;
+                if (opposite > 0f)
+                {
+                    Vector3 via = (goal + transform.forward * 0.45f * opposite).normalized;
+                    swing = Quaternion.FromToRotation(via, goal) * Quaternion.FromToRotation(restWorld, via);
+                }
+                else swing = Quaternion.FromToRotation(restWorld, goal);
+                var posed = swing * s.bone.rotation;
                 s.bone.rotation = Quaternion.Slerp(animated, posed, limbWeight);
             }
             float step = 0f;
@@ -314,9 +325,14 @@ namespace PokretArena.Arcade
         public void SetShirt(Color color)
         {
             if (_renderers == null) return;
+            // Through the property block, like the profile's colours (CharacterStyle), which it replaces.
             foreach (var r in _renderers)
-                foreach (var m in r.materials)
-                    if (m.name.Contains("Jersey")) m.SetColor("_BaseColor", color);
+                if (r != null && r.name == "Jersey")
+                {
+                    r.GetPropertyBlock(_block);
+                    _block.SetColor("_BaseColor", color);
+                    r.SetPropertyBlock(_block);
+                }
         }
 
         /// <summary>Shows or hides the whole character.</summary>

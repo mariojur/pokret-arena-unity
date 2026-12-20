@@ -11,7 +11,7 @@ namespace PokretArena.Arcade
     public sealed class PlayerAvatar : MonoBehaviour
     {
         public enum Style { Character, Hands }
-        public enum Gear { Bare, Gloves, Racket }
+        public enum Gear { Bare, Gloves, Racket, Paddle }
 
         public Style style = Style.Character;
         public Gear gear = Gear.Bare;
@@ -75,7 +75,7 @@ namespace PokretArena.Arcade
                 if (gear != Gear.Gloves)
                     Part("Band", Neon.Cylinder, Outdoor.Paint(shirtColor, 0.2f), hand, new Vector3(0f, -0.07f, 0f), new Vector3(0.068f, 0.025f, 0.062f));
                 if (gear == Gear.Gloves) Glove(hand, side);
-                else if (gear == Gear.Racket && side == 1) Fist(hand, side, true);
+                else if ((gear == Gear.Racket || gear == Gear.Paddle) && side == 1) Fist(hand, side, true);
                 else OpenHand(hand, side);
                 hand.localScale = Vector3.one * 1.45f; // a little larger than life, so they read well on the TV
                 _hands[side] = hand;
@@ -118,6 +118,18 @@ namespace PokretArena.Arcade
             for (int f = 0; f < 4; f++)
                 Part("Knuckle", Neon.Capsule, Skin, hand, new Vector3(0f, 0.012f + f * 0.02f, -0.035f), new Vector3(0.085f, 0.012f, 0.022f), Quaternion.Euler(0f, 0f, 90f));
             if (!racket) return;
+            if (gear == Gear.Paddle)
+            {
+                // A table tennis bat: a wooden handle and a round blade with red and black rubber.
+                _racket = new GameObject("Paddle").transform;
+                _racket.SetParent(hand, false);
+                _racket.localPosition = new Vector3(0f, 0.03f, 0f);
+                _racket.localRotation = Quaternion.Euler(-10f, 0f, 0f);
+                Part("Handle", Neon.Cube, Outdoor.Paint(new Color(0.78f, 0.6f, 0.4f), 0.3f), _racket, new Vector3(0f, 0.06f, 0f), new Vector3(0.028f, 0.11f, 0.022f));
+                Part("Red", Neon.Cylinder, Outdoor.Paint(new Color(0.85f, 0.15f, 0.12f), 0.45f), _racket, new Vector3(0f, 0.19f, -0.006f), new Vector3(0.15f, 0.004f, 0.16f), Quaternion.Euler(90f, 0f, 0f));
+                Part("Black", Neon.Cylinder, Outdoor.Paint(new Color(0.08f, 0.08f, 0.09f), 0.45f), _racket, new Vector3(0f, 0.19f, 0.006f), new Vector3(0.15f, 0.004f, 0.16f), Quaternion.Euler(90f, 0f, 0f));
+                return;
+            }
             _racket = new GameObject("Racket").transform;
             _racket.SetParent(hand, false);
             _racket.localPosition = new Vector3(0f, 0.05f, 0f);
@@ -172,7 +184,7 @@ namespace PokretArena.Arcade
             if (character != null)
             {
                 character.source = source;
-                character.SetShirt(shirtColor);
+
             }
         }
 

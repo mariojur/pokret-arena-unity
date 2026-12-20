@@ -31,6 +31,16 @@ namespace PokretArena.EditorTools
             ("Sprint", typeof(SprintGame)),
             ("Skok", typeof(JumpGame)),
             ("Odbojka", typeof(VolleyGame)),
+            ("Izbjegni", typeof(ReflexGame)),
+            ("Lava", typeof(LavaGame)),
+            ("SkokVis", typeof(HighJumpGame)),
+            ("Prepone", typeof(HurdlesGame)),
+            ("Nogomet", typeof(FootballGame)),
+            ("StolniTenis", typeof(TableTennisGame)),
+            ("Gadanje", typeof(TargetGame)),
+            ("Refleksi", typeof(LightsGame)),
+            ("Staza", typeof(CourseGame)),
+            ("Rijeka", typeof(RiverGame)),
         };
 
         [MenuItem("Pokret Arena/Složi igre (izbornik i arkade)")]
@@ -43,6 +53,7 @@ namespace PokretArena.EditorTools
             }
             MakeMaterials();
             PolyHavenImport.MakeMaterials();
+            _idle = null;
             var list = new System.Collections.Generic.List<EditorBuildSettingsScene>();
             for (int i = 0; i < Scenes.Length; i++)
             {
@@ -51,10 +62,11 @@ namespace PokretArena.EditorTools
                 GameSetup.BuildCamera(new Vector3(0f, 1.45f, -3.3f), new Vector3(0f, 1.25f, 1f), 52f);
                 GameSetup.AddSystems();
                 new GameObject(Scenes[i].scene).AddComponent(Scenes[i].game);
-                if (Scenes[i].scene == "MainMenu") MenuPeople();
+                if (Scenes[i].scene == "MainMenu") { MenuPeople(); PlayerCharacters(1, new Vector3(40f, 0f, 0f)); }
                 // Two real players where two can play with characters: the wall, the sprint lanes and the boxing match.
-                if (Scenes[i].scene is "Zid" or "Ritam" or "Sprint" or "Skok" or "Boks") PlayerCharacters(Scenes[i].scene is "Zid" or "Sprint" or "Boks" ? 2 : 1);
-                if (Scenes[i].scene is "Sprint" or "Odbojka" or "Boks" or "Ritam" or "Tenis") Opponents(Scenes[i].scene);
+                if (Scenes[i].scene is "Zid" or "Ritam" or "Sprint" or "Skok" or "Boks" or "Izbjegni" or "Lava"
+                    or "SkokVis" or "Prepone" or "Nogomet" or "Refleksi" or "Staza" or "Rijeka") PlayerCharacters(2);
+                if (Scenes[i].scene is "Sprint" or "Odbojka" or "Boks" or "Ritam" or "Tenis" or "Prepone" or "Nogomet" or "StolniTenis") Opponents(Scenes[i].scene);
                 EditorSceneManager.SaveScene(scene, path);
                 // Only the menu and the games it shows go into the build (GameCatalog.Games); the hidden ones stay out.
                 if (Scenes[i].scene == "MainMenu" || GameCatalog.Find(Scenes[i].scene) >= 0) list.Add(new EditorBuildSettingsScene(path, true));
@@ -114,21 +126,47 @@ namespace PokretArena.EditorTools
         /// The real 3D players the pose moves (<see cref="PoseCharacter"/>): dressed Quaternius characters standing
         /// in an idle loop, named "Player Character" and "Player Character 2"; the game takes them over.
         /// </summary>
-        static void PlayerCharacters(int count)
+        static AnimatorController _idle;
+
+        static readonly string[] HairFiles = { "Hair_Buzzed", "Hair_SimpleParted", "Hair_Buns", "Hair_Beard" };
+
+        /// <summary>
+        /// Per player two bodies, a man and a woman ("Player Character" and "Player Character Alt"; player 2's main one
+        /// is the woman), each with every hair style on it, named "Hair:..."; the profile picks the body, hair and
+        /// colours when the game starts (<see cref="CharacterStyle"/>).
+        /// </summary>
+        static void PlayerCharacters(int count, Vector3 origin = default)
         {
             var library = AssetDatabase.LoadAllAssetsAtPath(LookTestSetup.Models + "/Animations/UAL1_Standard.fbx").OfType<AnimationClip>().ToDictionary(clip => clip.name);
+            var maleModel = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Male_FullBody.fbx");
+            var femaleModel = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Female_FullBody.fbx");
             for (int i = 0; i < count; i++)
-            {
-                var model = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + (i == 0 ? "/Characters/Superhero_Male_FullBody.fbx" : "/Characters/Superhero_Female_FullBody.fbx"));
-                var person = i == 0
-                    ? LookTestSetup.BuildPlayer("Player Character", model, "Male", "T_Superhero_Male_Ligh", "Hair_Buzzed", new Color(0.3f, 0.2f, 0.12f), "None",
-                        new Color(0.15f, 0.2f, 0.3f), Color.white, new Color(0.95f, 0.95f, 0.95f), "Kit Male")
-                    : LookTestSetup.BuildPlayer("Player Character 2", model, "Female", "T_Superhero_Female_Light_BaseColor", "Hair_Buns", new Color(0.35f, 0.2f, 0.1f), "None",
-                        new Color(0.15f, 0.2f, 0.3f), Color.white, new Color(0.95f, 0.95f, 0.95f), "Kit Female");
-                Shirt(person, i == 0 ? new Color(0.25f, 0.6f, 0.95f) : new Color(1f, 0.5f, 0.4f));
-                person.runtimeAnimatorController = LookTestSetup.BuildController("PlayerIdle", new Dictionary<string, AnimationClip> { ["Idle"] = library["Idle_Loop"] });
-                person.transform.position = new Vector3(i * 3f, 0f, 0f);
-            }
+                foreach (bool alternative in new[] { false, true })
+                {
+                    bool female = (i == 1) != alternative;
+                    string name = (i == 0 ? "Player Character" : "Player Character 2") + (alternative ? " Alt" : "");
+                    string hair = female ? "Hair_Buns" : "Hair_Buzzed";
+                    var person = female
+                        ? LookTestSetup.BuildPlayer(name, femaleModel, "Female", "T_Superhero_Female_Light_BaseColor", hair, new Color(0.35f, 0.2f, 0.1f), "None",
+                            new Color(0.15f, 0.2f, 0.3f), Color.white, new Color(0.95f, 0.95f, 0.95f), "Kit Female")
+                        : LookTestSetup.BuildPlayer(name, maleModel, "Male", "T_Superhero_Male_Ligh", hair, new Color(0.3f, 0.2f, 0.12f), "None",
+                            new Color(0.15f, 0.2f, 0.3f), Color.white, new Color(0.95f, 0.95f, 0.95f), "Kit Male");
+                    AllHair(person.gameObject, name, hair);
+                    Shirt(person, i == 0 ? new Color(0.25f, 0.6f, 0.95f) : new Color(1f, 0.5f, 0.4f));
+                    // One controller for all: building it again would delete the one the characters before hold.
+                    if (_idle == null) _idle = LookTestSetup.BuildController("PlayerIdle", new Dictionary<string, AnimationClip> { ["Idle"] = library["Idle_Loop"] });
+                    person.runtimeAnimatorController = _idle;
+                    person.transform.position = origin + new Vector3(i * 3f + (alternative ? 1.5f : 0f), 0f, alternative ? -30f : 0f);
+                }
+        }
+
+        /// <summary>Adds the hair styles the character does not have yet; all are named "Hair:file" and switched by the profile.</summary>
+        static void AllHair(GameObject person, string name, string first)
+        {
+            var current = person.GetComponentsInChildren<SkinnedMeshRenderer>().First(r => r.sharedMaterial != null && r.sharedMaterial.name == "Hair " + name && r.name != "Eyebrows");
+            current.name = "Hair:" + first;
+            foreach (string file in HairFiles)
+                if (file != first) KitBuilder.AddHair(person, $"{LookTestSetup.Models}/Hair/{file}.fbx", current.sharedMaterial).name = "Hair:" + file;
         }
 
         /// <summary>
@@ -143,7 +181,9 @@ namespace PokretArena.EditorTools
             string Clip(params string[] names) { foreach (var n in names) if (library.ContainsKey(n)) return n; return "Idle_Loop"; }
             var clips = scene switch
             {
-                "Sprint" => new[] { Clip("Sprint_Loop", "Jog_Fwd_Loop", "Walk_Loop") },
+                "Sprint" or "Prepone" => new[] { Clip("Sprint_Loop", "Jog_Fwd_Loop", "Walk_Loop") },
+                "Nogomet" => new[] { Clip("Idle_Loop"), Clip("Idle_Loop") },
+                "StolniTenis" => new[] { Clip("Idle_Loop") },
                 "Odbojka" => new[] { Clip("Idle_Loop"), Clip("Idle_Loop") },
                 "Boks" => new[] { Clip("Idle_Loop") },
                 "Tenis" => new[] { Clip("Idle_Loop") },
@@ -241,6 +281,13 @@ namespace PokretArena.EditorTools
             new GameObject("Menu Tour").AddComponent<MenuTour>();
         }
 
+        [MenuItem("Pokret Arena/Test: načini igre (profili, 1 na 1, suradnja, turnir, party, izazov)")]
+        static void TestModes()
+        {
+            if (!Application.isPlaying) { Debug.LogWarning("[Arcade] Turn on the simulated player, press Play, then run the test"); return; }
+            new GameObject("Modes Test").AddComponent<ModesTest>();
+        }
+
         [MenuItem("Pokret Arena/Test: arkada Rez (simulirani igrač)")]
         static void TestSlice() => StartTest("Rez");
 
@@ -282,6 +329,117 @@ namespace PokretArena.EditorTools
 
         [MenuItem("Pokret Arena/Test: arkada Rez2 (dva simulirana igrača)")]
         static void TestSliceTwo() => StartTest("Rez", true);
+
+        [MenuItem("Pokret Arena/Test: arkada Skok2 (dva simulirana igrača)")]
+        static void TestJumpTwo() => StartTest("Skok", true);
+
+        [MenuItem("Pokret Arena/Test: arkada Odbojka2 (dva simulirana igrača)")]
+        static void TestVolleyTwo() => StartTest("Odbojka", true);
+
+        [MenuItem("Pokret Arena/Test: arkada Tenis2 (dva simulirana igrača)")]
+        static void TestTennisTwo() => StartTest("Tenis", true);
+
+        [MenuItem("Pokret Arena/Test: arkada Ritam2 (dva simulirana igrača)")]
+        static void TestRhythmTwo() => StartTest("Ritam", true);
+
+        [MenuItem("Pokret Arena/Test: arkada SkokMiran (simulirani igrač)")]
+        static void TestJumpIdle() => StartTest("Skok", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada OdbojkaMiran (simulirani igrač)")]
+        static void TestVolleyIdle() => StartTest("Odbojka", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada TenisMiran (simulirani igrač)")]
+        static void TestTennisIdle() => StartTest("Tenis", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Izbjegni (simulirani igrač)")]
+        static void TestReflex() => StartTest("Izbjegni");
+
+        [MenuItem("Pokret Arena/Test: arkada Izbjegni2 (dva simulirana igrača)")]
+        static void TestReflexTwo() => StartTest("Izbjegni", true);
+
+        [MenuItem("Pokret Arena/Test: arkada IzbjegniMiran (simulirani igrač)")]
+        static void TestReflexIdle() => StartTest("Izbjegni", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Lava (simulirani igrač)")]
+        static void TestLava() => StartTest("Lava");
+
+        [MenuItem("Pokret Arena/Test: arkada Lava2 (dva simulirana igrača)")]
+        static void TestLavaTwo() => StartTest("Lava", true);
+
+        [MenuItem("Pokret Arena/Test: arkada LavaMiran (simulirani igrač)")]
+        static void TestLavaIdle() => StartTest("Lava", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada SkokVis (simulirani igrač)")]
+        static void TestSkokVis() => StartTest("SkokVis");
+
+        [MenuItem("Pokret Arena/Test: arkada SkokVis2 (dva simulirana igrača)")]
+        static void TestSkokVisTwo() => StartTest("SkokVis", true);
+
+        [MenuItem("Pokret Arena/Test: arkada SkokVisMiran (simulirani igrač)")]
+        static void TestSkokVisIdle() => StartTest("SkokVis", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Prepone (simulirani igrač)")]
+        static void TestPrepone() => StartTest("Prepone");
+
+        [MenuItem("Pokret Arena/Test: arkada Prepone2 (dva simulirana igrača)")]
+        static void TestPreponeTwo() => StartTest("Prepone", true);
+
+        [MenuItem("Pokret Arena/Test: arkada PreponeMiran (simulirani igrač)")]
+        static void TestPreponeIdle() => StartTest("Prepone", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Nogomet (simulirani igrač)")]
+        static void TestNogomet() => StartTest("Nogomet");
+
+        [MenuItem("Pokret Arena/Test: arkada Nogomet2 (dva simulirana igrača)")]
+        static void TestNogometTwo() => StartTest("Nogomet", true);
+
+        [MenuItem("Pokret Arena/Test: arkada NogometMiran (simulirani igrač)")]
+        static void TestNogometIdle() => StartTest("Nogomet", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada StolniTenis (simulirani igrač)")]
+        static void TestStolniTenis() => StartTest("StolniTenis");
+
+        [MenuItem("Pokret Arena/Test: arkada StolniTenis2 (dva simulirana igrača)")]
+        static void TestStolniTenisTwo() => StartTest("StolniTenis", true);
+
+        [MenuItem("Pokret Arena/Test: arkada StolniTenisMiran (simulirani igrač)")]
+        static void TestStolniTenisIdle() => StartTest("StolniTenis", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Gadanje (simulirani igrač)")]
+        static void TestGadanje() => StartTest("Gadanje");
+
+        [MenuItem("Pokret Arena/Test: arkada Gadanje2 (dva simulirana igrača)")]
+        static void TestGadanjeTwo() => StartTest("Gadanje", true);
+
+        [MenuItem("Pokret Arena/Test: arkada GadanjeMiran (simulirani igrač)")]
+        static void TestGadanjeIdle() => StartTest("Gadanje", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Refleksi (simulirani igrač)")]
+        static void TestRefleksi() => StartTest("Refleksi");
+
+        [MenuItem("Pokret Arena/Test: arkada Refleksi2 (dva simulirana igrača)")]
+        static void TestRefleksiTwo() => StartTest("Refleksi", true);
+
+        [MenuItem("Pokret Arena/Test: arkada RefleksiMiran (simulirani igrač)")]
+        static void TestRefleksiIdle() => StartTest("Refleksi", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Staza (simulirani igrač)")]
+        static void TestStaza() => StartTest("Staza");
+
+        [MenuItem("Pokret Arena/Test: arkada Staza2 (dva simulirana igrača)")]
+        static void TestStazaTwo() => StartTest("Staza", true);
+
+        [MenuItem("Pokret Arena/Test: arkada StazaMiran (simulirani igrač)")]
+        static void TestStazaIdle() => StartTest("Staza", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Rijeka (simulirani igrač)")]
+        static void TestRijeka() => StartTest("Rijeka");
+
+        [MenuItem("Pokret Arena/Test: arkada Rijeka2 (dva simulirana igrača)")]
+        static void TestRijekaTwo() => StartTest("Rijeka", true);
+
+        [MenuItem("Pokret Arena/Test: arkada RijekaMiran (simulirani igrač)")]
+        static void TestRijekaIdle() => StartTest("Rijeka", false, true);
 
         [MenuItem("Pokret Arena/Test: arkada Sprint2 (dva simulirana igrača)")]
         static void TestSprintTwo() => StartTest("Sprint", true);

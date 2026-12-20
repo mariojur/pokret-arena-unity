@@ -106,7 +106,7 @@ namespace PokretArena.Arcade
             {
                 int a = PlayerScores[0] - _boutStartPoints[0], b = PlayerScores[1] - _boutStartPoints[1];
                 winner = a > b ? 0 : b > a ? 1 : -1;
-                line = winner < 0 ? $"RUNDA {_bout + 1}: NERIJEŠENO" : $"RUNDA {_bout + 1}: IGRAČ {winner + 1}";
+                line = winner < 0 ? $"RUNDA {_bout + 1}: NERIJEŠENO" : $"RUNDA {_bout + 1}: {NameOf(winner)}";
                 FileLog.Write($"[Box] Round {_bout + 1}: points P1 {a}, P2 {b}, winner {(winner < 0 ? "none" : $"P{winner + 1}")}");
             }
             else
@@ -128,7 +128,7 @@ namespace PokretArena.Arcade
             int winner = MatchWinner();
             if (Versus)
             {
-                ShowBanner(winner < 0 ? "NERIJEŠENO!" : $"POBJEDNIK: IGRAČ {winner + 1}!", winner < 0 ? Look.Orange : PlayersView.Colors[winner], FinaleSeconds);
+                ShowBanner(winner < 0 ? "NERIJEŠENO!" : $"POBJEDNIK: {NameOf(winner)}!", winner < 0 ? Look.Orange : PlayersView.Colors[winner], FinaleSeconds);
                 if (winner >= 0)
                 {
                     Vector3 at = new Vector3(BoxerSide(winner) * BoxerX, 2.2f, RingZ);

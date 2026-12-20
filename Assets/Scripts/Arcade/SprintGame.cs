@@ -241,8 +241,8 @@ namespace PokretArena.Arcade
         void FalseStart(int p)
         {
             _falseStarts[p]++;
-            AddScore(p, -50, new Vector3(LaneX(p), 2.2f, 2f), Look.Coral, PlayerCount > 1 ? $"IGRAČ {p + 1}: LAŽNI START! -50" : "LAŽNI START! -50");
-            ShowBanner(PlayerCount > 1 ? $"LAŽNI START!\n<size=48>IGRAČ {p + 1} – čekaj pucanj</size>" : "LAŽNI START!\n<size=48>čekaj pucanj</size>", Look.Coral, 1.6f);
+            AddScore(p, -50, new Vector3(LaneX(p), 2.2f, 2f), Look.Coral, PlayerCount > 1 ? $"{NameOf(p)}: LAŽNI START! -50" : "LAŽNI START! -50");
+            ShowBanner(PlayerCount > 1 ? $"LAŽNI START!\n<size=48>{NameOf(p)} – čekaj pucanj</size>" : "LAŽNI START!\n<size=48>čekaj pucanj</size>", Look.Coral, 1.6f);
             ArcadeSfx.Play(ArcadeSfx.Horn, 0.9f);
             FileLog.Write($"[Sprint] {HeatNames[_heat]}: false start by player {p + 1}");
             for (int q = 0; q < 2; q++) _meters[q].Reset();
@@ -297,7 +297,7 @@ namespace PokretArena.Arcade
             if (won) _heatWins[p]++;
             int points = Mathf.Max(100, Mathf.RoundToInt((30f - raceTime) * 100f)) + (won ? (final ? 600 : 300) : 0);
             Vector3 at = new Vector3(LaneX(p), 2.2f, 2f);
-            string call = won ? (PlayerCount > 1 ? $"IGRAČ {p + 1} PRVI! +{(final ? 600 : 300)}" : $"POBJEDA! +{(final ? 600 : 300)}") : null;
+            string call = won ? (PlayerCount > 1 ? $"{NameOf(p)} PRVI! +{(final ? 600 : 300)}" : $"POBJEDA! +{(final ? 600 : 300)}") : null;
             AddScore(p, points, at, PlayerCount > 1 ? PlayersView.Colors[p] : Look.Yellow, call);
             bool record = PlayerCount < 2 && (_best <= 0f || raceTime < _best);
             if (record)
@@ -306,7 +306,7 @@ namespace PokretArena.Arcade
                 PlayerPrefs.SetFloat(RecordKey, raceTime);
                 PlayerPrefs.Save();
             }
-            if (!_photo) ShowBanner(PlayerCount > 1 ? $"IGRAČ {p + 1}: {raceTime:0.00} s" : record ? $"{raceTime:0.00} s · REKORD!" : $"{raceTime:0.00} s", record ? Look.Yellow : Look.Orange, 2f);
+            if (!_photo) ShowBanner(PlayerCount > 1 ? $"{NameOf(p)}: {raceTime:0.00} s" : record ? $"{raceTime:0.00} s · REKORD!" : $"{raceTime:0.00} s", record ? Look.Yellow : Look.Orange, 2f);
             ArcadeSfx.Play(ArcadeSfx.Combo, 0.8f);
             ArcadeSfx.Play(ArcadeSfx.Cheer, won ? 0.9f : 0.5f);
             Sparks.Burst(at, Look.Yellow, 60, 4f, 0.08f);
@@ -374,7 +374,7 @@ namespace PokretArena.Arcade
             if (two)
             {
                 string Line(int p) => _finished[p] ? $"{_finishTime[p]:0.00} s" : $"{Mathf.FloorToInt(_distance[p])} m";
-                _metres.text = $"{heat}<color=#{ColorUtility.ToHtmlStringRGB(PlayersView.Colors[0])}>IGRAČ 1: {Line(0)}</color>   ·   <color=#{ColorUtility.ToHtmlStringRGB(PlayersView.Colors[1])}>IGRAČ 2: {Line(1)}</color>";
+                _metres.text = $"{heat}<color=#{ColorUtility.ToHtmlStringRGB(PlayersView.Colors[0])}>{NameOf(0)}: {Line(0)}</color>   ·   <color=#{ColorUtility.ToHtmlStringRGB(PlayersView.Colors[1])}>{NameOf(1)}: {Line(1)}</color>";
                 _speed.text = $"<color=#{ColorUtility.ToHtmlStringRGB(PlayersView.Colors[0])}>{_meters[0].Speed * 3.6f:0}</color> · <color=#{ColorUtility.ToHtmlStringRGB(PlayersView.Colors[1])}>{_meters[1].Speed * 3.6f:0}</color> km/h";
             }
             else
@@ -434,8 +434,8 @@ namespace PokretArena.Arcade
         protected override string TwoPlayerResult()
         {
             int winner = Winner();
-            return (winner < 0 ? "NERIJEŠENO!" : $"IGRAČ {winner + 1} POBJEĐUJE{(_finalWinner >= 0 ? " U FINALU" : "")}!") +
-                $"|Igrač 1: {Times(0)} s · pobjeda {_heatWins[0]}\nIgrač 2: {Times(1)} s · pobjeda {_heatWins[1]}";
+            return (winner < 0 ? "NERIJEŠENO!" : $"{NameOf(winner)} POBJEĐUJE{(_finalWinner >= 0 ? " U FINALU" : "")}!") +
+                $"|{NameOf(0)}: {Times(0)} s · pobjeda {_heatWins[0]}\n{NameOf(1)}: {Times(1)} s · pobjeda {_heatWins[1]}";
         }
 
         // ---------- The simulated players: quick knee lifts, about five steps a second ----------

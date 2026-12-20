@@ -72,7 +72,8 @@ namespace PokretArena.Arcade
             }
             ArcadeGame.AutoStart = !twoPlayers;
             // Sprint runs three races (two heats and a final), each with its start: it needs longer.
-            float round = scene == "Sprint" ? 90f : Round;
+            float round = scene == "Sprint" ? 90f : scene == "Skok" ? 50f : scene == "Izbjegni" ? 100f : scene == "Lava" ? 60f : scene == "SkokVis" ? 60f : scene == "Prepone" ? 40f : scene == "Nogomet" ? 150f
+                : scene == "Refleksi" ? 60f : scene == "Staza" ? 60f : scene == "Rijeka" ? 60f : scene == "Gadanje" ? 40f : scene == "StolniTenis" ? 40f : Round;
             ArcadeGame.RoundOverride = round;
             SceneManager.LoadScene(scene);
             yield return null;
@@ -159,8 +160,11 @@ namespace PokretArena.Arcade
             else Check("simulated player plays well", played, bot != null ? Summary(bot) : "no bot");
             if (twoPlayers)
             {
-                Check("two players in the round", game.Players == 2, $"players {game.Players}, scores {game.ScoreOf(0)} : {game.ScoreOf(1)}");
-                if (shown.Length > 0) Check("both players on screen", shownCount == 2, shown);
+                // The wall game splits the screen itself: its second player has their own lane, camera and score.
+                var wall = game as WallGame;
+                int players = wall != null ? (wall.TwoPlayers ? 2 : 1) : game.Players;
+                Check("two players in the round", players == 2, $"players {players}, scores {game.ScoreOf(0)} : {game.ScoreOf(1)}");
+                if (shown.Length > 0 && wall == null) Check("both players on screen", shownCount == 2, shown);
                 Check("players keep their identity", wrongFrames <= checkedFrames / 50 && tracker.People.Reorders == reorders,
                     $"wrong in {wrongFrames} of {checkedFrames} frames, slot exchanges during the round {tracker.People.Reorders - reorders}, outlier joints held {tracker.People.People[0].Rejected}/{tracker.People.People[1].Rejected}");
             }
@@ -206,7 +210,8 @@ namespace PokretArena.Arcade
                 bool inView = on && drawn > 0 && missing == 0 && screen.z > 0f && screen.x > 0f && screen.x < 1f && screen.y > 0f && screen.y < 1f;
                 string state = inView ? "in view" : !on ? "" : missing > 0 ? $"{missing} of {total} meshes MISSING" : "NOT DRAWN";
                 parts.Add($"{character.name} {(on ? "on" : "off")} at ({at.x:0.00}, {at.z:0.00}) {state}");
-                if (inView && seen.TrueForAll(other => Vector3.Distance(other, at) > 0.5f)) seen.Add(at);
+                // Only the players count: rivals, dancers and keepers may be in view too.
+                if (inView && character.name.StartsWith("Player Character") && seen.TrueForAll(other => Vector3.Distance(other, at) > 0.5f)) seen.Add(at);
             }
             count = seen.Count;
             return string.Join("; ", parts);

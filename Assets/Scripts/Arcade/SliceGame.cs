@@ -450,7 +450,7 @@ namespace PokretArena.Arcade
         {
             MinesHit++;
             BreakCombo(player);
-            AddScore(player, -30, f.position, UI.Look.Coral, PlayerCount > 1 ? $"IGRAČ {player + 1}: KAKTUS! -30" : "KAKTUS! -30");
+            AddScore(player, -30, f.position, UI.Look.Coral, PlayerCount > 1 ? $"{NameOf(player)}: KAKTUS! -30" : "KAKTUS! -30");
             ArcadeSfx.Play(ArcadeSfx.Bad, 0.8f);
             ArcadeSfx.Play(ArcadeSfx.Thud, 0.9f);
             Burst(f.position, new Color(0.35f, 0.7f, 0.3f), 50, 4f, 0.1f);

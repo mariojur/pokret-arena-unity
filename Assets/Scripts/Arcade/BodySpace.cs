@@ -76,6 +76,10 @@ namespace PokretArena.Arcade
         public bool HandUp(int side) => _joints[side == 0 ? LeftWrist : RightWrist].y > _joints[Nose].y + 0.08f;
         /// <summary>How far the hips are above standing height; negative while ducking.</summary>
         public float Rise => Hips.y - HipHeight;
+        /// <summary>The ankles' height in the camera picture (0 top, 1 bottom): lower in the picture is closer to the camera.</summary>
+        public float AnklePictureY { get; private set; } = -1f;
+        /// <summary>The shoulders' width in the camera picture, in shares of its height: wider is closer.</summary>
+        public float ShoulderPictureWidth { get; private set; }
 
         public static BodySpace Ensure()
         {
@@ -148,6 +152,9 @@ namespace PokretArena.Arcade
 
             Vector2 hips = (p[LeftHip] + p[RightHip]) * 0.5f, shoulders = (p[LeftShoulder] + p[RightShoulder]) * 0.5f;
             float torso = new Vector2((shoulders.x - hips.x) * aspect, shoulders.y - hips.y).magnitude;
+            ShoulderPictureWidth = Mathf.Abs(p[LeftShoulder].x - p[RightShoulder].x) * aspect;
+            if (Mathf.Min(seenAt[LeftAnkle], seenAt[RightAnkle]) > 0.3f) AnklePictureY = (p[LeftAnkle].y + p[RightAnkle].y) * 0.5f;
+            else if (Mathf.Max(seenAt[LeftAnkle], seenAt[RightAnkle]) > 0.3f) AnklePictureY = seenAt[LeftAnkle] > seenAt[RightAnkle] ? p[LeftAnkle].y : p[RightAnkle].y;
             bool hipsSeen = Mathf.Min(seenAt[LeftHip], seenAt[RightHip]) > 0.3f;
             if (hipsSeen && torso > 0.03f)
             {

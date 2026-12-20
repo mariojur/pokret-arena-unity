@@ -15,8 +15,53 @@ EditorBuildSettings:
     path: Assets/Scenes/Boks.unity
     guid: 817440491c0121c4cb750e3a5f0d7239
   - enabled: 1
+    path: Assets/Scenes/Zid.unity
+    guid: 113d6f53a5107634ca423a4dacd4b617
+  - enabled: 1
+    path: Assets/Scenes/Ritam.unity
+    guid: 7d68805e85a5ca44884a366f17569835
+  - enabled: 1
+    path: Assets/Scenes/Tenis.unity
+    guid: e0f5895b946a6e347a4cbf9451ecdbdc
+  - enabled: 1
     path: Assets/Scenes/Sprint.unity
     guid: c68cccf8e883bea4b8f47c10a5f979e7
+  - enabled: 1
+    path: Assets/Scenes/Skok.unity
+    guid: da0cb5f4438e60d43b2934b2241339b3
+  - enabled: 1
+    path: Assets/Scenes/Odbojka.unity
+    guid: f70baa3c3e129ca49b26a65d4d3a2c27
+  - enabled: 1
+    path: Assets/Scenes/Izbjegni.unity
+    guid: f6cd6697f1f690741aae5ed968eaa97d
+  - enabled: 1
+    path: Assets/Scenes/Lava.unity
+    guid: 048fbd9af1e6ee24cb08374fe087d85c
+  - enabled: 1
+    path: Assets/Scenes/SkokVis.unity
+    guid: 0be15a6730f44eb4bb7d215183effec9
+  - enabled: 1
+    path: Assets/Scenes/Prepone.unity
+    guid: 64867dfc48e6f0543bcd27a1e76f9299
+  - enabled: 1
+    path: Assets/Scenes/Nogomet.unity
+    guid: 5354958686a9cb34fb36669aed804684
+  - enabled: 1
+    path: Assets/Scenes/StolniTenis.unity
+    guid: ff53107431d6d2a4899041688e3787b3
+  - enabled: 1
+    path: Assets/Scenes/Gadanje.unity
+    guid: 420ec316d9264e54dbbfc6eb852c38e6
+  - enabled: 1
+    path: Assets/Scenes/Refleksi.unity
+    guid: e02808d7eb19b2c489c6a3693ceb5f56
+  - enabled: 1
+    path: Assets/Scenes/Staza.unity
+    guid: ba97d468057cbcc4bbe76fd341793cf7
+  - enabled: 1
+    path: Assets/Scenes/Rijeka.unity
+    guid: d95eb13a8acaad84284c634ac9211e36
   m_configObjects:
     UnityEditor.XR.ARKit.ARKitSettings: {fileID: 11400000, guid: 4103fc9ea2c79674f9890b6153f78296, type: 2}
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: d9a6c1ab7d0a11247b571bd78b885cc3, type: 2}

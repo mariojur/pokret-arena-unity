@@ -57,6 +57,8 @@ namespace PokretArena.Arcade
         protected float TimeLeft { get; private set; }
         /// <summary>Seconds of play in this round; stops while paused.</summary>
         protected float PlayTime { get; private set; }
+        /// <summary>This round's length (shorter against the clock).</summary>
+        protected float RoundLength { get; private set; } = 60f;
         protected bool Paused => _leftPause || _menuPause;
         /// <summary>The game itself asks for both hands above the head (wall and rhythm poses): pausing then needs a longer hold.</summary>
         protected virtual bool HandsUpIsAMove => false;
@@ -83,6 +85,8 @@ namespace PokretArena.Arcade
         public bool InPauseMenu => _menuPause;
         public bool Playing => Current == Phase.Play || Current == Phase.Countdown;
         public int FinalScore => Score;
+        /// <summary>The results screen's lines (tests): the big line, the small line and the session's line.</summary>
+        public string ResultLines => _resultScore == null ? "" : $"{_resultScore.text} | {_resultBest.text} | {_sessionText.text}".Replace("\n", " ");
 
         Canvas _canvas;
         RectTransform _card, _results, _hud;
@@ -111,6 +115,8 @@ namespace PokretArena.Arcade
             Avatar.handColors = HandColors;
             Avatar.style = PlayerStyle;
             Avatar.gear = HandGear;
+            // Player 1 in their profile's colours when alone; in rounds for two the shirts take the players' colours.
+            Avatar.shirtColor = TwoPlayers ? PlayersView.Colors[0] : CharacterStyle.Cloth[Profiles.Active(0).shirt].color;
             Avatar.character = TakeCharacter("Player Character");
             if (Avatar.character == null && PlayerStyle == PlayerAvatar.Style.Character)
                 Debug.LogWarning("[Arcade] No 'Player Character' in the scene: run 'Pokret Arena/Složi igre' again");
@@ -128,11 +134,16 @@ namespace PokretArena.Arcade
                 ShowSecond(false);
             }
             // The second scene character is only for games for two; elsewhere it is not needed.
-            else if (People < 2) { var spare = GameObject.Find("Player Character 2"); if (spare != null) spare.SetActive(false); }
+            else if (People < 2)
+                foreach (string spareName in new[] { "Player Character 2", "Player Character 2 Alt" })
+                {
+                    var spare = GameObject.Find(spareName);
+                    if (spare != null) spare.SetActive(false);
+                }
             ArcadeSfx.PlayMusic(0.4f);
             BuildScreen();
             Build();
-            if (Application.isMobilePlatform) Lighten();
+            GraphicsLevel.Apply();
             ShowReady();
         }
 
@@ -140,20 +151,6 @@ namespace PokretArena.Arcade
         /// On the phone the pose tracking shares the processor with the drawing, so the drawing is kept light:
         /// people other than the player cast no shadows, and skinning uses two bones per vertex.
         /// </summary>
-        void Lighten()
-        {
-            QualitySettings.skinWeights = SkinWeights.TwoBones;
-            int off = 0;
-            foreach (var skin in FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-            {
-                if (skin.transform.root.name.StartsWith("Player Character")) continue;
-                skin.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                skin.skinnedMotionVectors = false;
-                off++;
-            }
-            FileLog.Write($"[Arcade] Lighter drawing for the phone: shadows off on {off} skinned meshes");
-        }
-
         /// <summary>Makes the game's own objects, once.</summary>
         protected virtual void Build() { }
         protected abstract void OnRoundStart();
@@ -268,10 +265,13 @@ namespace PokretArena.Arcade
             art.gameObject.AddComponent<Mask>().showMaskGraphic = true;
             GameArt.Make(art.rectTransform, entry.art, entry.color);
             var title = Look.Text(_card, Title, 70, Look.Teal, TextAnchor.MiddleLeft);
-            UiKit.Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(1000f, -48f), new Vector2(620f, 96f));
+            UiKit.Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(1000f, -40f), new Vector2(620f, 90f));
+            // The mode and who plays: "TURNIR · ANA protiv MARKA".
+            _modeLine = Look.Text(_card, ModeLine(), 26, Look.Orange, TextAnchor.MiddleLeft);
+            UiKit.Place(_modeLine.rectTransform, new Vector2(0f, 1f), new Vector2(1000f, -128f), new Vector2(620f, 40f));
             var how = Look.Text(_card, HowTo, 28, Look.Ink, TextAnchor.UpperLeft, false);
             how.lineSpacing = 1.1f;
-            UiKit.Place(how.rectTransform, new Vector2(0f, 1f), new Vector2(870f, -175f), new Vector2(740f, 250f));
+            UiKit.Place(how.rectTransform, new Vector2(0f, 1f), new Vector2(870f, -185f), new Vector2(740f, 250f));
             _readyStatus = Look.Text(_card, "", 32, Look.Orange, TextAnchor.UpperLeft);
             UiKit.Place(_readyStatus.rectTransform, new Vector2(0f, 0f), new Vector2(870f, 140f), new Vector2(740f, 110f));
             var start = Look.Pill(_card, "KRENI", Look.Green, () => StartCountdown(), 46, Look.Icon("play"));
@@ -283,7 +283,8 @@ namespace PokretArena.Arcade
                 var pill = Look.HudPill(_hud, "Player Score", 34f);
                 pill.color = new Color(PlayersView.Colors[p].r * 0.5f, PlayersView.Colors[p].g * 0.5f, PlayersView.Colors[p].b * 0.5f, 0.9f);
                 UiKit.Place(pill.rectTransform, new Vector2(0.5f, 1f), new Vector2(p == 0 ? -190f : 190f, -30f), new Vector2(340f, 120f));
-                var label = Look.Text(pill.transform, $"IGRAČ {p + 1}", 24, Color.white);
+                var label = Look.Text(pill.transform, Profiles.Active(p).name, 24, Color.white);
+                _playerScoreLabels[p] = label;
                 UiKit.Place(label.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(320f, 30f));
                 _playerScoreTexts[p] = Look.Text(pill.transform, "0", 64, Color.white);
                 UiKit.Place(_playerScoreTexts[p].rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 6f), new Vector2(320f, 80f));
@@ -292,17 +293,22 @@ namespace PokretArena.Arcade
             }
 
             var results = Look.Glass(root, "Results", 40f, 0.92f);
-            _results = Look.PlaceGlass(results, new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(1100f, 700f));
+            _results = Look.PlaceGlass(results, new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(1200f, 800f));
             _resultsRoot = (RectTransform)_results.parent;
             var trophy = Look.Image(_results, "Trophy", Look.Icon("trophy"), Look.Yellow);
+            _trophy = trophy;
             UiKit.Place(trophy.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -30f), new Vector2(90f, 90f));
             var over = Look.Text(_results, "KRAJ RUNDE", 56, Look.Teal);
             UiKit.Place(over.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -120f), new Vector2(1000f, 70f));
             _resultScore = Look.Text(_results, "", 150, Look.Ink);
             UiKit.Place(_resultScore.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -190f), new Vector2(1000f, 170f));
-            _resultBest = Look.Text(_results, "", 38, Look.Orange);
-            UiKit.Place(_resultBest.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -370f), new Vector2(1000f, 110f));
+            _resultBest = Look.Text(_results, "", 36, Look.Orange);
+            UiKit.Place(_resultBest.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -370f), new Vector2(1100f, 120f));
+            // Stars, levels, the party or tournament standing, a challenge done.
+            _sessionText = Look.Text(_results, "", 28, Look.TealDeep);
+            UiKit.Place(_sessionText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 214f), new Vector2(1120f, 96f));
             var again = Look.Pill(_results, "IGRAJ PONOVO", Look.Green, () => { HideResults(); ShowReady(); }, 40, Look.Icon("play"));
+            _again = again;
             Look.PlacePill(again, new Vector2(0.5f, 0f), new Vector2(-240f, 40f), new Vector2(440f, 120f));
             var back = Look.Pill(_results, "IZBORNIK", Color.white, ToMenu, 40, Look.Icon("games"));
             Look.PlacePill(back, new Vector2(0.5f, 0f), new Vector2(240f, 40f), new Vector2(440f, 120f));
@@ -312,6 +318,23 @@ namespace PokretArena.Arcade
         }
 
         RectTransform _cardRoot, _resultsRoot;
+        Text _modeLine, _sessionText;
+        Image _trophy;
+        Button _again;
+        readonly Text[] _playerScoreLabels = new Text[2];
+
+        /// <summary>The mode and the players' names for the start card.</summary>
+        static string ModeLine()
+        {
+            string names = Session.Players > 1 || Session.NeedsTwo ? $"{Profiles.Active(0).name} i {Profiles.Active(1).name}" : Profiles.Active(0).name;
+            if (Session.Current == Session.Mode.Tournament) names = $"{Profiles.Active(0).name} protiv {Profiles.Active(1).name}";
+            string extra = Session.Current == Session.Mode.Party && Session.Party.Count > 0 ? $" {Mathf.Min(Session.PartyIndex + 1, Session.Party.Count)}/{Session.Party.Count}"
+                : Session.Challenge != null ? $" · cilj {Session.Challenge.target}" : "";
+            return $"{Session.ModeName}{extra}  ·  {names}";
+        }
+
+        /// <summary>A player's name from their profile.</summary>
+        protected static string NameOf(int player) => Profiles.Active(player).name;
         PlayersView _playersView;
         readonly Text[] _playerScoreTexts = new Text[2];
         readonly GameObject[] _playerScorePills = new GameObject[2];
@@ -343,6 +366,11 @@ namespace PokretArena.Arcade
         void ShowReady()
         {
             Current = Phase.Ready;
+            // A new round: the winner's crown and the loser's grey go.
+            foreach (var crown in FindObjectsByType<Crown>(FindObjectsSortMode.None)) Destroy(crown.gameObject);
+            for (int p = 0; p < 2; p++)
+                if (AvatarOf(p) != null && AvatarOf(p).character != null) AvatarOf(p).character.tint = Color.clear;
+            if (_modeLine != null) _modeLine.text = ModeLine();
             _readySince = Time.unscaledTime;
             _joined[0] = _joined[1] = false;
             _upFor[0] = _upFor[1] = 0f;
@@ -367,13 +395,16 @@ namespace PokretArena.Arcade
             _combos[0] = _combos[1] = 0;
             PlayerScores[0] = PlayerScores[1] = 0;
             BestCombo = 0;
-            TimeLeft = RoundOverride ?? RoundSeconds;
+            RoundLength = RoundOverride ?? Session.RoundLength(RoundSeconds);
+            TimeLeft = RoundLength;
             PlayTime = 0f;
             _leftPause = _menuPause = false;
             _needHandsDown = true;
             RefreshHud();
             SetCursor(false);
-            OnRoundStart();
+            Guard(OnRoundStart, "OnRoundStart");
+            if (Session.Challenge != null && Session.Challenge.game == SceneManager.GetActiveScene().name)
+                ShowBanner($"CILJ: {Session.Challenge.target} BODOVA", Look.Orange, 2.6f);
         }
 
         void HideResults() => _resultsRoot.gameObject.SetActive(false);
@@ -411,6 +442,13 @@ namespace PokretArena.Arcade
                 ShowSecond(count > 1);
             }
             foreach (var pill in _playerScorePills) if (pill != null) pill.SetActive(count > 1);
+            for (int p = 0; p < 2; p++)
+            {
+                if (_playerScoreLabels[p] != null) _playerScoreLabels[p].text = Profiles.Active(p).name;
+                // The look from the profile; in a round for two the shirt is the player's colour, so both can tell who is who.
+                var character = AvatarOf(p) != null ? AvatarOf(p).character : null;
+                if (character != null) CharacterStyle.Apply(character.gameObject, Profiles.Active(p), count > 1 ? PlayersView.Colors[p] : (Color?)null);
+            }
             ShowScorePanel(count < 2);
             if (tracker != null) tracker.AllowReorder = false;
             FileLog.Write($"[Arcade] {GetType().Name}: round for {count} player(s) (slots {slots[0] + 1}{(count > 1 ? $", {slots[1] + 1}" : "")})");
@@ -423,7 +461,7 @@ namespace PokretArena.Arcade
         static void ToMenu()
         {
             ArcadeMenu.StartPage = ArcadeMenu.Page.Games;
-            SceneManager.LoadScene("MainMenu");
+            SceneFade.Load("MainMenu");
         }
 
         protected void SetCursor(bool active)
@@ -434,7 +472,7 @@ namespace PokretArena.Arcade
         protected virtual void Update()
         {
             float dt = Time.deltaTime;
-            OnAnyFrame(dt);
+            Guard(() => OnAnyFrame(dt), "OnAnyFrame");
             UpdatePopups(dt);
             UpdateEffects(dt);
 
@@ -478,7 +516,7 @@ namespace PokretArena.Arcade
                     if (Paused) break;
                     PlayTime += dt;
                     TimeLeft -= dt;
-                    OnPlay(dt);
+                    Guard(() => OnPlay(dt), "OnPlay");
                     if (TimeLeft <= 0f) FinishRound();
                     RefreshHud();
                     break;
@@ -577,6 +615,13 @@ namespace PokretArena.Arcade
                     _playersView.SetState(p, _joined[p] ? "SPREMAN ✓" : joined >= max ? "gleda" : _upFor[p] > 0f ? "drži…" : "digni obje ruke",
                         _joined[p] ? new Color(0.55f, 1f, 0.6f) : Color.white);
             }
+            // Player against player, together, and tournament matches wait for both.
+            bool needTwo = TwoPlayers && Session.NeedsTwo && !AutoStart;
+            if (needTwo && joined == 1 && waiting == 0)
+            {
+                _readyStatus.text = "Ovaj način je za DVA igrača:\nneka i drugi stane pored i digne obje ruke.";
+                return false;
+            }
             if (joined == 0)
             {
                 _readyStatus.text = visible == 0 ? "Stanite 2–3 metra od mobitela, da vas kamera vidi cijele"
@@ -670,6 +715,31 @@ namespace PokretArena.Arcade
                 _resultBest.text = parts.Length > 1 ? parts[1] : "";
                 _resultScore.fontSize = parts[0].Length > 6 ? 96 : 150;
             }
+            // Together: one team score.
+            bool coop = Session.Current == Session.Mode.Coop && PlayerCount > 1;
+            if (coop)
+            {
+                int team = PlayerScores[0] + PlayerScores[1];
+                int teamBest = Profiles.Active(0).Best($"{SceneManager.GetActiveScene().name}.Coop");
+                _resultScore.text = $"TIM: {team}";
+                _resultScore.fontSize = 110;
+                _resultBest.text = $"{NameOf(0)} {PlayerScores[0]}  +  {NameOf(1)} {PlayerScores[1]}\n{(team > teamBest ? "NOVI REKORD TIMA!" : $"Rekord tima: {teamBest}")}";
+            }
+            int winner = PlayerCount > 1 && !coop ? Winner() : -1;
+            _trophy.color = winner >= 0 ? PlayersView.Colors[winner] : Look.Yellow;
+            if (winner >= 0) Celebrate(winner);
+            var report = Session.Book(new Session.Outcome
+            {
+                scene = SceneManager.GetActiveScene().name,
+                players = PlayerCount,
+                winner = winner,
+                scores = PlayerCount > 1 ? new[] { PlayerScores[0], PlayerScores[1] } : new[] { Score, 0 },
+            });
+            _sessionText.text = report.text;
+            _again.onClick.RemoveAllListeners();
+            if (report.hasNext) _again.onClick.AddListener(Session.Next);
+            else _again.onClick.AddListener(() => { HideResults(); ShowReady(); });
+            UiKit.SetText(_again, report.hasNext ? report.next : "IGRAJ PONOVO");
             PoseRecorder.Save();
             var tracker = PoseTracker.Instance;
             _recording.text = tracker != null && tracker.Simulated ? "" : PoseRecorder.On && PoseRecorder.FilePath != null
@@ -678,9 +748,37 @@ namespace PokretArena.Arcade
             _hud.gameObject.SetActive(false);
             _pause.text = "";
             SetCursor(true);
-            ArcadeSfx.Play(ArcadeSfx.End, 0.8f);
+            ArcadeSfx.Ambience(null, 0f);
+            ArcadeSfx.Play(record || winner >= 0 || coop ? ArcadeSfx.Fanfare : ArcadeSfx.End, 0.8f);
             Stage.Flash(1f);
             FileLog.Write($"[Arcade] {GetType().Name} round finished: {(PlayerCount > 1 ? $"player 1 {PlayerScores[0]}, player 2 {PlayerScores[1]}, winner {Winner() + 1}" : $"score {Score}")}, best combo {BestCombo}");
+        }
+
+        int _faults;
+
+        /// <summary>
+        /// Crash safety: a mistake in a game's own code is written to the log and the game goes on. After many in a
+        /// row the round ends normally rather than freezing, so the player can always get back to the menu.
+        /// </summary>
+        void Guard(System.Action step, string where)
+        {
+            try
+            {
+                step();
+                if (_faults > 0 && where == "OnPlay") _faults--;
+            }
+            catch (System.Exception e)
+            {
+                _faults += 10;
+                if (_faults < 60 || _faults % 300 == 0) FileLog.Write($"[Arcade] {GetType().Name}.{where} failed: {e.GetType().Name}: {e.Message}\n{e.StackTrace}");
+                Debug.LogException(e);
+                if (_faults > 300 && Current == Phase.Play)
+                {
+                    _faults = 0;
+                    FileLog.Write($"[Arcade] {GetType().Name}: too many errors, the round ends");
+                    FinishRound();
+                }
+            }
         }
 
         /// <summary>The winner of a round for two: 0, 1, or -1 for a draw. By points unless a game knows better.</summary>
@@ -690,7 +788,7 @@ namespace PokretArena.Arcade
         protected virtual string TwoPlayerResult()
         {
             int winner = Winner();
-            return (winner < 0 ? "NERIJEŠENO!" : $"POBJEDA: IGRAČ {winner + 1}!") + $"|Igrač 1: {PlayerScores[0]}   ·   Igrač 2: {PlayerScores[1]}";
+            return (winner < 0 ? "NERIJEŠENO!" : $"POBJEDA: {NameOf(winner)}!") + $"|{NameOf(0)}: {PlayerScores[0]}   ·   {NameOf(1)}: {PlayerScores[1]}";
         }
 
         void RefreshHud()
@@ -793,10 +891,15 @@ namespace PokretArena.Arcade
         }
 
         /// <summary>Moves the game camera, for games that need to see further.</summary>
-        /// <summary>A real 3D person built into the scene by the editor, now moved by the player's pose.</summary>
+        /// <summary>
+        /// A real 3D person built into the scene by the editor, now moved by the player's pose. Player 1's and 2's
+        /// characters are dressed from their profiles (body, skin, hair, clothes, gear).
+        /// </summary>
         protected static PoseCharacter TakeCharacter(string name)
         {
-            var person = GameObject.Find(name);
+            int player = name == "Player Character" ? 0 : name == "Player Character 2" ? 1 : -1;
+            var person = player >= 0 ? CharacterStyle.TakePlayer(player, Profiles.Active(player)) : GameObject.Find(name);
+            if (player >= 0 && person != null) CharacterStyle.Apply(person, Profiles.Active(player));
             if (person == null) return null;
             var character = person.GetComponent<PoseCharacter>();
             return character != null ? character : person.AddComponent<PoseCharacter>();
@@ -834,6 +937,38 @@ namespace PokretArena.Arcade
         protected void Burst(Vector3 position, Color color, int count = 24, float speed = 3f, float size = 0.09f)
         {
             Sparks.Burst(position, color, count, speed, size);
+        }
+
+        /// <summary>
+        /// The end of a round for two: confetti and a golden crown over the winner's character, the loser's character
+        /// greyed. First-person games have no characters: the confetti goes up on the winner's side of the screen.
+        /// </summary>
+        void Celebrate(int winner)
+        {
+            ArcadeSfx.Play(ArcadeSfx.Cheer, 0.8f);
+            for (int p = 0; p < PlayerCount; p++)
+            {
+                var avatar = AvatarOf(p);
+                var character = avatar != null ? avatar.character : null;
+                if (character == null)
+                {
+                    if (p == winner)
+                    {
+                        var at = Stage.View.transform.position + Stage.View.transform.forward * 3f + Stage.View.transform.right * (winner == 0 ? -1.2f : 1.2f) + Vector3.up * 0.6f;
+                        for (int i = 0; i < 3; i++) Sparks.Burst(at + Random.insideUnitSphere * 0.4f, i == 1 ? Look.Yellow : PlayersView.Colors[winner], 40, 3.5f, 0.07f);
+                    }
+                    continue;
+                }
+                var head = character.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Head);
+                if (p == winner)
+                {
+                    var crown = Crown.Make();
+                    crown.position = head.position + Vector3.up * 0.32f;
+                    crown.SetParent(head, true);
+                    for (int i = 0; i < 3; i++) Sparks.Burst(head.position + Vector3.up * 0.5f + Random.insideUnitSphere * 0.3f, i == 1 ? Look.Yellow : PlayersView.Colors[winner], 40, 3.5f, 0.07f);
+                }
+                else character.tint = new Color(0.25f, 0.25f, 0.3f, 0.6f);
+            }
         }
     }
 }

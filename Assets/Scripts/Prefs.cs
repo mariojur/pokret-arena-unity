@@ -24,8 +24,11 @@ namespace PokretArena
             set { PlayerPrefs.SetInt("set.difficulty", Mathf.Clamp(value, 0, 2)); PlayerPrefs.Save(); }
         }
 
-        /// <summary>How much faster or busier the games get: 0.8 easy, 1 normal, 1.2 hard.</summary>
-        public static float Pace => Difficulty == 0 ? 0.8f : Difficulty == 2 ? 1.2f : 1f;
+        /// <summary>Set by the play mode: against the clock everything is a little faster.</summary>
+        public static float PaceBoost { get; set; } = 1f;
+
+        /// <summary>How much faster or busier the games get: 0.8 easy, 1 normal, 1.2 hard (times the mode's boost).</summary>
+        public static float Pace => (Difficulty == 0 ? 0.8f : Difficulty == 2 ? 1.2f : 1f) * PaceBoost;
 
         public static string DifficultyName(int level) => level == 0 ? "LAKO" : level == 2 ? "TEŠKO" : "NORMALNO";
     }

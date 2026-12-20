@@ -1,19 +1,22 @@
+using PokretArena.Pose;
 using UnityEngine;
 
 namespace PokretArena.Arcade
 {
     /// <summary>
-    /// Tennis: a player across the net sends the ball; the player returns it with a swing of
-    /// either hand when it arrives. The direction of the swing aims the return; a ball the robot cannot reach is
-    /// a point for the player, a ball the player misses is a point for the robot.
+    /// Tennis: a player across the net sends the ball; the player (or a team of two, each covering their half)
+    /// returns it with a swing of either hand when it arrives. The direction of the swing aims the return; the
+    /// timing of the swing (early, on time, late) sets how sharp it is, and a ball on the other side of the body
+    /// is a backhand. A ball she cannot reach is a point for the players, a ball they miss is hers.
     /// </summary>
-    public sealed class TennisGame : ArcadeGame, IBotGame
+    public sealed class TennisGame : ArcadeGame, IBotGame, IMultiBot
     {
         const float HitZ = 0.35f, RobotZ = 12f, Gravity = 6f, BallRadius = 0.11f;
 
         protected override string Title => "TENIS";
+        protected override bool TwoPlayers => true;
         protected override string HowTo =>
-            "Suparnica ti šalje lopticu. Kad stigne do tebe, zamahni reketom i odbij je!\nSmjer zamaha određuje kamo ide.\nPošalji je tamo gdje ona ne stigne.";
+            "Suparnica šalje lopticu. Kad stigne do tebe, zamahni i odbij je!\nSmjer zamaha određuje kamo ide, a zamah u pravi trenutak je najjači.\nU dvoje svatko čuva svoju polovicu terena.";
         protected override Color Accent => UI.Look.Green;
         protected override PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Hands;
         protected override PlayerAvatar.Gear HandGear => PlayerAvatar.Gear.Racket;
@@ -29,13 +32,16 @@ namespace PokretArena.Arcade
         State _state;
         Vector3 _from, _to, _velocity;
         float _flight, _duration, _wait, _robotX, _missChance;
-        int _rally;
+        int _rally, _receiver, _lastHitter;
+        readonly int[] _returnsBy = new int[2];
         UnityEngine.UI.Text _tally;
 
         public int PlayerPoints { get; private set; }
         public int RobotPoints { get; private set; }
         public int Returns { get; private set; }
         public int Served { get; private set; }
+        public int OnTime { get; private set; }
+        public int Backhands { get; private set; }
 
         protected override void Build()
         {
@@ -133,7 +139,8 @@ namespace PokretArena.Arcade
 
         protected override void OnRoundStart()
         {
-            PlayerPoints = RobotPoints = Returns = Served = 0;
+            PlayerPoints = RobotPoints = Returns = Served = OnTime = Backhands = 0;
+            _returnsBy[0] = _returnsBy[1] = 0;
             _rally = 0;
             _state = State.Wait;
             _wait = 1.2f;
@@ -142,13 +149,13 @@ namespace PokretArena.Arcade
             Tally();
         }
 
-        void Tally() => _tally.text = $"TI {PlayerPoints}  :  {RobotPoints} ONA";
+        void Tally() => _tally.text = $"{(PlayerCount > 1 ? "MI" : "TI")} {PlayerPoints}  :  {RobotPoints} ONA";
 
         protected override void OnAnyFrame(float dt)
         {
             // The robot follows the ball when it is coming back to it, and drifts to the middle otherwise.
             float goal = _state == State.ToRobot ? _to.x : _state == State.ToPlayer ? _from.x * 0.5f : 0f;
-            float speed = 2.4f + Mathf.Clamp01(PlayTime / RoundSeconds) * 1.2f;
+            float speed = 2.4f + Mathf.Clamp01(PlayTime / RoundLength) * 1.2f;
             _robotX = Mathf.MoveTowards(_robotX, Mathf.Clamp(goal, -2.4f, 2.4f), speed * dt);
             _robot.position = new Vector3(_robotX, Mathf.Abs(Mathf.Sin(Time.time * 3f)) * 0.05f, RobotZ);
             _racket.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(Time.time * 2f) * 10f);
@@ -156,7 +163,7 @@ namespace PokretArena.Arcade
 
         protected override void OnPlay(float dt)
         {
-            float progress = Mathf.Clamp01(PlayTime / RoundSeconds);
+            float progress = Mathf.Clamp01(PlayTime / RoundLength);
             switch (_state)
             {
                 case State.Wait:
@@ -171,7 +178,7 @@ namespace PokretArena.Arcade
                     _marker.localScale = Vector3.one * Mathf.Lerp(0.7f, 0.3f, near);
                     Neon.Tint(_markerMaterial, Color.white, 0.4f + near * 2f);
                     // A generous moment to hit: from a third of a second before the ball arrives to just after.
-                    if (left < 0.32f && left > -0.15f) TryHit();
+                    if (left < 0.32f && left > -0.15f) TryHit(left);
                     if (_state == State.ToPlayer && left <= -0.15f) PointTo(false);
                     break;
                 case State.ToRobot:
@@ -203,13 +210,18 @@ namespace PokretArena.Arcade
 
         void SendToPlayer(Vector3 from, float progress)
         {
-            float centre = Body.Visible ? Body.Shoulders.x : 0f;
+            // In a team she plays to either player; each covers their own half.
+            _receiver = PlayerCount > 1 ? Random.Range(0, 2) : 0;
+            var body = BodyOf(_receiver);
+            float centre = body.Visible ? body.Shoulders.x : PlayerCount > 1 ? (_receiver == 0 ? -1f : 1f) : 0f;
             // Within reach of a step and a stretch; further to the side as the game goes on.
             float reach = Mathf.Lerp(0.55f, 1.1f, progress);
-            var to = new Vector3(Mathf.Clamp(centre + Random.Range(-reach, reach), -2f, 2f), Random.Range(0.85f, 1.75f), HitZ);
+            if (PlayerCount > 1) reach *= 0.6f;
+            var to = new Vector3(Mathf.Clamp(centre + Random.Range(-reach, reach), -2.2f, 2.2f), Random.Range(0.85f, 1.75f), HitZ);
             Launch(from, to, Mathf.Lerp(1.7f, 1.05f, progress) * Random.Range(0.92f, 1.08f));
             _state = State.ToPlayer;
             _marker.position = to;
+            FileLog.Write($"[Tennis] To P{_receiver + 1} at x {to.x:0.00}, y {to.y:0.00} (player at {(body.Visible ? body.Shoulders.x : 0f):0.00})");
             _marker.gameObject.SetActive(true);
             _missChance = Mathf.Lerp(0.05f, 0.18f, progress);
         }
@@ -235,38 +247,60 @@ namespace PokretArena.Arcade
             _shadow.localScale = Vector3.one * Mathf.Lerp(0.5f, 0.25f, height);
         }
 
-        void TryHit()
+        void TryHit(float left)
+        {
+            for (int n = 0; n < PlayerCount; n++)
+            {
+                int p = (_receiver + n) % PlayerCount;
+                if (BodyOf(p).Visible && TryHit(p, BodyOf(p), left)) return;
+            }
+        }
+
+        bool TryHit(int p, BodySpace body, float left)
         {
             for (int side = 0; side < 2; side++)
             {
-                Vector3 hand = Body.Hand(side);
+                Vector3 hand = body.Hand(side);
                 // Measured to where the ball arrives, so swinging a moment early still counts.
                 float distance = Vector2.Distance(new Vector2(hand.x, hand.y), new Vector2(_to.x, _to.y));
-                Vector3 swing = Body.HandSpeed(side);
-                bool fast = swing.magnitude > 1.4f || Body.ForwardSpeed(side) > 0.9f;
+                Vector3 swing = body.HandSpeed(side);
+                bool fast = swing.magnitude > 1.4f || body.ForwardSpeed(side) > 0.9f;
                 if (distance > 0.45f || !fast) continue;
 
                 Returns++;
+                _returnsBy[p]++;
                 _rally++;
-                Pose.PoseRecorder.Action("hit");
-                AddCombo();
-                // The sideways part of the swing aims the return.
-                float aim = Mathf.Clamp(_ball.position.x + swing.x * 0.7f, -2.4f, 2.4f);
+                _lastHitter = p;
+                // On time: the swing meets the ball within a tenth of a second of it arriving.
+                bool onTime = Mathf.Abs(left) < 0.1f;
+                // A backhand: the ball on the other side of the body from the hand.
+                bool backhand = (side == 1) != (_ball.position.x > body.Shoulders.x);
+                if (onTime) OnTime++;
+                if (backhand) Backhands++;
+                Pose.PoseRecorder.Action(backhand ? "backhand" : "forehand");
+                AddCombo(p);
+                // The sideways part of the swing aims the return; on time it is sharper and harder to reach.
+                float aim = Mathf.Clamp(_ball.position.x + swing.x * (onTime ? 0.9f : 0.6f), -2.4f, 2.4f);
                 var to = new Vector3(aim, 1.3f, RobotZ - 0.3f);
-                Launch(_ball.position, to, Mathf.Lerp(1.25f, 0.95f, Mathf.Clamp01(swing.magnitude / 5f)));
+                Launch(_ball.position, to, Mathf.Lerp(1.25f, 0.95f, Mathf.Clamp01(swing.magnitude / 5f)) * (onTime ? 0.85f : 1f));
+                _missChance += onTime ? 0.1f : 0f;
                 _state = State.ToRobot;
                 _marker.gameObject.SetActive(false);
-                int points = 10 + 5 * Mathf.Min(_rally - 1, 6);
-                AddScore(points, _ball.position + Vector3.up * 0.3f, UI.Look.Orange, _rally > 2 ? $"IZMJENA {_rally}! +{points}" : null);
-                ArcadeSfx.Play(ArcadeSfx.Hit, 0.9f, 1.25f);
-                Burst(_ball.position, Ball, 20, 3f, 0.06f);
-                Shake(0.04f);
-                return;
+                int points = 10 + 5 * Mathf.Min(_rally - 1, 6) + (onTime ? 10 : 0);
+                string call = onTime ? (backhand ? $"BEKEND U PRAVI TREN! +{points}" : $"U PRAVI TREN! +{points}")
+                    : _rally > 2 ? $"IZMJENA {_rally}! +{points}" : backhand ? $"BEKEND +{points}" : left > 0.1f ? $"RANO +{points}" : $"KASNO +{points}";
+                AddScore(p, points, _ball.position + Vector3.up * 0.3f, PlayerCount > 1 ? UI.PlayersView.Colors[p] : UI.Look.Orange, call);
+                ArcadeSfx.Play(ArcadeSfx.Hit, 0.9f, onTime ? 1.4f : 1.2f);
+                Burst(_ball.position, Ball, onTime ? 30 : 20, 3f, 0.06f);
+                Shake(onTime ? 0.06f : 0.04f);
+                return true;
             }
+            return false;
         }
 
         void PointTo(bool player)
         {
+            FileLog.Write($"[Tennis] Point to {(player ? $"the players (last hit P{_lastHitter + 1})" : $"her (P{_receiver + 1} missed at x {_to.x:0.00})")}");
             _state = State.Wait;
             _wait = 1.3f;
             _marker.gameObject.SetActive(false);
@@ -275,14 +309,15 @@ namespace PokretArena.Arcade
             if (player)
             {
                 PlayerPoints++;
-                AddScore(50, new Vector3(0f, 2f, 3f), Win, "POEN! +50");
+                AddScore(_lastHitter, 50, new Vector3(0f, 2f, 3f), Win, PlayerCount > 1 ? $"POEN: {NameOf(_lastHitter)}! +50" : "POEN! +50");
+                ArcadeSfx.Play(ArcadeSfx.Cheer, 0.3f);
                 ArcadeSfx.Play(ArcadeSfx.Combo, 0.7f);
                 Stage.Flash(1f);
             }
             else
             {
                 RobotPoints++;
-                BreakCombo();
+                for (int p = 0; p < PlayerCount; p++) BreakCombo(p);
                 Popup("ONA DOBIVA POEN", new Vector3(0f, 1.9f, 1f), Lose, 56, 1.1f);
                 ArcadeSfx.Play(ArcadeSfx.Bad, 0.5f);
             }
@@ -296,13 +331,34 @@ namespace PokretArena.Arcade
         }
 
         protected override string ResultText(bool record, int best) =>
-            $"{FinalScore}|Poeni {PlayerPoints} : {RobotPoints}" + (record ? "  ·  NOVI REKORD!" : $"  ·  Rekord: {best}");
+            $"{FinalScore}|Poeni {PlayerPoints} : {RobotPoints}  ·  u pravi tren {OnTime}" + (record ? "  ·  NOVI REKORD!" : $"  ·  Rekord: {best}");
+
+        protected override string TwoPlayerResult()
+        {
+            string team = PlayerPoints > RobotPoints ? "TIM POBJEĐUJE!" : PlayerPoints == RobotPoints ? "NERIJEŠENO!" : "ONA POBJEĐUJE";
+            int winner = Winner();
+            return $"{team} {PlayerPoints} : {RobotPoints}|{NameOf(0)}: {PlayerScores[0]}   ·   {NameOf(1)}: {PlayerScores[1]}" + (winner >= 0 ? $"   ·   najbolji: {NameOf(winner)}" : "");
+        }
 
         // The simulated player for the editor test: meets the ball with a sideways swing.
-        public Vector3? BotHand(int side)
+        public Vector3? BotHand(int side) => Hand(0, Body, side);
+
+        public void Drive(PoseSimulator[] simulators)
         {
-            if (_state != State.ToPlayer) return null;
-            if ((_to.x > Body.Shoulders.x) != (side == 1)) return null;
+            for (int p = 0; p < simulators.Length; p++)
+            {
+                var body = p == 0 ? Body : PlayerCount > 1 ? Body2 : null;
+                if (body == null) continue;
+                int player = p;
+                bool mine = _state == State.ToPlayer && player == _receiver;
+                BotDriver.Drive(simulators[p], side => mine ? Hand(player, body, side) : null, mine ? _to.x : (float?)null, 0f, null, p == 0 ? -1f : 1f);
+            }
+        }
+
+        Vector3? Hand(int p, BodySpace body, int side)
+        {
+            if (_state != State.ToPlayer || p != _receiver) return null;
+            if ((_to.x > body.Shoulders.x) != (side == 1)) return null;
             float left = (_ball.position.z - HitZ) / Mathf.Max(-_velocity.z, 0.1f);
             float swing = side == 1 ? -1f : 1f;
             // Waits beside the ball's end point, then swings through it.
@@ -315,8 +371,10 @@ namespace PokretArena.Arcade
 
         public bool TestPassed(out string summary)
         {
-            summary = $"returns {Returns} of {Served} serves plus rallies, points {PlayerPoints} : {RobotPoints}";
-            return Returns >= 6 && Returns >= RobotPoints * 2;
+            summary = $"players {PlayerCount}: returns {Returns} ({_returnsBy[0]}/{_returnsBy[1]}) of {Served} serves plus rallies, on time {OnTime}, backhands {Backhands}, points {PlayerPoints} : {RobotPoints}";
+            bool ok = Returns >= 6 && Returns >= RobotPoints * 2;
+            if (PlayerCount > 1) ok &= _returnsBy[0] >= 2 && _returnsBy[1] >= 2;
+            return ok;
         }
     }
 }

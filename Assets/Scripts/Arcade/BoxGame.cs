@@ -132,7 +132,7 @@ namespace PokretArena.Arcade
             // A punch is remembered for a moment: on a phone the fast part of a punch may come a frame before the pad.
             for (int side = 0; side < 2; side++)
                 if (Body.ForwardSpeed(side) > 0.6f || Body.HandSpeed(side).magnitude > 1.0f) _punchAt[side] = Time.time;
-            float progress = Mathf.Clamp01(PlayTime / RoundSeconds);
+            float progress = Mathf.Clamp01(PlayTime / RoundLength);
             // Things are planned for a beat; they are sent Travel seconds before it, so they arrive on it.
             float beat = ArcadeSfx.Beat;
             while (_time + Travel >= _nextBeatTime)

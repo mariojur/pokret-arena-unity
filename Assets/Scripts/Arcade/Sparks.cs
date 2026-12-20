@@ -45,6 +45,7 @@ namespace PokretArena.Arcade
 
         public static void Burst(Vector3 position, Color color, int count = 24, float speed = 3f, float size = 0.09f)
         {
+            count = Mathf.Max(3, Mathf.RoundToInt(count * GraphicsLevel.Particles));
             var system = System;
             var emit = new ParticleSystem.EmitParams { applyShapeToPosition = false };
             for (int i = 0; i < count; i++)

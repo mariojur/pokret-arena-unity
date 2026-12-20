@@ -34,6 +34,16 @@ namespace PokretArena.UI
                 case "sprint": Sprint(area); break;
                 case "jump": Jump(area); break;
                 case "volley": Volley(area); break;
+                case "reflex": Reflex(area); break;
+                case "lava": Lava(area); break;
+                case "highjump": HighJump(area); break;
+                case "hurdles": Hurdles(area); break;
+                case "football": Football(area); break;
+                case "pingpong": PingPong(area); break;
+                case "targets": Targets(area); break;
+                case "lights": Lights(area); break;
+                case "course": Course(area); break;
+                case "river": River(area); break;
             }
         }
 
@@ -145,6 +155,107 @@ namespace PokretArena.UI
             Shape(area, "vball", p => p.magnitude - 0.92f, Color.white, new Vector2(0.55f, 0.68f), 0.2f);
             Shape(area, "vball-lines", p => Mathf.Max(p.magnitude - 0.92f, Mathf.Min(Mathf.Min(Mathf.Abs((p - new Vector2(-0.9f, 0.6f)).magnitude - 1.1f), Mathf.Abs((p - new Vector2(0.9f, 0.7f)).magnitude - 1.1f)),
                 Mathf.Abs((p - new Vector2(0f, -1.2f)).magnitude - 1.15f)) - 0.07f), new Color(0.2f, 0.55f, 0.95f), new Vector2(0.55f, 0.68f), 0.2f);
+        }
+
+        static readonly Color Ink = new Color(0.15f, 0.25f, 0.45f);
+
+        static void Reflex(RectTransform area)
+        {
+            Ground(area, new Color(0.5f, 0.78f, 0.4f));
+            // A striped bar on two posts and a player ducking under it, with the count above.
+            Shape(area, "bar-posts", p => Mathf.Min(Look.Box(p - new Vector2(-0.85f, -0.35f), 0.05f, 0.02f, 0.65f), Look.Box(p - new Vector2(0.85f, -0.35f), 0.05f, 0.02f, 0.65f)), Color.white, new Vector2(0.5f, 0.45f), 0.6f);
+            Shape(area, "bar", p => Look.Box(p, 0.95f, 0.05f, 0.13f), new Color(1f, 0.5f, 0.15f), new Vector2(0.5f, 0.66f), 0.6f);
+            Shape(area, "bar-stripes", p => Mathf.Max(Look.Box(p, 0.95f, 0.05f, 0.13f), Mathf.Abs(Mathf.Repeat(p.x + p.y, 0.3f) - 0.15f) - 0.06f), Color.white, new Vector2(0.5f, 0.66f), 0.6f);
+            Figure(area, "ducker", new[] { (0.2f, 0.1f), (-0.05f, -0.1f) }, new[] { ((0.05f, 0.0f), (0.35f, -0.2f), (0.55f, -0.05f)), ((0.05f, 0.0f), (-0.25f, -0.25f), (-0.3f, -0.5f)),
+                ((-0.1f, -0.3f), (0.25f, -0.45f), (0.1f, -0.8f)), ((-0.1f, -0.3f), (-0.35f, -0.55f), (-0.25f, -0.85f)) }, Ink, new Vector2(0.48f, 0.4f), 0.42f);
+            Shape(area, "count-3", p => Mathf.Min(Mathf.Abs((p - new Vector2(0f, 0.32f)).magnitude - 0.3f) - 0.09f + Mathf.Max(0f, -p.x - 0.05f) * 9f,
+                Mathf.Abs((p - new Vector2(0f, -0.32f)).magnitude - 0.3f) - 0.09f + Mathf.Max(0f, -p.x - 0.05f) * 9f), new Color(1f, 0.4f, 0.3f), new Vector2(0.82f, 0.82f), 0.25f);
+        }
+
+        static void Lava(RectTransform area)
+        {
+            Ground(area, new Color(1f, 0.45f, 0.12f), 0.42f);
+            Shape(area, "lava-blobs", p => Mathf.Min(Look.Ellipse(p - new Vector2(-0.6f, 0.1f), 0.25f, 0.08f), Look.Ellipse(p - new Vector2(0.55f, -0.2f), 0.3f, 0.09f)), new Color(1f, 0.8f, 0.3f), new Vector2(0.5f, 0.2f), 0.4f);
+            for (int i = 0; i < 3; i++)
+                Shape(area, "lava-tile", p => Look.Box(p, 0.9f, 0.15f, 0.35f), new Color(0.6f, 0.57f, 0.53f), new Vector2(0.2f + i * 0.3f, 0.24f + (i == 1 ? 0.06f : 0f)), 0.2f);
+            Figure(area, "hopper", new[] { (0.02f, 0.6f), (0f, 0.15f) }, new[] { ((0f, 0.42f), (0.3f, 0.55f), (0.45f, 0.8f)), ((0f, 0.42f), (-0.3f, 0.55f), (-0.45f, 0.8f)),
+                ((0f, -0.05f), (0.25f, -0.2f), (0.2f, -0.55f)), ((0f, -0.05f), (-0.2f, -0.35f), (-0.2f, -0.7f)) }, Ink, new Vector2(0.5f, 0.6f), 0.42f);
+        }
+
+        static void HighJump(RectTransform area)
+        {
+            Ground(area, new Color(0.85f, 0.35f, 0.28f), 0.26f);
+            Shape(area, "hj-mat", p => Look.Box(p, 0.95f, 0.1f, 0.3f), new Color(0.2f, 0.5f, 0.9f), new Vector2(0.62f, 0.27f), 0.35f);
+            Shape(area, "hj-stands", p => Mathf.Min(Look.Box(p - new Vector2(-0.8f, 0f), 0.04f, 0.02f, 0.9f), Look.Box(p - new Vector2(0.8f, 0f), 0.04f, 0.02f, 0.9f)), Color.white, new Vector2(0.55f, 0.48f), 0.55f);
+            Shape(area, "hj-bar", p => Look.Box(p, 0.95f, 0.02f, 0.04f), new Color(1f, 0.85f, 0.2f), new Vector2(0.55f, 0.66f), 0.55f);
+            Figure(area, "flopper", new[] { (-0.55f, 0.05f), (0.15f, 0.12f) }, new[] { ((-0.3f, 0.1f), (-0.55f, 0.35f), (-0.75f, 0.45f)), ((-0.3f, 0.1f), (-0.5f, -0.2f), (-0.7f, -0.3f)),
+                ((0.3f, 0.0f), (0.55f, 0.3f), (0.85f, 0.25f)), ((0.3f, 0.0f), (0.6f, -0.15f), (0.85f, -0.35f)) }, Ink, new Vector2(0.55f, 0.74f), 0.4f, 8f);
+        }
+
+        static void Hurdles(RectTransform area)
+        {
+            Ground(area, new Color(0.85f, 0.35f, 0.28f), 0.3f);
+            for (int i = 0; i < 2; i++)
+                Shape(area, "hurdle", p => Mathf.Min(Look.Box(p - new Vector2(0f, 0.45f), 0.7f, 0.04f, 0.12f), Mathf.Min(Look.Box(p - new Vector2(-0.6f, -0.1f), 0.05f, 0.02f, 0.55f), Look.Box(p - new Vector2(0.6f, -0.1f), 0.05f, 0.02f, 0.55f))),
+                    Color.white, new Vector2(0.3f + i * 0.45f, 0.33f - i * 0.04f), 0.3f - i * 0.05f);
+            Figure(area, "hurdler", new[] { (0.12f, 0.6f), (0f, 0.15f) }, new[] { ((0.02f, 0.42f), (0.35f, 0.4f), (0.6f, 0.45f)), ((0.02f, 0.42f), (-0.3f, 0.25f), (-0.5f, 0.1f)),
+                ((0f, -0.05f), (0.4f, 0.0f), (0.75f, -0.05f)), ((0f, -0.05f), (-0.3f, -0.2f), (-0.35f, -0.6f)) }, Ink, new Vector2(0.42f, 0.58f), 0.42f);
+        }
+
+        static void Football(RectTransform area)
+        {
+            Ground(area, new Color(0.35f, 0.7f, 0.3f), 0.3f);
+            Shape(area, "goal", p => Mathf.Max(Look.Box(p, 0.95f, 0.02f, 0.5f), -Look.Box(p - new Vector2(0f, -0.07f), 0.87f, 0.01f, 0.47f)), Color.white, new Vector2(0.5f, 0.5f), 0.55f);
+            Shape(area, "goal-net", p => Mathf.Max(Look.Box(p, 0.87f, 0.01f, 0.43f), -(Mathf.Min(Mathf.Abs(Mathf.Repeat(p.x, 0.12f) - 0.06f), Mathf.Abs(Mathf.Repeat(p.y, 0.12f) - 0.06f)) - 0.01f)), new Color(1f, 1f, 1f, 0.55f), new Vector2(0.5f, 0.47f), 0.5f);
+            Shape(area, "fball", p => p.magnitude - 0.92f, Color.white, new Vector2(0.68f, 0.26f), 0.18f);
+            Shape(area, "fball-patches", p => Mathf.Max(p.magnitude - 0.92f, Mathf.Min(Look.Star(p, 0.35f, 0.25f), Mathf.Min((p - new Vector2(0.75f, 0.45f)).magnitude - 0.25f, (p - new Vector2(-0.7f, -0.5f)).magnitude - 0.25f))), new Color(0.15f, 0.15f, 0.2f), new Vector2(0.68f, 0.26f), 0.18f);
+        }
+
+        static void PingPong(RectTransform area)
+        {
+            Ground(area, new Color(0.55f, 0.7f, 0.85f), 0.3f);
+            Shape(area, "pp-table", p => Look.Box(p, 0.95f, 0.04f, 0.12f), new Color(0.12f, 0.45f, 0.35f), new Vector2(0.5f, 0.36f), 0.6f);
+            Shape(area, "pp-line", p => Look.Box(p, 0.95f, 0.01f, 0.012f), Color.white, new Vector2(0.5f, 0.395f), 0.6f);
+            Shape(area, "pp-net", p => Look.Box(p, 0.03f, 0.01f, 0.5f), new Color(0.95f, 0.95f, 0.95f), new Vector2(0.5f, 0.45f), 0.18f);
+            Shape(area, "pp-paddle", p => Mathf.Min(p.magnitude - 0.6f, Look.Box(p - new Vector2(0f, -0.8f), 0.12f, 0.05f, 0.3f)), new Color(0.85f, 0.2f, 0.2f), new Vector2(0.25f, 0.66f), 0.3f, 25f);
+            Shape(area, "pp-ball", p => p.magnitude - 0.9f, Color.white, new Vector2(0.62f, 0.7f), 0.08f);
+        }
+
+        static void Targets(RectTransform area)
+        {
+            Ground(area, new Color(0.5f, 0.78f, 0.4f));
+            Shape(area, "target-red", p => p.magnitude - 0.95f, new Color(0.95f, 0.3f, 0.25f), new Vector2(0.55f, 0.55f), 0.55f);
+            Shape(area, "target-white", p => Mathf.Abs(p.magnitude - 0.55f) - 0.18f, Color.white, new Vector2(0.55f, 0.55f), 0.55f);
+            Shape(area, "target-gold", p => p.magnitude - 0.2f, new Color(1f, 0.82f, 0.2f), new Vector2(0.55f, 0.55f), 0.55f);
+            Shape(area, "target-ball", p => p.magnitude - 0.9f, new Color(0.25f, 0.55f, 0.95f), new Vector2(0.2f, 0.3f), 0.14f);
+        }
+
+        static void Lights(RectTransform area)
+        {
+            Ground(area, new Color(0.55f, 0.6f, 0.75f), 0.22f);
+            var colors = new[] { new Color(1f, 0.82f, 0.2f), new Color(0.3f, 0.75f, 0.95f), new Color(1f, 0.42f, 0.35f), new Color(0.4f, 0.85f, 0.45f) };
+            for (int i = 0; i < 4; i++)
+                Shape(area, "pad", p => Look.Box(p, 0.8f, 0.3f, 0.8f), colors[i], new Vector2(0.28f + (i % 2) * 0.44f, 0.36f + (i / 2) * 0.32f), 0.26f);
+            Shape(area, "pad-hand", p => Mathf.Min(Look.Ellipse(p, 0.45f, 0.55f), Look.Box(p - new Vector2(0f, -0.75f), 0.25f, 0.1f, 0.3f)), Color.white, new Vector2(0.72f, 0.68f), 0.22f);
+        }
+
+        static void Course(RectTransform area)
+        {
+            Ground(area, new Color(0.5f, 0.78f, 0.4f), 0.32f);
+            Shape(area, "course-path", p => Mathf.Abs(p.x + p.y * 0.4f) - 0.25f - p.y * 0.2f, new Color(0.9f, 0.75f, 0.5f), new Vector2(0.5f, 0.17f), 0.36f);
+            Shape(area, "course-log", p => Look.Box(p, 0.9f, 0.2f, 0.2f), new Color(0.6f, 0.4f, 0.22f), new Vector2(0.62f, 0.3f), 0.3f);
+            Shape(area, "course-arch", p => Mathf.Max(Mathf.Abs(p.magnitude - 0.8f) - 0.12f, -p.y - 0.4f), new Color(1f, 0.5f, 0.15f), new Vector2(0.3f, 0.48f), 0.4f);
+            Figure(area, "course-runner", new[] { (0.08f, 0.6f), (0f, 0.15f) }, new[] { ((0.02f, 0.42f), (-0.3f, 0.22f), (-0.4f, 0.45f)), ((0.02f, 0.42f), (0.3f, 0.3f), (0.45f, 0.5f)),
+                ((0f, -0.05f), (0.35f, -0.25f), (0.25f, -0.65f)), ((0f, -0.05f), (-0.2f, -0.45f), (-0.55f, -0.6f)) }, Ink, new Vector2(0.62f, 0.62f), 0.36f);
+        }
+
+        static void River(RectTransform area)
+        {
+            Ground(area, new Color(0.25f, 0.6f, 0.85f), 0.45f);
+            Shape(area, "river-waves", p => Mathf.Abs(p.y - Mathf.Sin(p.x * 9f) * 0.06f) - 0.025f + Mathf.Max(0f, Mathf.Abs(p.x) - 0.9f) * 9f, new Color(1f, 1f, 1f, 0.7f), new Vector2(0.5f, 0.2f), 0.4f);
+            Shape(area, "raft", p => Mathf.Max(Look.Box(p, 0.9f, 0.1f, 0.22f), -(Mathf.Abs(Mathf.Repeat(p.x, 0.3f) - 0.15f) - 0.13f)), new Color(0.65f, 0.45f, 0.25f), new Vector2(0.5f, 0.32f), 0.42f);
+            Figure(area, "rafter", new[] { (-0.15f, 0.6f), (0f, 0.15f) }, new[] { ((0f, 0.42f), (-0.35f, 0.3f), (-0.5f, 0.05f)), ((0f, 0.42f), (0.3f, 0.3f), (0.45f, 0.05f)),
+                ((0f, -0.05f), (-0.15f, -0.4f), (-0.2f, -0.8f)), ((0f, -0.05f), (0.2f, -0.4f), (0.25f, -0.8f)) }, Ink, new Vector2(0.5f, 0.55f), 0.38f, 12f);
         }
 
         // ---------- Parts ----------

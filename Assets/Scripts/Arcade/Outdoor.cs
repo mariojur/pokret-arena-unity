@@ -11,7 +11,7 @@ namespace PokretArena.Arcade
     /// </summary>
     public static class Outdoor
     {
-        public enum Place { Beach, Garden, Track, Arena }
+        public enum Place { Beach, Garden, Track, Arena, Park }
 
         static readonly Dictionary<(Color, float, bool), Material> Matte = new Dictionary<(Color, float, bool), Material>();
         static Material _lit;
@@ -90,6 +90,7 @@ namespace PokretArena.Arcade
                 case Place.Beach: Beach(root, random); break;
                 case Place.Garden: Garden(root, random); break;
                 case Place.Track: Track(root, random); break;
+                case Place.Park: Park(root, random); break;
             }
         }
 
@@ -192,6 +193,26 @@ namespace PokretArena.Arcade
             float[] zs = { 10f, 12f, 22f, 24f, 30f, 32f };
             for (int i = 0; i < xs.Length; i++) Palm(root, new Vector3(xs[i], 0f, zs[i]), 5f + i % 3, Mathf.Sign(xs[i]) * 10f, i * 50f);
             Hills(root, random);
+        }
+
+        /// <summary>
+        /// An open park: a long meadow with shrubs and palms well to the sides and hills far away, and nothing over
+        /// the play area. Long enough (300 m) for the games that move the world: the obstacle course and the river.
+        /// </summary>
+        static void Park(Transform root, System.Random random)
+        {
+            var grass = Props.Ground("leafy_grass", new Vector2(160f, 380f), 2.5f, new Color(0.72f, 1f, 0.55f))
+                ?? Painted(Noise(new Color(0.5f, 0.72f, 0.36f), new Color(0.42f, 0.64f, 0.31f), 0.9f), Color.white, 0.05f, 40f);
+            Solid("Meadow", Neon.Quad, grass, root, new Vector3(0f, -0.01f, 160f), new Vector3(160f, 380f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            Bushes(root, random, 44, 9f, 18f, -4f, 300f);
+            for (int i = 0; i < 13; i++)
+            {
+                float side = i % 2 == 0 ? -1f : 1f;
+                Palm(root, new Vector3(side * (10f + (float)random.NextDouble() * 5f), 0f, 8f + i * 23f), 5f + (float)random.NextDouble() * 2f, side * 10f, i * 47f);
+            }
+            Hills(root, random);
+            foreach (Transform hill in root)
+                if (hill.name == "Hill") hill.localPosition += Vector3.forward * 140f;
         }
 
         static void Track(Transform root, System.Random random)

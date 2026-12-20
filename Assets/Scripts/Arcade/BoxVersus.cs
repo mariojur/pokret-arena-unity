@@ -63,8 +63,8 @@ namespace PokretArena.Arcade
             }
             if (_barLabels != null)
             {
-                _barLabels[0].text = on ? "IGRAČ 1" : "TI";
-                _barLabels[1].text = on ? "IGRAČ 2" : "SJENA";
+                _barLabels[0].text = on ? NameOf(0) : "TI";
+                _barLabels[1].text = on ? NameOf(1) : "SJENA";
                 _playerBar.color = on ? PlayersView.Colors[0] : Look.Green;
                 _partnerBar.color = on ? PlayersView.Colors[1] : Look.Coral;
                 // For two, the players' scores sit at the top: the energy bars and the round move under them.
@@ -220,7 +220,7 @@ namespace PokretArena.Arcade
                 {
                     _knockOut = p;
                     AddScore(p, 100, at + Vector3.up * 0.4f, Look.Yellow, "K.O.! +100");
-                    ShowBanner($"K.O.! POBJEDNIK: IGRAČ {p + 1}", PlayersView.Colors[p], 2.5f);
+                    ShowBanner($"K.O.! POBJEDNIK: {NameOf(p)}", PlayersView.Colors[p], 2.5f);
                     ArcadeSfx.Play(ArcadeSfx.Sting, 0.8f);
                     ArcadeSfx.Play(ArcadeSfx.Cheer, 1f);
                     ArcadeSfx.Play(ArcadeSfx.Bells, 0.7f);
@@ -259,9 +259,9 @@ namespace PokretArena.Arcade
         {
             int winner = Winner();
             string how = _knockOut >= 0 ? "K.O." : $"runde {_boutsWon[0]}:{_boutsWon[1]}";
-            return (winner < 0 ? $"NERIJEŠENO ({how})" : $"IGRAČ {winner + 1} POBJEĐUJE ({how})") +
-                $"|Igrač 1: {PlayerScores[0]} bodova · pogodaka {_hits[0]}, blokova {_blocks[0]}, izmaka {_dodges[0]}\n{MatchStats(0)}" +
-                $"\nIgrač 2: {PlayerScores[1]} bodova · pogodaka {_hits[1]}, blokova {_blocks[1]}, izmaka {_dodges[1]}\n{MatchStats(1)}";
+            return (winner < 0 ? $"NERIJEŠENO ({how})" : $"{NameOf(winner)} POBJEĐUJE ({how})") +
+                $"|{NameOf(0)}: {PlayerScores[0]} bodova · pogodaka {_hits[0]}, blokova {_blocks[0]}, izmaka {_dodges[0]}\n{MatchStats(0)}" +
+                $"\n{NameOf(1)}: {PlayerScores[1]} bodova · pogodaka {_hits[1]}, blokova {_blocks[1]}, izmaka {_dodges[1]}\n{MatchStats(1)}";
         }
 
         // ---------- The simulated boxers: they take turns; the other guards, slips, or takes the punch ----------

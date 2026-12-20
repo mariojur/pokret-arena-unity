@@ -1,0 +1,403 @@
+using System.Collections.Generic;
+using PokretArena.Pose;
+using PokretArena.UI;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace PokretArena.Arcade
+{
+    /// <summary>
+    /// Gađanje meta: throw balls at targets with a real throwing move: lift a hand, then throw it forward fast.
+    /// While the hand is up a ring shows where the ball will go; where the hand is against the shoulder aims it.
+    /// Round targets with rings (the gold middle is the most), targets that slide, stacks of cans to knock over and
+    /// balloons that float up. For two: shared targets, each player's balls in their colour.
+    /// </summary>
+    public sealed class TargetGame : ArcadeGame, IBotGame, IMultiBot
+    {
+        const float Plane = 8f, Gain = 4f, Cooldown = 0.45f, BallTime = 0.5f;
+
+        enum Kind { Board, Slider, Cans, Balloon }
+
+        sealed class Target
+        {
+            public Kind kind;
+            public Transform t;
+            public float radius, speed, life, phase;
+            public Vector3 home;
+            public bool hit;
+        }
+
+        sealed class Ball
+        {
+            public Transform t;
+            public Vector3 from, to;
+            public float time;
+            public int player;
+        }
+
+        protected override string Title => "GAĐANJE META";
+        protected override bool TwoPlayers => true;
+        protected override bool HandsUpIsAMove => true;
+        protected override bool HandsUpWanted => true;
+        protected override string HowTo =>
+            "Digni ruku, nacilja (krug pokazuje kamo), pa je brzo baci naprijed!\nSredina mete vrijedi najviše; obori limenke, pogodi balone.\nU dvoje gađate iste mete, svatko svojim bojama.";
+        protected override Color Accent => Look.Yellow;
+        protected override PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Hands;
+        protected override Color[] HandColors => new[] { new Color(1f, 0.8f, 0.55f), new Color(1f, 0.8f, 0.55f) };
+        protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Park);
+
+        readonly List<Target> _targets = new List<Target>();
+        readonly List<Ball> _balls = new List<Ball>();
+        readonly Transform[] _aims = new Transform[2];
+        readonly float[,] _ready = new float[2, 2];
+        readonly bool[,] _raised = new bool[2, 2];
+        readonly Vector3[,] _aimed = new Vector3[2, 2];
+        readonly int[] _throws = new int[2], _hitsBy = new int[2];
+        Material _red, _white, _gold, _can, _wood;
+        readonly Material[] _ballMaterials = new Material[2];
+        float _spawn;
+
+        public int Hits => _hitsBy[0] + _hitsBy[1];
+        public int Throws => _throws[0] + _throws[1];
+
+        protected override void Build()
+        {
+            _red = Outdoor.Paint(new Color(0.92f, 0.28f, 0.24f), 0.35f, true);
+            _white = Outdoor.Paint(new Color(0.97f, 0.97f, 0.95f), 0.35f, true);
+            _gold = Outdoor.Paint(new Color(1f, 0.8f, 0.2f), 0.6f, true);
+            _can = Outdoor.Paint(new Color(0.3f, 0.6f, 0.9f), 0.7f);
+            _wood = Outdoor.Paint(new Color(0.62f, 0.44f, 0.26f), 0.25f);
+            for (int p = 0; p < 2; p++)
+            {
+                _ballMaterials[p] = Outdoor.Paint(p == 0 ? PlayersView.Colors[0] : PlayersView.Colors[1], 0.5f);
+                var aim = Neon.Shape("Aim " + (p + 1), Neon.ThinRing, Neon.Additive(p == 0 ? PlayersView.Colors[0] : PlayersView.Colors[1], 1.4f, Texture2D.whiteTexture), transform).transform;
+                aim.localScale = Vector3.one * 0.35f;
+                aim.gameObject.SetActive(false);
+                _aims[p] = aim;
+            }
+            // A low wooden fence and a shelf for the cans.
+            Outdoor.Solid("Fence", Neon.Cube, _wood, transform, new Vector3(0f, 0.4f, Plane + 1.5f), new Vector3(8f, 0.8f, 0.1f));
+            Outdoor.Solid("Shelf", Neon.Cube, _wood, transform, new Vector3(0f, 0.9f, Plane + 0.3f), new Vector3(7f, 0.06f, 0.5f));
+            PlaceCamera(new Vector3(0f, 1.7f, -1.2f), new Vector3(0f, 1.6f, Plane));
+        }
+
+        protected override void OnRoundStart()
+        {
+            foreach (var t in _targets) Destroy(t.t.gameObject);
+            _targets.Clear();
+            foreach (var b in _balls) Destroy(b.t.gameObject);
+            _balls.Clear();
+            _throws[0] = _throws[1] = _hitsBy[0] = _hitsBy[1] = 0;
+            _spawn = 0.5f;
+        }
+
+        float Progress => Mathf.Clamp01(PlayTime / RoundLength);
+
+        protected override void OnPlay(float dt)
+        {
+            _spawn -= dt;
+            int wanted = PlayerCount > 1 ? 5 : 4;
+            if (_spawn <= 0f && _targets.Count < wanted)
+            {
+                Spawn();
+                _spawn = Mathf.Lerp(1.4f, 0.7f, Progress);
+            }
+            for (int i = _targets.Count - 1; i >= 0; i--) MoveTarget(_targets[i], i, dt);
+            for (int p = 0; p < PlayerCount; p++) Hands(p, dt);
+            for (int i = _balls.Count - 1; i >= 0; i--) MoveBall(_balls[i], i, dt);
+        }
+
+        // ---------- Targets ----------
+
+        void Spawn()
+        {
+            float r = Random.value;
+            Kind kind = Progress < 0.15f ? Kind.Board : r < 0.4f ? Kind.Board : r < 0.62f ? Kind.Slider : r < 0.82f ? Kind.Cans : Kind.Balloon;
+            var target = new Target { kind = kind, phase = Random.Range(0f, 6f) };
+            target.t = new GameObject(kind.ToString()).transform;
+            target.t.SetParent(transform, false);
+            switch (kind)
+            {
+                case Kind.Board:
+                case Kind.Slider:
+                    // Rings of red and white with a gold middle, on a post.
+                    target.radius = kind == Kind.Slider ? 0.4f : 0.5f;
+                    for (int ring = 0; ring < 4; ring++)
+                    {
+                        var m = ring == 3 ? _gold : ring % 2 == 0 ? _red : _white;
+                        float s = target.radius * 2f * (1f - ring * 0.24f);
+                        Outdoor.Solid("Ring", Neon.Cylinder, m, target.t, new Vector3(0f, 0f, -ring * 0.01f), new Vector3(s, 0.02f, s), Quaternion.Euler(90f, 0f, 0f));
+                    }
+                    Outdoor.Solid("Post", Neon.Cylinder, _wood, target.t, new Vector3(0f, -1f, 0.05f), new Vector3(0.06f, 1f, 0.06f));
+                    target.home = new Vector3(Random.Range(-2.4f, 2.4f), Random.Range(1.2f, 2.4f), Plane);
+                    target.speed = kind == Kind.Slider ? Random.Range(0.8f, 1.4f) * (Random.value < 0.5f ? -1f : 1f) : 0f;
+                    target.life = kind == Kind.Slider ? 7f : 9f;
+                    break;
+                case Kind.Cans:
+                    // Three cans in a pyramid on the shelf.
+                    target.radius = 0.32f;
+                    for (int c = 0; c < 3; c++)
+                        Outdoor.Solid("Can", Neon.Cylinder, _can, target.t, new Vector3(c == 2 ? 0f : (c == 0 ? -0.07f : 0.07f), c == 2 ? 0.2f : 0.06f, 0f), new Vector3(0.12f, 0.06f, 0.12f));
+                    target.home = new Vector3(Random.Range(-2.8f, 2.8f), 0.93f, Plane + 0.3f);
+                    target.life = 9f;
+                    break;
+                default:
+                    // A balloon on a string, floating up.
+                    target.radius = 0.28f;
+                    Outdoor.Solid("Balloon", Neon.Sphere, Outdoor.Paint(Color.HSVToRGB(Random.value, 0.6f, 0.95f), 0.7f), target.t, Vector3.zero, new Vector3(0.4f, 0.5f, 0.4f));
+                    Outdoor.Solid("String", Neon.Cylinder, _white, target.t, new Vector3(0f, -0.5f, 0f), new Vector3(0.008f, 0.25f, 0.008f), null, false);
+                    target.home = new Vector3(Random.Range(-2.6f, 2.6f), 0.4f, Plane - 0.5f);
+                    target.speed = Random.Range(0.25f, 0.4f) * Mathf.Sqrt(Prefs.Pace);
+                    target.life = 10f;
+                    break;
+            }
+            target.t.localPosition = target.home;
+            target.t.localScale = Vector3.one * 0.01f;
+            _targets.Add(target);
+        }
+
+        void MoveTarget(Target target, int index, float dt)
+        {
+            target.life -= dt;
+            float grow = Mathf.Clamp01(target.t.localScale.x + dt * 4f);
+            if (target.hit)
+            {
+                // Hit: falls over backwards and shrinks.
+                target.t.localRotation = Quaternion.RotateTowards(target.t.localRotation, Quaternion.Euler(-80f, 0f, 0f), dt * 300f);
+                target.t.localScale = Vector3.one * Mathf.Max(0f, target.t.localScale.x - dt * 2f);
+                if (target.t.localScale.x <= 0.01f) Remove(index);
+                return;
+            }
+            target.t.localScale = Vector3.one * (target.life < 0.5f ? Mathf.Max(0.01f, target.life * 2f) : grow);
+            if (target.kind == Kind.Slider)
+            {
+                var p = target.t.localPosition;
+                p.x += target.speed * dt;
+                if (Mathf.Abs(p.x) > 2.7f) target.speed = -Mathf.Sign(p.x) * Mathf.Abs(target.speed);
+                target.t.localPosition = p;
+            }
+            else if (target.kind == Kind.Balloon)
+                target.t.localPosition += new Vector3(Mathf.Sin(Time.time + target.phase) * 0.2f * dt, target.speed * dt, 0f);
+            if (target.life <= 0f || target.t.localPosition.y > 3.4f) Remove(index);
+        }
+
+        void Remove(int index)
+        {
+            Destroy(_targets[index].t.gameObject);
+            _targets.RemoveAt(index);
+        }
+
+        // ---------- Throwing ----------
+
+        /// <summary>Where a throw from this hand would land on the targets' plane.</summary>
+        static Vector3 AimOf(BodySpace body, int side)
+        {
+            Vector3 hand = body.Hand(side), shoulder = body.Joint(side == 0 ? BodySpace.LeftShoulder : BodySpace.RightShoulder);
+            float x = shoulder.x * 1.3f + (hand.x - shoulder.x) * Gain;
+            float y = 1.7f + (hand.y - shoulder.y - 0.25f) * Gain * 0.8f;
+            return new Vector3(Mathf.Clamp(x, -3.2f, 3.2f), Mathf.Clamp(y, 0.4f, 3.2f), Plane);
+        }
+
+        void Hands(int p, float dt)
+        {
+            var body = BodyOf(p);
+            var aim = _aims[p];
+            if (!body.Visible)
+            {
+                aim.gameObject.SetActive(false);
+                return;
+            }
+            bool showing = false;
+            for (int side = 0; side < 2; side++)
+            {
+                _ready[p, side] -= dt;
+                Vector3 hand = body.Hand(side);
+                bool up = hand.y > body.Shoulders.y - 0.05f;
+                // A throw: the raised hand moves fast (forward or down and across).
+                float speed = Mathf.Max(body.HandSpeed(side).magnitude * 0.6f, body.ForwardSpeed(side));
+                if (up)
+                {
+                    showing = true;
+                    // The aim is held from while the hand was still: the throw itself moves the hand.
+                    if (speed < 0.8f) _aimed[p, side] = AimOf(body, side);
+                    aim.position = _aimed[p, side] + Vector3.back * 0.3f;
+                }
+                if (_raised[p, side] && speed > 1.2f && _ready[p, side] <= 0f)
+                {
+                    Throw(p, body, side);
+                    _ready[p, side] = Cooldown;
+                }
+                _raised[p, side] = up;
+            }
+            aim.gameObject.SetActive(showing);
+            aim.rotation = Quaternion.identity;
+        }
+
+        void Throw(int p, BodySpace body, int side)
+        {
+            _throws[p]++;
+            PoseRecorder.Action("throw");
+            var ball = new Ball { player = p, from = body.Hand(side) + new Vector3(0f, 0f, 0.4f), to = _aimed[p, side] != Vector3.zero ? _aimed[p, side] : AimOf(body, side), time = 0f };
+            ball.t = Outdoor.Solid("Ball", Neon.Sphere, _ballMaterials[p], transform, ball.from, Vector3.one * 0.14f).transform;
+            _balls.Add(ball);
+            ArcadeSfx.Play(ArcadeSfx.Whoosh, 0.5f, 1.3f);
+        }
+
+        void MoveBall(Ball ball, int index, float dt)
+        {
+            ball.time += dt;
+            float k = ball.time / BallTime;
+            var p = Vector3.LerpUnclamped(ball.from, ball.to, k);
+            p.y += Mathf.Sin(Mathf.Clamp01(k) * Mathf.PI) * 0.6f;
+            ball.t.localPosition = p;
+            if (k < 1f) return;
+            if (k < 1.05f) Land(ball);
+            if (k > 1.6f)
+            {
+                Destroy(ball.t.gameObject);
+                _balls.RemoveAt(index);
+            }
+            else ball.t.localPosition += Vector3.down * (k - 1f) * 4f;
+        }
+
+        void Land(Ball ball)
+        {
+            ball.time = BallTime * 1.05f;
+            Target best = null;
+            float bestDistance = float.MaxValue;
+            foreach (var target in _targets)
+            {
+                if (target.hit) continue;
+                float d = Vector2.Distance(new Vector2(target.t.localPosition.x, target.t.localPosition.y), new Vector2(ball.to.x, ball.to.y));
+                if (d < target.radius * target.t.localScale.x + 0.07f && d < bestDistance)
+                {
+                    best = target;
+                    bestDistance = d;
+                }
+            }
+            var color = PlayerCount > 1 ? PlayersView.Colors[ball.player] : Look.Yellow;
+            if (best == null)
+            {
+                string near = "none";
+                float nearest = float.MaxValue;
+                foreach (var target in _targets)
+                {
+                    float d = Vector2.Distance(new Vector2(target.t.localPosition.x, target.t.localPosition.y), new Vector2(ball.to.x, ball.to.y));
+                    if (d < nearest) { nearest = d; near = $"{target.kind} at ({target.t.localPosition.x:0.00}, {target.t.localPosition.y:0.00}), {d:0.00} m away"; }
+                }
+                FileLog.Write($"[Targets] P{ball.player + 1} miss at ({ball.to.x:0.00}, {ball.to.y:0.00}); nearest {near}");
+                Sparks.Burst(ball.to, new Color(0.9f, 0.9f, 0.85f), 6, 1f, 0.04f);
+                BreakCombo(ball.player);
+                return;
+            }
+            best.hit = true;
+            _hitsBy[ball.player]++;
+            AddCombo(ball.player);
+            int points;
+            string call;
+            switch (best.kind)
+            {
+                case Kind.Cans: points = 60; call = "LIMENKE! +60"; ArcadeSfx.Play(ArcadeSfx.BodyShot, 0.8f, 1.4f); break;
+                case Kind.Balloon: points = 40; call = "PUF! +40"; ArcadeSfx.Play(ArcadeSfx.Pop, 0.9f); break;
+                default:
+                    // Rings: the gold middle, then the inner and outer ones.
+                    float share = bestDistance / best.radius;
+                    points = share < 0.28f ? 100 : share < 0.55f ? 50 : 25;
+                    if (best.kind == Kind.Slider) points += 20;
+                    call = share < 0.28f ? $"U SRIDU! +{points}" : $"+{points}";
+                    ArcadeSfx.Play(ArcadeSfx.Thud, 0.8f, 1.2f);
+                    break;
+            }
+            int combo = ComboOf(ball.player);
+            if (combo >= 3) points += 10 * Mathf.Min(combo - 2, 5);
+            AddScore(ball.player, points, best.t.localPosition + Vector3.up * 0.6f, color, call);
+            Sparks.Burst(best.t.localPosition, color, 26, 2.6f, 0.06f);
+        }
+
+        protected override void OnRoundEnd()
+        {
+            foreach (var aim in _aims) aim.gameObject.SetActive(false);
+        }
+
+        protected override string ResultText(bool record, int best) =>
+            $"{FinalScore}|pogodaka {_hitsBy[0]} od {_throws[0]} bacanja" + (record ? "  ·  NOVI REKORD!" : $"  ·  Rekord: {best}");
+
+        protected override string TwoPlayerResult()
+        {
+            int winner = Winner();
+            string Line(int p) => $"{NameOf(p)}: {PlayerScores[p]} ({_hitsBy[p]}/{_throws[p]})";
+            return (winner < 0 ? "NERIJEŠENO!" : $"POBJEDA: {NameOf(winner)}!") + $"|{Line(0)}   ·   {Line(1)}";
+        }
+
+        // ---------- The simulated players: pick a target, raise the hand where it aims, throw ----------
+
+        readonly Target[] _botChoice = new Target[2];
+        readonly Vector2[] _botFix = new Vector2[2];
+        readonly float[] _botTime = new float[2];
+
+        Vector3? Hand(int p, BodySpace body, int side)
+        {
+            if (Current != Phase.Play || side != (p == 0 ? 1 : 0)) return null;
+            Target target = _botChoice[p];
+            bool Incoming(Target t) => _balls.Exists(b => b.time < BallTime && Vector2.Distance(new Vector2(b.to.x, b.to.y), new Vector2(t.t.localPosition.x, t.t.localPosition.y)) < t.radius + 0.1f);
+            if (target != null && (target.hit || !_targets.Contains(target) || target.life < 1.2f || Incoming(target))) target = null;
+            float best = float.MaxValue;
+            if (target == null) foreach (var t in _targets)
+            {
+                if (t.hit || t.t.localScale.x < 0.9f || Incoming(t)) continue;
+                // Two players aim at their own side.
+                if (PlayerCount > 1 && (p == 0 ? t.t.localPosition.x > -0.2f : t.t.localPosition.x < 0.2f)) continue;
+                float d = Mathf.Abs(t.t.localPosition.x - body.Shoulders.x * 1.3f);
+                if (d < best) { best = d; target = t; }
+            }
+            if (target == null) return null;
+            if (target != _botChoice[p])
+            {
+                _botChoice[p] = target;
+                _botTime[p] = 0f;
+                _botFix[p] *= 0.5f;
+            }
+            // Hand place for that aim: the inverse of AimOf.
+            Vector3 shoulder = body.Joint(side == 0 ? BodySpace.LeftShoulder : BodySpace.RightShoulder);
+            Vector3 goal = target.t.localPosition + (target.kind == Kind.Slider ? new Vector3(target.speed * BallTime, 0f, 0f) : target.kind == Kind.Balloon ? new Vector3(0f, target.speed * BallTime, 0f) : Vector3.zero);
+            float x = shoulder.x + (goal.x - shoulder.x * 1.3f) / Gain;
+            float y = shoulder.y + 0.25f + (goal.y - 1.7f) / (Gain * 0.8f);
+            _botTime[p] += Time.deltaTime;
+            // Like a person, the bot watches the aim ring and corrects the hand while aiming.
+            if (body.Hand(side).y > body.Shoulders.y - 0.05f && _botTime[p] % 1.3f < 0.9f)
+            {
+                Vector3 error = goal - AimOf(body, side);
+                _botFix[p] += new Vector2(error.x / Gain, error.y / (Gain * 0.8f)) * Time.deltaTime * 3f;
+                _botFix[p] = Vector2.ClampMagnitude(_botFix[p], 0.25f);
+            }
+            x += _botFix[p].x;
+            y += _botFix[p].y;
+            // Aim for most of a second (the hand must settle), throw (straight forward), then aim again.
+            float cycle = Mathf.Repeat(_botTime[p], 1.3f);
+            return new Vector3(x, y, cycle > 0.95f && cycle < 1.15f ? -0.5f : 0.3f);
+        }
+
+        public Vector3? BotHand(int side) => Hand(0, Body, side);
+        public float? BotStep() => null;
+        public float BotLift() => 0f;
+
+        public void Drive(PoseSimulator[] simulators)
+        {
+            for (int p = 0; p < simulators.Length; p++)
+            {
+                var body = p == 0 ? Body : PlayerCount > 1 ? Body2 : null;
+                if (body == null) continue;
+                int player = p;
+                BotDriver.Drive(simulators[p], side => Hand(player, body, side), null, 0f, null, p == 0 ? -0.8f : 0.8f);
+            }
+        }
+
+        public bool TestPassed(out string summary)
+        {
+            summary = $"players {PlayerCount}: throws {_throws[0]}/{_throws[1]}, hits {_hitsBy[0]}/{_hitsBy[1]}";
+            bool ok = true;
+            for (int p = 0; p < PlayerCount; p++) ok &= _throws[p] >= 6 && _hitsBy[p] >= _throws[p] * 0.4f;
+            return ok;
+        }
+    }
+}

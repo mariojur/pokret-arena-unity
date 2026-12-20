@@ -12,9 +12,9 @@ namespace PokretArena.Arcade
     /// the settings with the camera check, how to play, and the player's profile.
     /// Everything works with the raised hand (hold still on a button) and by touch.
     /// </summary>
-    public sealed class ArcadeMenu : MonoBehaviour
+    public sealed partial class ArcadeMenu : MonoBehaviour
     {
-        public enum Page { Home, Games, Settings, Help, Profile }
+        public enum Page { Home, Modes, Games, Settings, Help, Profile, Creator, Tournament, Party, Challenges }
 
         public static ArcadeMenu Instance { get; private set; }
         /// <summary>The page to open with; a game sets it before going back to the menu.</summary>
@@ -23,7 +23,7 @@ namespace PokretArena.Arcade
         readonly Dictionary<Page, CanvasGroup> _pages = new Dictionary<Page, CanvasGroup>();
         Page _page;
         Transform _canvas;
-        Text _cameraState, _playerState, _level;
+        Text _cameraState, _playerState, _level, _statusName;
         Image _cameraDot, _playerDot;
 
         void Awake() => Instance = this;
@@ -33,6 +33,7 @@ namespace PokretArena.Arcade
             Application.targetFrameRate = 60;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             DebugOverlay.Ensure();
+            GraphicsLevel.Apply();
             BodySpace.Ensure();
             if (PoseTracker.Instance != null) PoseTracker.Instance.AllowReorder = true;
             var stage = ArcadeStage.Build(ArcadeStage.Theme.Sunny(Outdoor.Place.Beach));
@@ -45,10 +46,15 @@ namespace PokretArena.Arcade
             _canvas = UiKit.Canvas("Menu", 10, transform).transform;
             Leaves(_canvas);
             BuildHome(NewPage(Page.Home));
+            BuildModes(NewPage(Page.Modes));
             BuildGames(NewPage(Page.Games));
             BuildSettings(NewPage(Page.Settings));
             BuildHelp(NewPage(Page.Help));
-            BuildProfile(NewPage(Page.Profile));
+            BuildProfiles(NewPage(Page.Profile));
+            BuildCreator(NewPage(Page.Creator));
+            BuildTournament(NewPage(Page.Tournament));
+            BuildParty(NewPage(Page.Party));
+            BuildChallenges(NewPage(Page.Challenges));
             StatusBar(_canvas);
             Show(StartPage, true);
             StartPage = Page.Home;
@@ -88,8 +94,14 @@ namespace PokretArena.Arcade
                 if (instant && !on) pair.Value.gameObject.SetActive(false);
             }
             if (!instant) _pages[page].transform.localPosition = new Vector3(0f, -40f, 0f);
-            if (page == Page.Profile) RefreshProfile();
-            if (page == Page.Games) FillCarousel();
+            if (page == Page.Profile) RefreshProfiles();
+            if (page == Page.Games) RefreshPlayerBar();
+            if (page == Page.Creator) RefreshCreator();
+            if (page == Page.Tournament) RefreshTournament();
+            if (page == Page.Party) RefreshParty();
+            if (page == Page.Challenges) RefreshChallenges();
+            if (page == Page.Settings) RefreshSettings();
+            ShowPreview(page == Page.Creator);
             ArcadeSfx.Play(ArcadeSfx.Whoosh, 0.25f, 1.4f);
         }
 
@@ -109,12 +121,16 @@ namespace PokretArena.Arcade
             }
             if (Time.frameCount % 15 == 0) RefreshStatus();
             if (_page == Page.Settings) UpdateCameraCheck();
+            UpdatePreview();
         }
 
         static void Play(GameCatalog.Entry game)
         {
             if (!game.Ready) return;
-            SceneManager.LoadScene(game.scene);
+            // From the home page's quick start, or after a party or tournament: free play.
+            if (Session.Current == Session.Mode.Party || Session.Current == Session.Mode.Tournament || Session.Current == Session.Mode.Challenge)
+                Session.SetMode(Session.Mode.Free);
+            Session.Load(game.scene);
         }
 
         // ---------- Home ----------
@@ -142,17 +158,18 @@ namespace PokretArena.Arcade
             glow.effectColor = new Color(1f, 1f, 1f, 0.8f);
             glow.effectDistance = new Vector2(2f, -2f);
 
-            var play = Look.Pill(page, "IGRAJ", Look.TealBright, () => Show(Page.Games), 76, Look.Icon("play"));
+            var play = Look.Pill(page, "IGRAJ", Look.TealBright, () => Show(Page.Modes), 76, Look.Icon("play"));
             Look.PlacePill(play, new Vector2(0.5f, 0.5f), new Vector2(0f, 40f), new Vector2(600f, 160f));
 
             var cards = new[]
             {
-                ("games", "Igre", "Odaberi igru", (UnityEngine.Events.UnityAction)(() => Show(Page.Games)), Look.Orange),
-                ("help", "Kako se igra", "Postavljanje i pokreti", (UnityEngine.Events.UnityAction)(() => Show(Page.Help)), Look.Sky),
+                ("games", "Načini", "Turnir, party, izazovi", (UnityEngine.Events.UnityAction)(() => Show(Page.Modes)), Look.Orange),
+                ("person", "Moj lik", "Izgled i oprema", (UnityEngine.Events.UnityAction)(() => { _editing = Profiles.ActiveIndex(0); Show(Page.Creator); }), Look.Coral),
+                ("people", "Profili", "Igrači i rekordi", (UnityEngine.Events.UnityAction)(() => Show(Page.Profile)), Look.Berry),
                 ("gear", "Postavke", "Kamera i kalibracija", (UnityEngine.Events.UnityAction)(() => Show(Page.Settings)), Look.Yellow),
-                ("person", "Profil", "Rekordi i razina", (UnityEngine.Events.UnityAction)(() => Show(Page.Profile)), Look.Berry),
+                ("help", "Kako se igra", "Postavljanje i pokreti", (UnityEngine.Events.UnityAction)(() => Show(Page.Help)), Look.Sky),
             };
-            const float width = 360f, gap = 30f;
+            const float width = 330f, gap = 22f;
             for (int i = 0; i < cards.Length; i++)
             {
                 var (icon, title, line, action, accent) = cards[i];
@@ -165,7 +182,7 @@ namespace PokretArena.Arcade
                 UiKit.Place(mark.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(58f, 58f));
                 var dot = Look.Image(card.transform, "Accent", UiKit.Circle, accent);
                 UiKit.Place(dot.rectTransform, new Vector2(1f, 1f), new Vector2(-22f, -22f), new Vector2(18f, 18f));
-                var name = Look.Text(card.transform, title, 36, Look.Ink, TextAnchor.LowerLeft);
+                var name = Look.Text(card.transform, title, 32, Look.Ink, TextAnchor.LowerLeft);
                 UiKit.Place(name.rectTransform, new Vector2(0f, 0.5f), new Vector2(136f, 6f), new Vector2(width - 150f, 50f));
                 name.rectTransform.pivot = new Vector2(0f, 0f);
                 var small = Look.Text(card.transform, line, 22, new Color(0.25f, 0.42f, 0.38f), TextAnchor.UpperLeft, false);
@@ -222,18 +239,20 @@ namespace PokretArena.Arcade
 
         void BuildGames(RectTransform page)
         {
-            var title = Look.Text(page, "ODABERI IGRU", 84, Look.Teal);
-            UiKit.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -120f), new Vector2(1200f, 100f));
+            var title = Look.Text(page, "ODABERI IGRU", 72, Look.Teal);
+            UiKit.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -120f), new Vector2(1300f, 100f));
+            _gamesTitle = title;
             var outline = title.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color(1f, 1f, 1f, 0.9f);
             outline.effectDistance = new Vector2(4f, -4f);
-            Back(page);
+            var back = Look.Pill(page, "NATRAG", Color.white, () => Show(Page.Modes), 30, Look.Icon("back"));
+            Look.PlacePill(back, new Vector2(0f, 1f), new Vector2(40f, -130f), new Vector2(260f, 86f));
 
             for (int i = 0; i < GameCatalog.TabNames.Length; i++)
             {
                 int index = i;
-                float x = (i - (GameCatalog.TabNames.Length - 1) * 0.5f) * 250f;
-                var tab = GlassButton(page, GameCatalog.TabNames[i], () => { _tab = index; _first = 0; FillCarousel(); }, new Vector2(0.5f, 1f), new Vector2(x, -232f), new Vector2(230f, 78f), 39f);
+                float x = (i - (GameCatalog.TabNames.Length - 1) * 0.5f) * 226f;
+                var tab = GlassButton(page, GameCatalog.TabNames[i], () => { _tab = index; _first = 0; FillCarousel(); }, new Vector2(0.5f, 1f), new Vector2(x, -232f), new Vector2(210f, 78f), 39f);
                 _tabs.Add(tab);
                 var text = Look.Text(tab.transform, GameCatalog.TabNames[i], 28, Look.Ink);
                 UiKit.Fill(text.rectTransform);
@@ -242,16 +261,17 @@ namespace PokretArena.Arcade
 
             _carousel = new GameObject("Carousel", typeof(RectTransform)).GetComponent<RectTransform>();
             _carousel.SetParent(page, false);
-            UiKit.Place(_carousel, new Vector2(0.5f, 0.5f), new Vector2(0f, -90f), new Vector2(1600f, 600f));
-            _left = RoundButton(page, "left", () => { _first = Mathf.Max(0, _first - 1); FillCarousel(); }, new Vector2(-860f, -90f));
-            _right = RoundButton(page, "right", () => { _first++; FillCarousel(); }, new Vector2(860f, -90f));
+            UiKit.Place(_carousel, new Vector2(0.5f, 0.5f), new Vector2(0f, -72f), new Vector2(1600f, 600f));
+            _left = RoundButton(page, "left", () => { _first = Mathf.Max(0, _first - 1); FillCarousel(); }, new Vector2(-860f, -72f));
+            _right = RoundButton(page, "right", () => { _first++; FillCarousel(); }, new Vector2(860f, -72f));
 
             _dotRow = new GameObject("Dots", typeof(RectTransform)).GetComponent<RectTransform>();
             _dotRow.SetParent(page, false);
-            UiKit.Place(_dotRow, new Vector2(0.5f, 0f), new Vector2(0f, 50f), new Vector2(600f, 30f));
+            UiKit.Place(_dotRow, new Vector2(0.5f, 0f), new Vector2(0f, 148f), new Vector2(600f, 30f));
             var countPill = Look.Image(page, "Count", Look.Round, Look.Hud, true);
             Look.Radius(countPill, 30f);
-            UiKit.Place(countPill.rectTransform, new Vector2(1f, 0f), new Vector2(-60f, 36f), new Vector2(220f, 64f));
+            UiKit.Place(countPill.rectTransform, new Vector2(1f, 0f), new Vector2(-60f, 50f), new Vector2(200f, 64f));
+            BuildPlayerBar(page);
             _count = Look.Text(countPill.transform, "", 30, Color.white);
             UiKit.Fill(_count.rectTransform);
         }
@@ -262,7 +282,7 @@ namespace PokretArena.Arcade
             for (int i = _carousel.childCount - 1; i >= 0; i--) Destroy(_carousel.GetChild(i).gameObject);
             var list = new List<GameCatalog.Entry>();
             foreach (var game in GameCatalog.Games)
-                if (GameCatalog.InTab(game, _tab)) list.Add(game);
+                if (GameCatalog.InTab(game, _tab) && GameCatalog.InMode(game, Session.Current)) list.Add(game);
             int pages = Mathf.Max(1, list.Count - Visible + 1);
             _first = Mathf.Clamp(_first, 0, pages - 1);
             int shown = Mathf.Min(Visible, list.Count);
@@ -297,7 +317,7 @@ namespace PokretArena.Arcade
 
         void Card(Transform parent, GameCatalog.Entry game, Vector2 position)
         {
-            var card = GlassButton(parent, game.title, () => Play(game), new Vector2(0.5f, 0.5f), position, new Vector2(370f, 580f), 32f, 0.88f);
+            var card = GlassButton(parent, game.title, () => Play(game), new Vector2(0.5f, 0.5f), position, new Vector2(370f, 560f), 32f, 0.88f);
             var button = card.GetComponent<Button>();
             button.interactable = game.Ready;
             var art = Look.Image(card.transform, "Art", Look.Round, Color.white, true);
@@ -316,7 +336,7 @@ namespace PokretArena.Arcade
             UiKit.Place(name.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -338f), new Vector2(350f, 54f));
             var line = Look.Text(card.transform, game.line, 24, new Color(0.25f, 0.42f, 0.38f), TextAnchor.MiddleCenter, false);
             UiKit.Place(line.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -394f), new Vector2(330f, 40f));
-            int best = GameCatalog.Best(game);
+            int best = Profiles.Active(0).Best(Session.RecordKey(game.scene));
             if (best > 0)
             {
                 var record = Look.Text(card.transform, $"Rekord: {best}", 22, Look.Orange);
@@ -351,7 +371,7 @@ namespace PokretArena.Arcade
             var panel = Look.Glass(page, "Settings", 36f, 0.86f);
             Look.PlaceGlass(panel, new Vector2(0.5f, 0.5f), new Vector2(0f, -70f), new Vector2(1640f, 760f));
 
-            string[] names = { "Kamera i kalibracija", "Igrači", "Zvuk i glazba", "Težina", "Jezik", "O igri" };
+            string[] names = { "Kamera i kalibracija", "Igrači", "Zvuk i glazba", "Težina i grafika", "Jezik", "O igri" };
             string[] icons = { "camera", "people", "sound", "level", "globe", "info" };
             for (int i = 0; i < names.Length; i++)
             {
@@ -458,7 +478,12 @@ namespace PokretArena.Arcade
         {
             Heading(area, "Igrači", 0f);
             InfoTile(area, "person", "1 IGRAČ", "Stani na sredinu, 2–3 m od mobitela, i digni obje ruke.", new Vector2(0f, -100f));
-            InfoTile(area, "people", "2 IGRAČA", "Sve tri igre. Stanite jedan pored drugoga, oko 1 m razmaka; svatko digne obje ruke. Igrač 1 je lijevo.", new Vector2(0f, -290f));
+            InfoTile(area, "people", "2 IGRAČA", "Stanite jedan pored drugoga, oko 1 m razmaka; svatko digne obje ruke. Igrač 1 je lijevo.", new Vector2(0f, -280f));
+            // Who is who: each player picks a profile (name, character, records).
+            _settingsP1 = Look.Pill(area, "IGRAČ 1", Color.white, () => { Profiles.NextFor(0); RefreshSettings(); }, 26, Look.Icon("person"));
+            Look.PlacePill(_settingsP1, new Vector2(0f, 1f), new Vector2(0f, -470f), new Vector2(480f, 90f));
+            _settingsP2 = Look.Pill(area, "IGRAČ 2", Color.white, () => { Profiles.NextFor(1); RefreshSettings(); }, 26, Look.Icon("person"));
+            Look.PlacePill(_settingsP2, new Vector2(0f, 1f), new Vector2(500f, -470f), new Vector2(480f, 90f));
         }
 
         void SoundSection(RectTransform area)
@@ -482,9 +507,21 @@ namespace PokretArena.Arcade
                     () => { Prefs.Difficulty = chosen; RefreshSettings(); }, 34);
                 Look.PlacePill(button, new Vector2(0f, 1f), new Vector2(level * 330f, -110f), new Vector2(310f, 110f));
             }
-            _difficultyText = Look.Text(area, "", 30, Look.Ink, TextAnchor.UpperLeft, false);
-            UiKit.Place(_difficultyText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, -260f), new Vector2(980f, 200f));
+            _difficultyText = Look.Text(area, "", 28, Look.Ink, TextAnchor.UpperLeft, false);
+            UiKit.Place(_difficultyText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, -235f), new Vector2(980f, 110f));
+            // The graphics: fewer pixels and shadows when the phone gets warm or slow.
+            Heading(area, "Grafika", -350f);
+            for (int level = 0; level < 3; level++)
+            {
+                int chosen = level;
+                var button = Look.Pill(area, GraphicsLevel.Name(level), Look.Sky, () => { GraphicsLevel.Level = chosen; RefreshSettings(); }, 30);
+                Look.PlacePill(button, new Vector2(0f, 1f), new Vector2(level * 330f, -440f), new Vector2(310f, 96f));
+            }
+            _graphicsText = Look.Text(area, "", 26, Look.Ink, TextAnchor.UpperLeft, false);
+            UiKit.Place(_graphicsText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, -550f), new Vector2(980f, 80f));
         }
+
+        Text _graphicsText;
 
         void LanguageSection(RectTransform area)
         {
@@ -527,8 +564,12 @@ namespace PokretArena.Arcade
             return tile.rectTransform;
         }
 
+        Button _settingsP1, _settingsP2;
+
         void RefreshSettings()
         {
+            if (_settingsP1 != null) UiKit.SetText(_settingsP1, $"IGRAČ 1 (lijevo): {Profiles.Active(0).name} ▸");
+            if (_settingsP2 != null) UiKit.SetText(_settingsP2, $"IGRAČ 2 (desno): {Profiles.Active(1).name} ▸");
             var tracker = PoseTracker.Instance;
             if (_cameraButton != null)
                 UiKit.SetText(_cameraButton, tracker != null ? PoseTracker.Label(tracker.Choice) : "KAMERA");
@@ -546,6 +587,9 @@ namespace PokretArena.Arcade
                     (Prefs.Difficulty == 0 ? "Sporije i manje stvari odjednom. Dobro za djecu i za početak."
                     : Prefs.Difficulty == 2 ? "Brže i više stvari odjednom. Za one koji žele pravi trening."
                     : "Za većinu igrača.");
+            if (_graphicsText != null)
+                _graphicsText.text = $"Odabrano: {GraphicsLevel.Name(GraphicsLevel.Level)}. " +
+                    (GraphicsLevel.Level == 0 ? "Najbrže: bez sjena, manje piksela." : GraphicsLevel.Level == 2 ? "Najljepše: sve sjene i oštrina." : "Sjene samo za igrače.");
         }
 
         void Calibrate()
@@ -649,78 +693,6 @@ namespace PokretArena.Arcade
             }
         }
 
-        // ---------- Profile ----------
-
-        Text _profileLevel, _profileTotal;
-        Image _profileBar;
-        readonly List<Text> _profileScores = new List<Text>();
-
-        void BuildProfile(RectTransform page)
-        {
-            var title = Look.Text(page, "PROFIL", 76, Look.Teal);
-            UiKit.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -110f), new Vector2(1000f, 90f));
-            title.gameObject.AddComponent<Outline>().effectColor = new Color(1f, 1f, 1f, 0.9f);
-            Back(page);
-            var panel = Look.Glass(page, "Profile", 36f, 0.86f);
-            Look.PlaceGlass(panel, new Vector2(0.5f, 0.5f), new Vector2(0f, -70f), new Vector2(1500f, 740f));
-
-            var avatar = Look.Image(panel.transform, "Avatar", UiKit.Circle, Look.Teal);
-            UiKit.Place(avatar.rectTransform, new Vector2(0f, 1f), new Vector2(60f, -50f), new Vector2(200f, 200f));
-            var face = Look.Image(avatar.transform, "Icon", Look.Icon("person"), Color.white);
-            UiKit.Fill(face.rectTransform, 36f);
-            var name = Look.Text(panel.transform, "IGRAČ", 60, Look.Ink, TextAnchor.UpperLeft);
-            UiKit.Place(name.rectTransform, new Vector2(0f, 1f), new Vector2(300f, -60f), new Vector2(600f, 80f));
-            var star = Look.Image(panel.transform, "Star", Look.Icon("star"), Look.Yellow);
-            UiKit.Place(star.rectTransform, new Vector2(0f, 1f), new Vector2(300f, -150f), new Vector2(56f, 56f));
-            _profileLevel = Look.Text(panel.transform, "", 40, Look.Orange, TextAnchor.MiddleLeft);
-            UiKit.Place(_profileLevel.rectTransform, new Vector2(0f, 1f), new Vector2(370f, -150f), new Vector2(400f, 56f));
-            var track = Look.Image(panel.transform, "Bar", Look.Round, new Color(0.12f, 0.42f, 0.34f, 0.15f), true);
-            Look.Radius(track, 14f);
-            UiKit.Place(track.rectTransform, new Vector2(0f, 1f), new Vector2(300f, -226f), new Vector2(560f, 28f));
-            _profileBar = Look.Image(track.transform, "Fill", Look.Round, Look.Orange, true);
-            Look.Radius(_profileBar, 14f);
-            _profileBar.rectTransform.anchorMin = Vector2.zero;
-            _profileBar.rectTransform.anchorMax = new Vector2(0.5f, 1f);
-            _profileBar.rectTransform.offsetMin = _profileBar.rectTransform.offsetMax = Vector2.zero;
-            _profileTotal = Look.Text(panel.transform, "", 26, new Color(0.25f, 0.42f, 0.38f), TextAnchor.UpperLeft, false);
-            UiKit.Place(_profileTotal.rectTransform, new Vector2(0f, 1f), new Vector2(300f, -264f), new Vector2(600f, 40f));
-
-            var heading = Look.Text(panel.transform, "REKORDI", 36, Look.Teal, TextAnchor.UpperLeft);
-            UiKit.Place(heading.rectTransform, new Vector2(0f, 1f), new Vector2(60f, -330f), new Vector2(600f, 50f));
-            var games = GameCatalog.Games;
-            for (int i = 0; i < games.Length; i++)
-            {
-                int column = i % 3, row = i / 3;
-                var cell = Look.Image(panel.transform, games[i].title, Look.Round, new Color(0.9f, 0.97f, 0.94f, 0.95f), true);
-                Look.Radius(cell, 22f);
-                UiKit.Place(cell.rectTransform, new Vector2(0f, 1f), new Vector2(60f + column * 460f, -395f - row * 100f), new Vector2(440f, 86f));
-                var thumb = Look.Image(cell.transform, "Art", Look.Round, Color.white, true);
-                Look.Radius(thumb, 18f);
-                UiKit.Place(thumb.rectTransform, new Vector2(0f, 0.5f), new Vector2(8f, 0f), new Vector2(70f, 70f));
-                thumb.gameObject.AddComponent<Mask>().showMaskGraphic = true;
-                GameArt.Make(thumb.rectTransform, games[i].art, games[i].color);
-                var label = Look.Text(cell.transform, games[i].title, 26, Look.Ink, TextAnchor.MiddleLeft);
-                UiKit.Place(label.rectTransform, new Vector2(0f, 0.5f), new Vector2(92f, 0f), new Vector2(240f, 50f));
-                var score = Look.Text(cell.transform, "", 30, Look.Orange, TextAnchor.MiddleRight);
-                UiKit.Place(score.rectTransform, new Vector2(1f, 0.5f), new Vector2(-20f, 0f), new Vector2(120f, 50f));
-                _profileScores.Add(score);
-            }
-        }
-
-        void RefreshProfile()
-        {
-            if (_profileLevel == null) return;
-            _profileLevel.text = $"Razina {GameCatalog.Level}";
-            _profileBar.rectTransform.anchorMax = new Vector2(Mathf.Max(0.04f, GameCatalog.LevelProgress), 1f);
-            int total = GameCatalog.TotalBest();
-            _profileTotal.text = $"Zbroj rekorda: {total}  ·  do iduće razine: {1000 - total % 1000}";
-            for (int i = 0; i < _profileScores.Count; i++)
-            {
-                int best = GameCatalog.Best(GameCatalog.Games[i]);
-                _profileScores[i].text = best > 0 ? best.ToString() : "–";
-            }
-        }
-
         // ---------- Shared pieces ----------
 
         void StatusBar(Transform canvas)
@@ -736,8 +708,12 @@ namespace PokretArena.Arcade
             UiKit.Place(badge.rectTransform, new Vector2(0f, 0.5f), new Vector2(10f, 0f), new Vector2(58f, 58f));
             var icon = Look.Image(badge.transform, "Icon", Look.Icon("person"), Color.white);
             UiKit.Fill(icon.rectTransform, 10f);
-            var name = Look.Text(right.transform, "IGRAČ", 28, Look.Ink, TextAnchor.MiddleLeft);
+            var name = Look.Text(right.transform, "IGRAČ", 26, Look.Ink, TextAnchor.MiddleLeft);
             UiKit.Place(name.rectTransform, new Vector2(0f, 0.5f), new Vector2(82f, 0f), new Vector2(130f, 50f));
+            name.resizeTextForBestFit = true;
+            name.resizeTextMinSize = 16;
+            name.resizeTextMaxSize = 26;
+            _statusName = name;
             var star = Look.Image(right.transform, "Star", Look.Icon("star"), Look.Yellow);
             UiKit.Place(star.rectTransform, new Vector2(0f, 0.5f), new Vector2(200f, 0f), new Vector2(40f, 40f));
             _level = Look.Text(right.transform, "", 28, Look.Orange, TextAnchor.MiddleLeft);
@@ -766,7 +742,8 @@ namespace PokretArena.Arcade
             _playerState.text = "Igrač";
             _cameraDot.color = camera ? Look.Green : new Color(0.75f, 0.8f, 0.79f);
             _playerDot.color = player ? Look.Green : new Color(0.75f, 0.8f, 0.79f);
-            _level.text = $"Raz. {GameCatalog.Level}";
+            _statusName.text = Profiles.Active(0).name;
+            _level.text = $"Raz. {Profiles.Active(0).Level}";
         }
 
         void Back(Transform page)

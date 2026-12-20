@@ -171,6 +171,90 @@ namespace PokretArena.Arcade
             return on ? saw * 0.18f : 0f;
         });
 
+        // ---------- Sounds of the newer games ----------
+
+        static AudioClip _splash, _sizzle, _kick, _click, _whistle, _chime, _fanfare, _stream, _bubbling;
+
+        /// <summary>A paddle in water or a raft hitting a wave.</summary>
+        public static AudioClip Splash => _splash != null ? _splash : _splash = Sfx.Make("Splash", 0.6f, (t, n) =>
+            n.Smooth(Mathf.Lerp(0.6f, 0.15f, t / 0.6f)) * 1.1f * Mathf.Clamp01(t * 40f) * Mathf.Exp(-t * 6f)
+            + Mathf.Sin(t * Tau * Mathf.Lerp(700f, 300f, t * 2f)) * 0.08f * Mathf.Exp(-t * 12f));
+
+        /// <summary>A foot in the lava: a hiss.</summary>
+        public static AudioClip Sizzle => _sizzle != null ? _sizzle : _sizzle = Sfx.Make("Sizzle", 0.9f, (t, n) =>
+            n.Next() * 0.3f * Mathf.Clamp01(t * 30f) * Mathf.Exp(-t * 3f) * (0.7f + 0.3f * Mathf.Sin(t * Tau * 31f)));
+
+        /// <summary>A foot on a ball.</summary>
+        public static AudioClip Kick => _kick != null ? _kick : _kick = Sfx.Make("Kick", 0.3f, (t, n) =>
+            (Mathf.Sin(t * Tau * Mathf.Lerp(220f, 70f, t * 5f)) + n.Smooth(0.6f) * 0.9f * Mathf.Exp(-t * 80f)) * Mathf.Exp(-t * 14f));
+
+        /// <summary>A light ball on a bat or a table.</summary>
+        public static AudioClip Click => _click != null ? _click : _click = Sfx.Make("Click", 0.08f, (t, n) =>
+            (Mathf.Sin(t * Tau * 2100f) * 0.5f + n.Next() * 0.3f) * Mathf.Exp(-t * 70f));
+
+        /// <summary>A referee's whistle.</summary>
+        public static AudioClip Whistle => _whistle != null ? _whistle : _whistle = Sfx.Make("Whistle", 0.6f, (t, n) =>
+            Mathf.Sin(t * Tau * (2600f + Mathf.Sin(t * Tau * 38f) * 120f)) * 0.3f * Mathf.Clamp01(t * 40f) * Mathf.Clamp01((0.6f - t) * 20f));
+
+        /// <summary>A bright bell tone, for a pad that lights up.</summary>
+        public static AudioClip Chime => _chime != null ? _chime : _chime = Sfx.Make("Chime", 0.5f, (t, n) =>
+            (Mathf.Sin(t * Tau * 1568f) + Mathf.Sin(t * Tau * 2349f) * 0.4f) * 0.3f * Mathf.Exp(-t * 7f));
+
+        /// <summary>The winner's fanfare: a rising brass line and a held chord.</summary>
+        public static AudioClip Fanfare => _fanfare != null ? _fanfare : _fanfare = Sfx.Make("Fanfare", 2f, (t, n) =>
+        {
+            float saw(float f) => Mathf.Repeat(t * f, 1f) * 2f - 1f;
+            float[] notes = { 392f, 523f, 659f, 784f };
+            int i = Mathf.Min((int)(t / 0.14f), 3);
+            float local = t - i * 0.14f;
+            float line = saw(notes[i]) * 0.14f * Mathf.Clamp01(local * 60f) * (i < 3 ? Mathf.Exp(-local * 6f) : Mathf.Exp(-local * 1.4f));
+            float chord = t > 0.42f ? (saw(523f) + saw(659f) * 0.8f + saw(392f) * 0.7f) * 0.06f * Mathf.Exp(-(t - 0.42f) * 1.5f) : 0f;
+            return line + chord;
+        });
+
+        /// <summary>A river under the raft: a soft rushing loop.</summary>
+        public static AudioClip Stream => _stream != null ? _stream : _stream = Sfx.Make("Stream", 4f, (t, n) =>
+            n.Smooth(0.25f) * 0.35f * (0.8f + 0.2f * Mathf.Sin(t * Tau * 0.5f)) * Mathf.Clamp01(Mathf.Min(t, 4f - t) * 20f));
+
+        /// <summary>Lava: slow deep bubbles.</summary>
+        public static AudioClip Bubbling => _bubbling != null ? _bubbling : _bubbling = Sfx.Make("Bubbling", 4f, (t, n) =>
+        {
+            float bubble = 0f;
+            for (int i = 0; i < 6; i++)
+            {
+                float start = i * 0.66f + (i % 2) * 0.21f, local = t - start;
+                if (local > 0f && local < 0.25f) bubble += Mathf.Sin(local * Tau * Mathf.Lerp(90f, 160f, local * 4f)) * Mathf.Exp(-local * 14f) * 0.5f;
+            }
+            return bubble + n.Smooth(0.05f) * 0.25f;
+        });
+
+        static AudioSource _ambienceSource;
+
+        /// <summary>A loop under a game (water, lava); null or 0 stops it. Follows the music setting.</summary>
+        public static void Ambience(AudioClip clip, float volume)
+        {
+            if (_ambienceSource == null)
+            {
+                if (clip == null || volume <= 0f) return;
+                var holder = new GameObject("Ambience");
+                _ambienceSource = holder.AddComponent<AudioSource>();
+                _ambienceSource.loop = true;
+                _ambienceSource.playOnAwake = false;
+            }
+            if (clip == null || volume <= 0f)
+            {
+                _ambienceSource.Stop();
+                return;
+            }
+            if (_ambienceSource.clip != clip)
+            {
+                _ambienceSource.Stop();
+                _ambienceSource.clip = clip;
+            }
+            _ambienceSource.volume = Prefs.Music ? volume : 0f;
+            if (!_ambienceSource.isPlaying) _ambienceSource.Play();
+        }
+
         static AudioSource _crowdSource;
 
         /// <summary>The crowd murmur under a game; 0 stops it. Follows the music setting.</summary>

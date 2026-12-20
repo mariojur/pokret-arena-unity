@@ -116,12 +116,13 @@ namespace PokretArena.EditorTools
         }
 
         /// <summary>Attaches a hair model that uses the same skeleton.</summary>
-        public static void AddHair(GameObject character, string modelPath, Material material)
+        public static SkinnedMeshRenderer AddHair(GameObject character, string modelPath, Material material)
         {
             var body = character.GetComponentsInChildren<SkinnedMeshRenderer>().First();
             var hair = AssetDatabase.LoadAssetAtPath<GameObject>(modelPath).GetComponentInChildren<SkinnedMeshRenderer>();
             var added = AddSkinned(body, hair.sharedMesh, hair.name, material);
             added.bones = hair.bones.Select(bone => body.bones.First(b => b.name == bone.name)).ToArray();
+            return added;
         }
 
         static SkinnedMeshRenderer AddSkinned(SkinnedMeshRenderer body, Mesh mesh, string name, Material material)

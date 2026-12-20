@@ -5,8 +5,10 @@ using UnityEngine;
 namespace PokretArena.Arcade
 {
     /// <summary>
-    /// Ritam poza: glowing figures in poses glide towards the player and land on the beat of the music.
-    /// The player takes each pose as its figure lands on them. Closer is more points; a run of good poses multiplies.
+    /// Ples: dancers showing poses glide towards the players and land on the beat of the music. The players take
+    /// each pose as it lands. Closer is more points; a run of good poses multiplies. For two it is a dance battle:
+    /// both dance the same poses, judged each on their own, and later in the song some poses are a SOLO for one
+    /// player, worth double.
     /// </summary>
     public sealed class RhythmGame : ArcadeGame, IBotGame, IMultiBot
     {
@@ -37,11 +39,15 @@ namespace PokretArena.Arcade
             public PoseCharacter person;
             public Vector3[] target;
             public string name;
-            public float arrive, best;
+            public float arrive;
+            public readonly float[] best = new float[2];
             public bool judged;
+            /// <summary>-1 for both players; 0 or 1 for a solo.</summary>
+            public int solo = -1;
         }
 
-        protected override string Title => "RITAM POZA";
+        protected override string Title => "PLESNI DVOBOJ";
+        protected override bool TwoPlayers => true;
         protected override bool HandsUpIsAMove => true;
         protected override bool HandsUpWanted
         {
@@ -53,7 +59,7 @@ namespace PokretArena.Arcade
             }
         }
         protected override string HowTo =>
-            "Prozirne figure dolaze u ritmu glazbe.\nKad figura stigne do tebe, budi u istoj pozi!\nŠto točnije, to više bodova.";
+            "Plesači dolaze u ritmu glazbe.\nKad plesač stigne do tebe, budi u istoj pozi! Što točnije, to više bodova.\nU dvoje: dvoboj, a SOLO poza vrijedi duplo.";
         protected override Color Accent => UI.Look.Berry;
         protected override Color[] HandColors => new[] { Mine, Mine };
         protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Garden);
@@ -64,7 +70,8 @@ namespace PokretArena.Arcade
         readonly List<Ghost> _ghosts = new List<Ghost>();
         /// <summary>Real people who show the coming poses, beside the player (built into the scene by the editor).</summary>
         readonly List<PoseCharacter> _dancers = new List<PoseCharacter>();
-        const float DancerX = 1.25f;
+        float DancerX => PlayerCount > 1 ? 0f : 1.25f;
+        const float PairX = 1.1f;
 
         void Release(Ghost g)
         {
@@ -79,7 +86,9 @@ namespace PokretArena.Arcade
         double _musicStart;
         float _nextBeat;
         int _planned, _lastBeat = -1;
-        float _centre;
+        readonly float[] _centres = new float[2];
+        int _soloTurn;
+        public readonly int[] GoodBy = new int[2];
         Transform _floorRing;
         Material _floorRingMaterial;
 
@@ -98,9 +107,12 @@ namespace PokretArena.Arcade
                 person.gameObject.SetActive(false);
                 _dancers.Add(person);
             }
-            Avatar.colourBones = true;
-            Avatar.bodyColor = Mine;
-            Avatar.shirtColor = Mine;
+            foreach (var avatar in new[] { Avatar, Avatar2 })
+            {
+                if (avatar == null) continue;
+                avatar.colourBones = true;
+                avatar.bodyColor = Mine;
+            }
             _floorRingMaterial = Neon.Additive(UI.Look.Orange, 1f, Texture2D.whiteTexture);
             _floorRing = Neon.Shape("Beat Ring", Neon.ThinRing, _floorRingMaterial, transform).transform;
             _floorRing.rotation = Quaternion.Euler(90f, 0f, 0f);
@@ -112,8 +124,10 @@ namespace PokretArena.Arcade
             foreach (var g in _ghosts) Release(g);
             _ghosts.Clear();
             Judged = Good = 0;
+            GoodBy[0] = GoodBy[1] = 0;
             FitSum = 0f;
             _planned = 0;
+            _soloTurn = 0;
             _musicStart = ArcadeSfx.MusicTime;
             float beat = ArcadeSfx.Beat;
             // The first pose lands on a beat a few seconds from now.
@@ -122,8 +136,15 @@ namespace PokretArena.Arcade
 
         protected override void OnAnyFrame(float dt)
         {
-            if (Body.Visible) _centre = Mathf.Lerp(_centre, Body.Hips.x, 1f - Mathf.Exp(-dt / 0.8f));
-            Avatar.offset = new Vector3(-_centre, 0f, 0f);
+            bool two = PlayerCount > 1;
+            for (int p = 0; p < (two ? 2 : 1); p++)
+            {
+                var body = BodyOf(p);
+                if (body == null || AvatarOf(p) == null) continue;
+                if (body.Visible) _centres[p] = Mathf.Lerp(_centres[p], body.Hips.x, 1f - Mathf.Exp(-dt / 0.8f));
+                // Alone in the middle; for two side by side with the dancer between them.
+                AvatarOf(p).offset = new Vector3((two ? (p == 0 ? -PairX : PairX) : 0f) - _centres[p], 0f, 0f);
+            }
 
             // The stage and the ring on the floor pulse with the music.
             float beat = ArcadeSfx.Beat;
@@ -142,7 +163,7 @@ namespace PokretArena.Arcade
         protected override void OnPlay(float dt)
         {
             float now = Now, beat = ArcadeSfx.Beat;
-            float progress = Mathf.Clamp01(PlayTime / RoundSeconds);
+            float progress = Mathf.Clamp01(PlayTime / RoundLength);
             while (_nextBeat - now < Lead)
             {
                 Spawn(_nextBeat, progress);
@@ -157,21 +178,27 @@ namespace PokretArena.Arcade
                 // Eases in, so the figure slows down as it lands.
                 float z = Mathf.Lerp(StartZ, 0.05f, 1f - (1f - k) * (1f - k));
                 g.root.position = new Vector3(0f, 0f, z);
+                g.root.gameObject.SetActive(PlayerCount < 2 || g.person == null);
                 if (g.person != null)
                 {
                     // A real person beside the player walks the pose in; green or red once judged.
                     g.person.offset = new Vector3(DancerX, 0f, z);
-                    g.person.tint = g.judged ? (g.best >= 0.6f ? Right : Wrong) : Color.clear;
+                    g.person.tint = g.judged ? (BestOf(g) >= 0.6f ? Right : Wrong) : g.solo >= 0 ? UI.PlayersView.Colors[g.solo] * 0.6f : Color.clear;
                 }
                 float glow = left > 0f ? Mathf.Lerp(0.9f, 1.5f, k) : Mathf.Max(0f, 1.5f + left * 4f);
                 // See-through pink, clearer as it lands; green or red once judged.
-                var tint = g.judged ? (g.best >= 0.6f ? Right : Wrong) : Ghostly;
+                var tint = g.judged ? (BestOf(g) >= 0.6f ? Right : Wrong) : Ghostly;
                 tint.a = Mathf.Clamp01(glow * 0.45f);
                 if (g.material != null) g.material.SetColor("_BaseColor", tint);
 
                 bool near = Mathf.Abs(left) < 0.6f;
                 if (!g.judged && Mathf.Abs(left) < 0.3f)
-                    g.best = Mathf.Max(g.best, WallShape.Fit(Body, g.target, _centre, near ? ColourBone : null));
+                    for (int p = 0; p < PlayerCount; p++)
+                    {
+                        if (g.solo >= 0 && g.solo != p) continue;
+                        int player = p;
+                        g.best[p] = Mathf.Max(g.best[p], WallShape.Fit(BodyOf(p), g.target, _centres[p], near ? (bone, inside) => ColourBone(player, bone, inside) : null));
+                    }
                 if (!g.judged && left < -0.18f) Judge(g);
                 if (left < -0.45f)
                 {
@@ -181,10 +208,19 @@ namespace PokretArena.Arcade
             }
             bool anyNear = false;
             foreach (var g in _ghosts) anyNear |= Mathf.Abs(g.arrive - now) < 0.6f;
-            if (!anyNear) for (int b = 0; b < PlayerAvatar.BoneCount; b++) Avatar.SetBoneColor(b, Mine);
+            if (!anyNear) ResetBones();
         }
 
-        void ColourBone(int bone, int inside) => Avatar.SetBoneColor(bone, inside == 3 ? Right : inside >= 2 ? Nearly : Wrong, 2.6f);
+        float BestOf(Ghost g) => PlayerCount > 1 ? Mathf.Max(g.best[0], g.best[1]) : g.best[0];
+
+        void ResetBones()
+        {
+            for (int p = 0; p < PlayerCount; p++)
+                if (AvatarOf(p) != null)
+                    for (int b = 0; b < PlayerAvatar.BoneCount; b++) AvatarOf(p).SetBoneColor(b, Mine);
+        }
+
+        void ColourBone(int player, int bone, int inside) => AvatarOf(player).SetBoneColor(bone, inside == 3 ? Right : inside >= 2 ? Nearly : Wrong, 2.6f);
 
         void Spawn(float arrive, float progress)
         {
@@ -193,6 +229,12 @@ namespace PokretArena.Arcade
             while (_planned < 3 && (move.leftThigh > 30f || move.rightThigh > 30f || move.name == "ČUČANJ"));
             _planned++;
             var g = new Ghost { arrive = arrive, name = move.name, target = move.Joints() };
+            // The battle: later in the song every third pose is a solo, the players taking turns.
+            if (PlayerCount > 1 && progress > 0.3f && _planned % 3 == 0)
+            {
+                g.solo = _soloTurn;
+                _soloTurn = 1 - _soloTurn;
+            }
             g.root = new GameObject("Pose " + move.name).transform;
             g.root.SetParent(transform, false);
             if (_dancers.Count > 0)
@@ -229,41 +271,54 @@ namespace PokretArena.Arcade
         void Judge(Ghost g)
         {
             g.judged = true;
-            Pose.PoseRecorder.Action(g.best >= 0.5f ? "pose-fit" : "pose-miss");
-            Judged++;
-            FitSum += g.best;
+            for (int p = 0; p < PlayerCount; p++)
+                if (g.solo < 0 || g.solo == p) Judge(g, p);
+            FileLog.Write($"[Rhythm] {g.name}{(g.solo >= 0 ? $" solo P{g.solo + 1}" : "")}: fit {g.best[0]:0.00}{(PlayerCount > 1 ? $" / {g.best[1]:0.00}" : "")}");
+        }
+
+        void Judge(Ghost g, int p)
+        {
+            float best = g.best[p];
+            Pose.PoseRecorder.Action(best >= 0.5f ? "pose-fit" : "pose-miss");
+            if (p == 0)
+            {
+                Judged++;
+                FitSum += best;
+            }
             int points;
             string text;
             Color color;
-            if (g.best >= 0.8f) { points = 100; text = "SAVRŠENO"; color = Right; }
-            else if (g.best >= 0.62f) { points = 60; text = "DOBRO"; color = Nearly; }
-            else if (g.best >= 0.45f) { points = 20; text = "SKORO"; color = UI.Look.Orange; }
+            if (best >= 0.8f) { points = 100; text = "SAVRŠENO"; color = Right; }
+            else if (best >= 0.62f) { points = 60; text = "DOBRO"; color = Nearly; }
+            else if (best >= 0.45f) { points = 20; text = "SKORO"; color = UI.Look.Orange; }
             else { points = 0; text = "PROMAŠAJ"; color = Wrong; }
-            Vector3 at = new Vector3(0f, 1.95f, 0.2f);
+            bool two = PlayerCount > 1;
+            if (g.solo >= 0) { points *= 2; text = "SOLO " + text; }
+            Vector3 at = new Vector3(two ? (p == 0 ? -PairX : PairX) : 0f, 1.95f, 0.2f);
             if (points >= 60)
             {
-                Good++;
-                AddCombo();
-                int multiplier = 1 + Mathf.Min(Combo / 4, 3);
-                AddScore(points * multiplier, at, color, multiplier > 1 ? $"{text} x{multiplier}" : $"{text} +{points}");
-                Burst(at + Vector3.down * 0.8f, color, 40, 3f);
-                ArcadeSfx.Play(g.best >= 0.8f ? ArcadeSfx.Combo : ArcadeSfx.Pop, 0.6f);
+                if (p == 0) Good++;
+                GoodBy[p]++;
+                AddCombo(p);
+                int multiplier = 1 + Mathf.Min(ComboOf(p) / 4, 3);
+                AddScore(p, points * multiplier, at, color, multiplier > 1 ? $"{text} x{multiplier}" : $"{text} +{points}");
+                Burst(at + Vector3.down * 0.8f, two ? UI.PlayersView.Colors[p] : color, 40, 3f);
+                ArcadeSfx.Play(best >= 0.8f ? ArcadeSfx.Combo : ArcadeSfx.Pop, 0.6f);
             }
             else
             {
-                BreakCombo();
-                if (points > 0) AddScore(points, at, color, $"{text} +{points}");
+                BreakCombo(p);
+                if (points > 0) AddScore(p, points, at, color, $"{text} +{points}");
                 else Popup(text, at, color, 64);
                 if (points == 0) ArcadeSfx.Play(ArcadeSfx.Bad, 0.4f);
             }
-            FileLog.Write($"[Rhythm] {g.name}: fit {g.best:0.00}");
         }
 
         protected override void OnRoundEnd()
         {
             foreach (var g in _ghosts) Release(g);
             _ghosts.Clear();
-            for (int b = 0; b < PlayerAvatar.BoneCount; b++) Avatar.SetBoneColor(b, Mine);
+            ResetBones();
         }
 
         public Vector3? BotHand(int side) => null;
@@ -272,18 +327,20 @@ namespace PokretArena.Arcade
 
         public void Drive(PoseSimulator[] simulators)
         {
-            var simulator = simulators[0];
             float now = Now;
             Ghost next = null;
             foreach (var g in _ghosts)
                 if (!g.judged && (next == null || g.arrive < next.arrive)) next = g;
-            if (next != null && next.arrive - now < 0.5f) WallShape.Simulate(simulator, next.target);
+            if (next == null || next.arrive - now >= 0.5f) return;
+            for (int p = 0; p < simulators.Length; p++) WallShape.Simulate(simulators[p], next.target);
         }
 
         public bool TestPassed(out string summary)
         {
-            summary = $"poses {Judged}, good {Good}, average fit {(Judged > 0 ? FitSum / Judged : 0f):0.00}, best combo {BestCombo}";
-            return Judged >= 6 && Good >= Judged * 0.6f;
+            summary = $"players {PlayerCount}: poses {Judged}, good {GoodBy[0]}/{GoodBy[1]}, average fit {(Judged > 0 ? FitSum / Judged : 0f):0.00}, best combo {BestCombo}";
+            bool ok = Judged >= 6 && Good >= Judged * 0.6f;
+            if (PlayerCount > 1) ok &= GoodBy[1] >= Judged * 0.5f;
+            return ok;
         }
     }
 }
