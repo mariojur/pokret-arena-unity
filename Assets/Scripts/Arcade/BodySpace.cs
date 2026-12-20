@@ -29,6 +29,9 @@ namespace PokretArena.Arcade
 
         readonly Vector3[] _joints = new Vector3[PoseTracker.LandmarkCount];
         readonly Vector3[] _previous = new Vector3[PoseTracker.LandmarkCount];
+        readonly Vector3[] _shown = new Vector3[PoseTracker.LandmarkCount];
+        readonly float[] _seen = new float[PoseTracker.LandmarkCount];
+        bool _hasShown;
         static readonly int[] LeftArm = { 13, 15, 17, 19, 21 }, RightArm = { 14, 16, 18, 20, 22 };
         readonly Vector3[] _handSpeed = new Vector3[2];
         readonly Vector3[] _handPrevious = new Vector3[2];
@@ -48,6 +51,13 @@ namespace PokretArena.Arcade
         public float FrameTime { get; private set; } = 1f / 30f;
 
         public Vector3 Joint(int index) => _joints[index];
+        /// <summary>
+        /// The joint for drawing: tracking gives 25-30 results a second, the screen shows 60 frames, so this glides
+        /// to each new result in about a third of a tracking frame (about 10 ms of lag) instead of stepping.
+        /// </summary>
+        public Vector3 Shown(int index) => _shown[index];
+        /// <summary>How sure the tracker is of a joint, 0 to 1 (held-back outliers count as unsure).</summary>
+        public float Seen(int index) => _seen[index];
         /// <summary>The player's left (0) or right (1) hand, a little beyond the wrist towards the fingers.</summary>
         public Vector3 Hand(int side) => _hand[side];
         public Vector3 HandPrevious(int side) => _handPrevious[side];
@@ -106,6 +116,20 @@ namespace PokretArena.Arcade
             Visible = seen;
             _visibleWeight = Mathf.MoveTowards(_visibleWeight, seen ? 1f : 0f, Time.deltaTime * 4f);
             if (seen && tracker.ResultId != _lastResult) Read(tracker);
+            Glide();
+        }
+
+        void Glide()
+        {
+            if (Frame == 0) return;
+            float k = 1f - Mathf.Exp(-Time.deltaTime / Mathf.Max(0.012f, FrameTime * 0.3f));
+            for (int i = 0; i < _shown.Length; i++)
+            {
+                // A jump of more than half a metre (a new player, a lost and found joint) is shown at once.
+                if (!_hasShown || (_shown[i] - _joints[i]).sqrMagnitude > 0.25f) _shown[i] = _joints[i];
+                else _shown[i] = Vector3.Lerp(_shown[i], _joints[i], k);
+            }
+            _hasShown = true;
         }
 
         void Read(PoseTracker tracker)
@@ -146,6 +170,7 @@ namespace PokretArena.Arcade
                 // Mirror: the picture shows the player's right on its left, the world shows it on the right.
                 // The tracker has already smoothed the joints (One Euro) and held outliers back, so they are used as they are.
                 _previous[i] = _joints[i];
+                _seen[i] = seenAt[i];
                 _joints[i] = new Vector3((0.5f - p[i].x) * aspect * _scale, HipHeight + (_baseHipY - p[i].y) * _scale, 0f);
             }
             // The arms also get depth: how far each hand and elbow is in front of its shoulder (MediaPipe's guess, in metres),

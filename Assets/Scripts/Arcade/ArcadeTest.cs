@@ -71,7 +71,9 @@ namespace PokretArena.Arcade
                 tracker.TestShuffle = true;
             }
             ArcadeGame.AutoStart = !twoPlayers;
-            ArcadeGame.RoundOverride = Round;
+            // Sprint runs three races (two heats and a final), each with its start: it needs longer.
+            float round = scene == "Sprint" ? 90f : Round;
+            ArcadeGame.RoundOverride = round;
             SceneManager.LoadScene(scene);
             yield return null;
             yield return null;
@@ -88,9 +90,13 @@ namespace PokretArena.Arcade
             float start = Time.realtimeSinceStartup;
             bool shot1 = false, shot2 = false;
             string shown = "";
+            PoseCharacter[] characters = null;
+            int characterFrames = 0, jerks = 0, offFloor = 0;
+            float biggestStep = 0f, lowestGap = 0f, highestGap = 0f;
+            bool roundSeen = false;
             int shownCount = 0;
             int reorders = tracker.People.Reorders, checkedFrames = 0, wrongFrames = 0;
-            while (!game.Finished && Time.realtimeSinceStartup - start < Round + 20f)
+            while (!game.Finished && Time.realtimeSinceStartup - start < round + 20f)
             {
                 if (idle) { }
                 else if (game is IMultiBot multi) multi.Drive(simulators);
@@ -104,6 +110,23 @@ namespace PokretArena.Arcade
                     float expected0 = -simulator.BodyX * BotDriver.SimulatedScale, expected1 = -extra.BodyX * BotDriver.SimulatedScale;
                     var b0 = BodySpace.Instance; var b1 = BodySpace.Second;
                     if (Mathf.Abs(b0.Hips.x - expected0) > Mathf.Abs(b0.Hips.x - expected1) || Mathf.Abs(b1.Hips.x - expected1) > Mathf.Abs(b1.Hips.x - expected0)) wrongFrames++;
+                }
+                // Slot exchanges count from the round's start (the order is fixed once, as the round begins).
+                if (game.Playing && !roundSeen) { roundSeen = true; reorders = tracker.People.Reorders; }
+                // The characters copying the players: no jerks, feet on the floor.
+                if (game.Playing)
+                {
+                    characters ??= FindObjectsByType<PoseCharacter>(FindObjectsSortMode.None);
+                    foreach (var character in characters)
+                    {
+                        if (character == null || !character.isActiveAndEnabled) continue;
+                        characterFrames++;
+                        biggestStep = Mathf.Max(biggestStep, character.BoneStep);
+                        if (character.BoneStep > 60f) jerks++;
+                        if (Mathf.Abs(character.FloorGap) > 0.08f) offFloor++;
+                        lowestGap = Mathf.Min(lowestGap, character.FloorGap);
+                        highestGap = Mathf.Max(highestGap, character.FloorGap);
+                    }
                 }
                 float t = Time.realtimeSinceStartup - start;
                 if (!shot1 && t > 9f)
@@ -141,6 +164,9 @@ namespace PokretArena.Arcade
                 Check("players keep their identity", wrongFrames <= checkedFrames / 50 && tracker.People.Reorders == reorders,
                     $"wrong in {wrongFrames} of {checkedFrames} frames, slot exchanges during the round {tracker.People.Reorders - reorders}, outlier joints held {tracker.People.People[0].Rejected}/{tracker.People.People[1].Rejected}");
             }
+            if (characterFrames > 0)
+                Check("characters move smoothly", jerks <= characterFrames / 200 && offFloor <= characterFrames / 10,
+                    $"biggest bone turn in one frame {biggestStep:0}°, jerks over 60° {jerks}, feet off the floor in {offFloor} of {characterFrames} frames (gap {lowestGap:0.00} to {highestGap:0.00} m)");
             Check("people have their bodies", !shown.Contains("MISSING"), shown.Length > 0 ? shown : "no people in the scene");
             Check("no errors", _errors == 0, _errors == 0 ? "none" : $"{_errors}: {_firstError}");
             float fps = _frames / Mathf.Max(_seconds, 0.01f);

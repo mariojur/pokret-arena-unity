@@ -131,11 +131,13 @@ namespace PokretArena.Arcade
                 if (Time.time >= _endAt) { _endAt = -1f; FinishRound(); }
                 return;
             }
+            UpdateBouts();
+            bool resting = Resting;
             for (int p = 0; p < 2; p++)
             {
                 var body = BodyOf(p);
                 if (!body.Visible) continue;
-                for (int side = 0; side < 2; side++) TryThrow(p, side, body);
+                for (int side = 0; side < 2; side++) TryThrow(p, side, body, resting);
             }
         }
 
@@ -150,7 +152,7 @@ namespace PokretArena.Arcade
             return true;
         }
 
-        void TryThrow(int p, int side, BodySpace body)
+        void TryThrow(int p, int side, BodySpace body, bool resting)
         {
             int k = p * 2 + side;
             Vector3 hand = body.Hand(side);
@@ -164,7 +166,7 @@ namespace PokretArena.Arcade
             }
             bool straight = forward > StraightSpeed;
             bool hook = across > HookSpeed;
-            if (!raised || (!straight && !hook)) return;
+            if (!raised || (!straight && !hook) || resting) return;
             _handReady[k] = false;
             _handThrownAt[k] = Time.time;
             _thrown[p]++;
@@ -189,6 +191,7 @@ namespace PokretArena.Arcade
                 outcome = "dodged";
                 AddScore(q, 5, at + Vector3.up * 0.3f, PlayersView.Colors[q], duck ? "ČUČANJ! +5" : "IZMAK! +5");
                 ArcadeSfx.Play(ArcadeSfx.Whoosh, 0.6f, 1.2f);
+                _chain[p] = 0;
             }
             else if (block)
             {
@@ -197,6 +200,7 @@ namespace PokretArena.Arcade
                 AddScore(q, 5, at + Vector3.up * 0.3f, PlayersView.Colors[q], "BLOK! +5");
                 ArcadeSfx.Play(ArcadeSfx.Thud, 0.7f, 1.3f);
                 Flash(q, new Color(0.4f, 0.7f, 1f, 0.5f));
+                _chain[p] = 0;
             }
             else
             {
@@ -205,7 +209,10 @@ namespace PokretArena.Arcade
                 int points = head ? 15 : 10;
                 AddScore(p, points, at, PlayersView.Colors[p], head ? $"GLAVA! +{points}" : $"TIJELO! +{points}");
                 _energy[q] = Mathf.Max(0f, _energy[q] - (head ? HeadDamage : BodyDamage));
-                ArcadeSfx.Play(ArcadeSfx.Hit, 0.9f, Random.Range(0.95f, 1.1f));
+                Landed(p, side, speed, at, PlayersView.Colors[p]);
+                var sound = !head ? ArcadeSfx.BodyShot : kind == "hook" ? ArcadeSfx.Hook : side == 0 ? ArcadeSfx.Jab : ArcadeSfx.Cross;
+                ArcadeSfx.Play(sound, 0.9f, Random.Range(0.95f, 1.1f));
+                if (head && _chain[p] < 2) ArcadeSfx.Play(ArcadeSfx.Cheer, 0.25f);
                 Burst(at, PlayersView.Colors[p], 24, 3f, 0.06f);
                 Flash(q, new Color(1f, 0.25f, 0.2f, 0.6f));
                 Shake(0.04f);
@@ -213,9 +220,13 @@ namespace PokretArena.Arcade
                 {
                     _knockOut = p;
                     AddScore(p, 100, at + Vector3.up * 0.4f, Look.Yellow, "K.O.! +100");
-                    ShowBanner($"K.O.! IGRAČ {p + 1}", Look.Orange, 2f);
-                    ArcadeSfx.Play(ArcadeSfx.Combo, 0.9f);
-                    _endAt = Time.time + 2f;
+                    ShowBanner($"K.O.! POBJEDNIK: IGRAČ {p + 1}", PlayersView.Colors[p], 2.5f);
+                    ArcadeSfx.Play(ArcadeSfx.Sting, 0.8f);
+                    ArcadeSfx.Play(ArcadeSfx.Cheer, 1f);
+                    ArcadeSfx.Play(ArcadeSfx.Bells, 0.7f);
+                    Burst(at + Vector3.up * 0.5f, Look.Yellow, 60, 4f, 0.08f);
+                    _finale = true;
+                    _endAt = Time.time + 2.5f;
                 }
             }
             FileLog.Write($"[Box] P{p + 1} {(side == 0 ? "left" : "right")} {kind} {speed:0.0} m/s to the {(head ? "head" : "body")}: {outcome} " +
@@ -238,8 +249,8 @@ namespace PokretArena.Arcade
         protected override int Winner()
         {
             if (!Versus) return base.Winner();
-            if (_knockOut >= 0) return _knockOut;
-            if (PlayerScores[0] != PlayerScores[1]) return PlayerScores[0] > PlayerScores[1] ? 0 : 1;
+            int winner = MatchWinner();
+            if (winner >= 0) return winner;
             if (Mathf.Abs(_energy[0] - _energy[1]) > 0.01f) return _energy[0] > _energy[1] ? 0 : 1;
             return -1;
         }
@@ -247,9 +258,10 @@ namespace PokretArena.Arcade
         protected override string TwoPlayerResult()
         {
             int winner = Winner();
-            string how = _knockOut >= 0 ? " (K.O.)" : "";
-            return (winner < 0 ? "NERIJEŠENO!" : $"POBJEDA: IGRAČ {winner + 1}!{how}") +
-                $"|Igrač 1: {PlayerScores[0]} (pogodaka {_hits[0]}, blokova {_blocks[0]}, izmaka {_dodges[0]})\nIgrač 2: {PlayerScores[1]} (pogodaka {_hits[1]}, blokova {_blocks[1]}, izmaka {_dodges[1]})";
+            string how = _knockOut >= 0 ? "K.O." : $"runde {_boutsWon[0]}:{_boutsWon[1]}";
+            return (winner < 0 ? $"NERIJEŠENO ({how})" : $"IGRAČ {winner + 1} POBJEĐUJE ({how})") +
+                $"|Igrač 1: {PlayerScores[0]} bodova · pogodaka {_hits[0]}, blokova {_blocks[0]}, izmaka {_dodges[0]}\n{MatchStats(0)}" +
+                $"\nIgrač 2: {PlayerScores[1]} bodova · pogodaka {_hits[1]}, blokova {_blocks[1]}, izmaka {_dodges[1]}\n{MatchStats(1)}";
         }
 
         // ---------- The simulated boxers: they take turns; the other guards, slips, or takes the punch ----------
@@ -294,6 +306,7 @@ namespace PokretArena.Arcade
         {
             summary = $"match: P1 {PlayerScores[0]} pts (hits {_hits[0]}/{_thrown[0]}, blocks {_blocks[0]}, dodges {_dodges[0]}, energy {_energy[0]:0.00}), " +
                 $"P2 {PlayerScores[1]} pts (hits {_hits[1]}/{_thrown[1]}, blocks {_blocks[1]}, dodges {_dodges[1]}, energy {_energy[1]:0.00}), winner {Winner() + 1}, K.O. {_knockOut + 1}";
+            summary += $", rounds {_boutsWon[0]}:{_boutsWon[1]}, round reached {_bout + 1}";
             return _hits[0] + _hits[1] > 2 && _blocks[0] + _blocks[1] > 0 && _dodges[0] + _dodges[1] > 0;
         }
     }

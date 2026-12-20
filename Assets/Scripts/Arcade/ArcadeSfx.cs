@@ -82,7 +82,120 @@ namespace PokretArena.Arcade
             });
         }
 
-        public static void Play(AudioClip clip, float volume = 1f, float pitch = 1f) => Sfx.Play(clip, volume, pitch);
+        // ---------- Arena sounds (all made here, nothing recorded or copied) ----------
+
+        static AudioClip _bell, _bells, _gun, _cheer, _crowd, _jab, _cross, _hook, _body, _sting, _horn;
+
+        /// <summary>One strike of a boxing bell: a bright metal ring with uneven overtones.</summary>
+        public static AudioClip Bell => _bell != null ? _bell : _bell = Sfx.Make("Bell", 2.2f, (t, n) => BellStrike(t));
+        /// <summary>Three quick strikes: the end of a round.</summary>
+        public static AudioClip Bells => _bells != null ? _bells : _bells = Sfx.Make("Bells", 2.8f, (t, n) =>
+            BellStrike(t) + (t > 0.32f ? BellStrike(t - 0.32f) : 0f) + (t > 0.64f ? BellStrike(t - 0.64f) : 0f));
+
+        static float BellStrike(float t)
+        {
+            const float f = 830f;
+            float ring = Mathf.Sin(t * Tau * f) * Mathf.Exp(-t * 1.6f) + Mathf.Sin(t * Tau * f * 2.76f) * 0.5f * Mathf.Exp(-t * 3f)
+                + Mathf.Sin(t * Tau * f * 5.4f) * 0.25f * Mathf.Exp(-t * 6f) + Mathf.Sin(t * Tau * f * 8.93f) * 0.12f * Mathf.Exp(-t * 10f);
+            return ring * 0.3f * Mathf.Clamp01(t * 800f);
+        }
+
+        /// <summary>A starter's pistol: a sharp crack and a short echo.</summary>
+        public static AudioClip Gun => _gun != null ? _gun : _gun = Sfx.Make("Gun", 0.9f, (t, n) =>
+        {
+            float crack = n.Next() * Mathf.Exp(-t * 45f) * 1.1f;
+            float thump = Mathf.Sin(t * Tau * Mathf.Lerp(120f, 50f, t * 6f)) * Mathf.Exp(-t * 18f) * 0.7f;
+            float echo = t > 0.12f ? n.Smooth(0.25f) * Mathf.Exp(-(t - 0.12f) * 7f) * 0.5f : 0f;
+            return crack + thump + echo;
+        });
+
+        /// <summary>A crowd roaring up and settling: many voices as filtered noise, with a few rising "whoo"s.</summary>
+        public static AudioClip Cheer => _cheer != null ? _cheer : _cheer = MakeCrowd("Cheer", 2.4f, true);
+        /// <summary>A crowd murmuring, made to loop.</summary>
+        static AudioClip CrowdLoop => _crowd != null ? _crowd : _crowd = MakeCrowd("Crowd", 4f, false);
+
+        static AudioClip MakeCrowd(string name, float seconds, bool cheer)
+        {
+            float low = 0f, lower = 0f, high = 0f;
+            var voices = new[] { 310f, 380f, 450f, 520f, 600f };
+            return Sfx.Make(name, seconds, (t, n) =>
+            {
+                float white = n.Next();
+                // A band of noise around the voice range: two low-pass filters, one subtracted from the other.
+                low += (white - low) * 0.18f;
+                lower += (white - lower) * 0.03f;
+                high += ((low - lower) - high) * 0.5f;
+                float level;
+                if (cheer) level = Mathf.Clamp01(t * 3f) * Mathf.Exp(-Mathf.Max(0f, t - 0.6f) * 1.4f);
+                else level = 0.55f + 0.25f * Mathf.Sin(t * Tau * 0.5f) * Mathf.Sin(t * Tau * 0.75f); // repeats every 4 s
+                float sound = high * 2.2f * level;
+                if (cheer)
+                    for (int i = 0; i < voices.Length; i++)
+                    {
+                        float start = 0.1f + i * 0.13f, local = t - start;
+                        if (local < 0f || local > 1.4f) continue;
+                        float f = voices[i] * (1f + local * 0.35f) * (1f + 0.02f * Mathf.Sin(local * Tau * 6f));
+                        sound += Mathf.Sin(t * Tau * f) * 0.05f * Mathf.Sin(local / 1.4f * Mathf.PI);
+                    }
+                return sound;
+            });
+        }
+
+        /// <summary>Punches sound different: a light snap, a heavy cross, a swinging hook, a dull body shot.</summary>
+        public static AudioClip Jab => _jab != null ? _jab : _jab = Sfx.Make("Jab", 0.2f, (t, n) =>
+            (Mathf.Sin(t * Tau * Mathf.Lerp(260f, 120f, t * 8f)) * 0.6f + n.Next() * 0.9f * Mathf.Exp(-t * 90f)) * Mathf.Exp(-t * 22f));
+        public static AudioClip Cross => _cross != null ? _cross : _cross = Sfx.Make("Cross", 0.35f, (t, n) =>
+            (Mathf.Sin(t * Tau * Mathf.Lerp(170f, 50f, t * 5f)) * 1f + n.Smooth(0.6f) * 1.5f * Mathf.Exp(-t * 50f)) * Mathf.Exp(-t * 11f));
+        public static AudioClip Hook => _hook != null ? _hook : _hook = Sfx.Make("Hook", 0.45f, (t, n) =>
+        {
+            float swing = t < 0.15f ? n.Smooth(0.15f + t * 2f) * 1.1f * Mathf.Sin(t / 0.15f * Mathf.PI) : 0f;
+            float land = t > 0.13f ? (Mathf.Sin((t - 0.13f) * Tau * Mathf.Lerp(150f, 45f, (t - 0.13f) * 5f)) + n.Next() * 0.8f * Mathf.Exp(-(t - 0.13f) * 70f)) * Mathf.Exp(-(t - 0.13f) * 12f) : 0f;
+            return swing + land;
+        });
+        public static AudioClip BodyShot => _body != null ? _body : _body = Sfx.Make("Body", 0.35f, (t, n) =>
+            (Mathf.Sin(t * Tau * Mathf.Lerp(110f, 45f, t * 4f)) * 1f + n.Smooth(0.08f) * 1.2f) * Mathf.Exp(-t * 14f));
+
+        /// <summary>A short brass chord under a big call on the screen ("RUNDA 2!", "K.O.!").</summary>
+        public static AudioClip Sting => _sting != null ? _sting : _sting = Sfx.Make("Sting", 0.7f, (t, n) =>
+        {
+            float saw(float f) => Mathf.Repeat(t * f, 1f) * 2f - 1f;
+            float chord = saw(233f) + saw(294f) * 0.8f + saw(349f) * 0.7f + saw(466f) * 0.5f;
+            return chord * 0.12f * Mathf.Clamp01(t * 60f) * Mathf.Exp(-t * 3.5f);
+        });
+
+        /// <summary>A false start: two low honks.</summary>
+        public static AudioClip Horn => _horn != null ? _horn : _horn = Sfx.Make("Horn", 0.8f, (t, n) =>
+        {
+            bool on = t < 0.3f || (t > 0.4f && t < 0.75f);
+            float saw = Mathf.Repeat(t * 140f, 1f) * 2f - 1f + (Mathf.Repeat(t * 141.5f, 1f) * 2f - 1f);
+            return on ? saw * 0.18f : 0f;
+        });
+
+        static AudioSource _crowdSource;
+
+        /// <summary>The crowd murmur under a game; 0 stops it. Follows the music setting.</summary>
+        public static void Crowd(float volume)
+        {
+            if (_crowdSource == null)
+            {
+                if (volume <= 0f) return;
+                var holder = new GameObject("Crowd");
+                _crowdSource = holder.AddComponent<AudioSource>();
+                _crowdSource.loop = true;
+                _crowdSource.playOnAwake = false;
+                _crowdSource.clip = CrowdLoop;
+            }
+            _crowdSource.volume = Prefs.Music ? volume : 0f;
+            if (volume > 0f && !_crowdSource.isPlaying) _crowdSource.Play();
+            if (volume <= 0f) _crowdSource.Stop();
+        }
+
+        public static void Play(AudioClip clip, float volume = 1f, float pitch = 1f)
+        {
+            Sfx.Play(clip, volume, pitch);
+            // The people in the arena jump up when the crowd cheers.
+            if (clip == _cheer && clip != null) Arena.Excite(volume);
+        }
 
         /// <summary>Starts the music loop if it is not playing yet.</summary>
         public static void PlayMusic(float volume = 0.55f)

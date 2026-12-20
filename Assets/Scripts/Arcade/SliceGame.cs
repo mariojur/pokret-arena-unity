@@ -24,7 +24,15 @@ namespace PokretArena.Arcade
             public float radius, age;
             public int colour;
             public bool mine, golden, alive;
+            // A big fruit needs two cuts; a fast one flies at 1.5 times the speed.
+            public bool big;
+            public int hitsLeft = 1;
+            public float pace = 1f, lastHit = -9f;
         }
+
+        /// <summary>The kinds of wave, so the game keeps changing.</summary>
+        enum Pattern { Mixed, Row, Fast, Big, CactusRow, Centre }
+        const float FrenzySeconds = 8f, StealHalf = 0.32f;
 
         sealed class Piece
         {
@@ -43,7 +51,7 @@ namespace PokretArena.Arcade
 
         protected override string Title => "VOĆNI REZ";
         protected override string HowTo =>
-            "Brzim zamahom ruke sijeci voće koje leti.\nNE DIRAJ bodljikave kaktuse!\nViše voćki jednim zamahom = bonus.\nDvoje igrača: tko više nareže, pobjeđuje.";
+            "Brzim zamahom ruke sijeci voće koje leti.\nNE DIRAJ bodljikave kaktuse! Veliku lubenicu presijeci dvaput.\nNiz rezova podiže množitelj, a kraj je ZAVRŠNICA.\nDvoje: svatko reže na svojoj strani, sredina je za oboje.";
         protected override bool TwoPlayers => true;
         protected override Color Accent => UI.Look.Coral;
         protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Garden);
@@ -62,7 +70,10 @@ namespace PokretArena.Arcade
         readonly float[] _lastCut = { -9f, -9f };
         readonly int[] _lastBodyFrame = { -1, -1 };
         readonly int[] _cutsBy = new int[2];
-        float _nextWave;
+        float _nextWave, _roundLength = 60f;
+        bool _frenzy;
+        int _multiplier = 1, _waveCount, _steals, _bigSplit;
+        Transform _stealZone;
 
         public int Cuts { get; private set; }
         public int CutsBy(int player) => _cutsBy[player];
@@ -74,6 +85,16 @@ namespace PokretArena.Arcade
         {
             // Through the player's eyes, a little above and behind their head.
             PlaceCamera(new Vector3(0f, 1.7f, -1.1f), new Vector3(0f, 1.5f, 3f));
+            // With two players, the middle strip belongs to both: a soft golden glass band.
+            _stealZone = new GameObject("Steal Zone").transform;
+            _stealZone.SetParent(transform, false);
+            Outdoor.Solid("Band", Neon.Cube, Outdoor.Glass(new Color(1f, 0.85f, 0.3f), 0.12f), _stealZone, new Vector3(0f, 1.2f, Plane + 0.6f), new Vector3(StealHalf * 2f, 2.8f, 0.02f), null, false);
+            _stealZone.gameObject.SetActive(false);
+        }
+
+        protected override void OnPlayersChosen()
+        {
+            if (_stealZone != null) _stealZone.gameObject.SetActive(PlayerCount > 1);
         }
 
         protected override void OnRoundStart()
@@ -82,24 +103,41 @@ namespace PokretArena.Arcade
             Cuts = MinesHit = Missed = Launched = 0;
             _cutsBy[0] = _cutsBy[1] = 0;
             _nextWave = 0.6f;
+            _roundLength = TimeLeft;
+            _frenzy = false;
+            _multiplier = 1;
+            _waveCount = _steals = _bigSplit = 0;
+            ArcadeSfx.Crowd(0.12f);
         }
 
         protected override void OnPlay(float dt)
         {
-            float progress = Mathf.Clamp01(PlayTime / RoundSeconds);
+            float progress = Mathf.Clamp01(PlayTime / Mathf.Max(1f, _roundLength - FrenzySeconds));
+            if (!_frenzy && TimeLeft <= FrenzySeconds && _roundLength > FrenzySeconds * 2f)
+            {
+                // The finale: a shower of fruit, no cacti, double points.
+                _frenzy = true;
+                ShowBanner("ZAVRŠNICA! x2", UI.Look.Yellow, 1.4f);
+                ArcadeSfx.Play(ArcadeSfx.Sting, 0.7f);
+                ArcadeSfx.Play(ArcadeSfx.Cheer, 0.6f);
+                ArcadeSfx.Crowd(0.3f);
+                FileLog.Write("[Slice] Finale");
+                _nextWave = 0.2f;
+            }
             _nextWave -= dt;
             if (_nextWave <= 0f)
             {
                 LaunchWave(progress);
-                _nextWave = Mathf.Lerp(1.5f, 0.75f, progress) * Random.Range(0.8f, 1.2f);
+                _nextWave = _frenzy ? Random.Range(0.4f, 0.55f) : Mathf.Lerp(1.5f, 0.75f, progress) * Random.Range(0.8f, 1.2f);
             }
 
             foreach (var f in _flyers)
             {
                 if (!f.alive) continue;
-                f.age += dt;
-                f.velocity += Vector3.down * Gravity * dt;
-                f.position += f.velocity * dt;
+                float step = dt * f.pace;
+                f.age += step;
+                f.velocity += Vector3.down * Gravity * step;
+                f.position += f.velocity * step;
                 f.transform.position = f.position;
                 f.transform.Rotate(f.spin * dt, Space.World);
                 if (f.position.y < -0.6f && f.velocity.y < 0f)
@@ -156,31 +194,90 @@ namespace PokretArena.Arcade
                     Burst(f.position, Fruit.Of(f.kind).juice, 10, 2f);
                     Kill(f);
                 }
+            ArcadeSfx.Crowd(0.08f);
+            FileLog.Write($"[Slice] Round: waves {_waveCount}, cuts {Cuts} ({_cutsBy[0]}/{_cutsBy[1]}), big fruit split {_bigSplit}, steals {_steals}, cacti hit {MinesHit}, fell {Missed}");
         }
 
         void LaunchWave(float progress)
         {
-            // Two players get more fruit at once.
-            int count = 1 + Random.Range(0, 1 + Mathf.RoundToInt(progress * 3f)) + (PlayerCount > 1 ? 1 : 0);
-            for (int i = 0; i < count; i++)
-            {
-                float roll = Random.value;
-                bool mine = roll < Mathf.Lerp(0.07f, 0.2f, progress) && PlayTime > 4f;
-                bool golden = !mine && roll > 0.96f;
-                Launch(mine, golden, i * 0.2f);
-            }
+            _waveCount++;
             ArcadeSfx.Play(ArcadeSfx.Whoosh, 0.25f, Random.Range(0.9f, 1.2f));
+            bool two = PlayerCount > 1;
+            if (_frenzy)
+            {
+                int many = two ? 5 : Random.Range(3, 5);
+                for (int i = 0; i < many; i++) Shot(Random.value < 0.15f ? Kind.Golden : Kind.Fruit, i * 0.08f, null, 1f);
+                return;
+            }
+            // Early on, plain waves; then every kind of wave, picked at random.
+            var pattern = PlayTime < 5f ? Pattern.Mixed : (Pattern)Random.Range(0, two ? 6 : 5);
+            switch (pattern)
+            {
+                case Pattern.Row:
+                    // A line of fruit across the screen, one after another: one long swipe takes them all.
+                    int length = Random.Range(4, 6);
+                    float from = Random.value < 0.5f ? -1.2f : 1.2f;
+                    for (int i = 0; i < length; i++) Shot(Kind.Fruit, i * 0.22f, Mathf.Lerp(from, -from, i / (length - 1f)), 1f);
+                    break;
+                case Pattern.Fast:
+                    Popup("BRZO!", new Vector3(0f, 1.9f, Plane), UI.Look.Orange, 56, 0.7f);
+                    for (int i = 0; i < (two ? 4 : 2); i++) Shot(Kind.Fruit, i * 0.15f, null, 1.5f);
+                    break;
+                case Pattern.Big:
+                    Shot(Kind.Big, 0f, two ? -0.8f : (float?)null, 0.85f);
+                    if (two) Shot(Kind.Big, 0f, 0.8f, 0.85f);
+                    Shot(Kind.Fruit, 0.3f, null, 1f);
+                    break;
+                case Pattern.CactusRow:
+                    // Fruit with cacti in between: cut carefully.
+                    for (int i = 0; i < 5; i++) Shot(i % 2 == 1 ? Kind.Cactus : Kind.Fruit, i * 0.2f, Mathf.Lerp(-1.2f, 1.2f, i / 4f), 1f);
+                    break;
+                case Pattern.Centre:
+                    // A golden fruit in the middle, for whoever gets there first.
+                    Shot(Kind.Golden, 0f, 0f, 1f);
+                    Shot(Kind.Fruit, 0.2f, null, 1f);
+                    break;
+                default:
+                    int count = 1 + Random.Range(0, 1 + Mathf.RoundToInt(progress * 3f)) + (two ? 1 : 0);
+                    for (int i = 0; i < count; i++)
+                    {
+                        float roll = Random.value;
+                        bool mine = roll < Mathf.Lerp(0.07f, 0.2f, progress) && PlayTime > 4f;
+                        Shot(mine ? Kind.Cactus : roll > 0.96f ? Kind.Golden : Kind.Fruit, i * 0.2f, null, 1f);
+                    }
+                    break;
+            }
         }
 
-        void Launch(bool mine, bool golden, float delay)
+        enum Kind { Fruit, Golden, Cactus, Big }
+
+        /// <summary>
+        /// Throws one thing. With two players the fruit is fair: each thing thrown on one side is thrown again
+        /// mirrored on the other side, and the middle strip is for both.
+        /// </summary>
+        void Shot(Kind kind, float delay, float? apexX, float pace)
         {
-            var kind = mine ? Fruit.Kind.Cactus : golden ? Fruit.Kind.Golden : Everyday[Random.Range(0, Everyday.Length)];
+            bool two = PlayerCount > 1;
+            float apex = apexX ?? (two ? Random.Range(0.5f, 1.25f) * (Random.value < 0.5f ? -1f : 1f) : Random.Range(-1.25f, 1.25f));
+            Launch(kind, delay, apex, pace);
+            if (two && Mathf.Abs(apex) > StealHalf && apexX == null) Launch(kind, delay, -apex, pace);
+        }
+
+        void Launch(Kind what, float delay, float apexX, float pace)
+        {
+            bool mine = what == Kind.Cactus, golden = what == Kind.Golden;
+            var kind = mine ? Fruit.Kind.Cactus : golden ? Fruit.Kind.Golden : what == Kind.Big ? Fruit.Kind.Watermelon : Everyday[Random.Range(0, Everyday.Length)];
             var f = Take(kind);
             Launched++;
             f.mine = mine;
             f.golden = golden;
-            f.radius = Fruit.Of(kind).radius;
-            float startX = Random.Range(-1.9f, 1.9f), apexX = Random.Range(-1.25f, 1.25f);
+            f.big = what == Kind.Big;
+            f.hitsLeft = f.big ? 2 : 1;
+            f.pace = pace;
+            f.lastHit = -9f;
+            f.transform.localScale = Vector3.one * (f.big ? 1.8f : 1f);
+            f.radius = Fruit.Of(kind).radius * (f.big ? 1.8f : 1f);
+            float startX = Mathf.Clamp(apexX + Random.Range(-0.7f, 0.7f), -1.9f, 1.9f);
             float apexY = Random.Range(1.5f, 2.1f), startY = -0.2f - delay * 2f;
             float up = Mathf.Sqrt(2f * Gravity * (apexY - startY));
             float rise = up / Gravity;
@@ -238,10 +335,20 @@ namespace PokretArena.Arcade
                     float distance = DistanceToSegment(new Vector2(f.position.x, f.position.y), new Vector2(from.x, from.y), new Vector2(now.x, now.y));
                     if (f.mine)
                     {
-                        if (distance < f.radius + 0.06f) HitMine(f, player);
+                        // Only a moving hand hits a cactus: one thrown at a hand held still is not the player's fault.
+                        if (distance < f.radius + 0.06f && speed > 0.6f) HitMine(f, player);
                         continue;
                     }
-                    if (speed >= CutSpeed && distance < f.radius + 0.12f) Cut(f, player, side, now - from);
+                    if (speed < CutSpeed || distance >= f.radius + 0.12f) continue;
+                    // Two players: each cuts on their own side (player 1 on the left); the middle strip is for both.
+                    if (PlayerCount > 1 && Mathf.Abs(f.position.x) > StealHalf && (f.position.x < 0f) != (player == 0)) continue;
+                    if (f.big && f.hitsLeft > 1)
+                    {
+                        if (Time.time - f.lastHit < 0.25f) continue;
+                        Crack(f, player);
+                        continue;
+                    }
+                    Cut(f, player, side, now - from);
                 }
             }
             _lastBodyFrame[player] = body.Frame;
@@ -263,10 +370,34 @@ namespace PokretArena.Arcade
             _lastCutTime[k] = Time.time;
             _cutsThisSwipe[k]++;
 
+            // The multiplier grows with the combo: x2 from 5 cuts in a row, x3 from 10, x4 from 15; the finale doubles it.
+            int multiplier = 1 + Mathf.Min(3, ComboOf(player) / 5);
+            if (player == 0 && multiplier != _multiplier)
+            {
+                if (multiplier > _multiplier)
+                {
+                    Popup($"MNOŽITELJ x{multiplier}!", f.position + Vector3.up * 0.5f, UI.Look.Yellow, 64, 0.9f);
+                    ArcadeSfx.Play(ArcadeSfx.Sting, 0.4f);
+                }
+                _multiplier = multiplier;
+            }
+            if (_frenzy) multiplier *= 2;
             Color color = Fruit.Of(f.kind).juice;
-            int points = f.golden ? 50 : 10 + 5 * Mathf.Min(ComboOf(player) - 1, 6);
+            int points = (f.golden ? 50 : f.big ? 30 : 10) * multiplier;
+            bool steal = PlayerCount > 1 && Mathf.Abs(f.position.x) <= StealHalf;
+            if (steal)
+            {
+                points += 10;
+                _steals++;
+            }
             // With two players the points show in the player's colour, so each sees whose they are.
-            AddScore(player, points, f.position, PlayerCount > 1 ? UI.PlayersView.Colors[player] : color);
+            AddScore(player, points, f.position, PlayerCount > 1 ? UI.PlayersView.Colors[player] : color,
+                steal ? $"SREDINA! +{points}" : f.big ? $"PREPOLOVLJENA! +{points}" : multiplier > 1 ? $"+{points} x{multiplier}" : null);
+            if (f.big)
+            {
+                _bigSplit++;
+                ArcadeSfx.Play(ArcadeSfx.Cheer, 0.4f);
+            }
             if (_cutsThisSwipe[k] == 3)
             {
                 AddScore(player, 30, f.position + Vector3.up * 0.3f, UI.Look.Yellow, "TROSTRUKI REZ! +30");
@@ -289,6 +420,7 @@ namespace PokretArena.Arcade
             {
                 // The flat cut side faces the other half.
                 var piece = Fruit.Half(f.kind, transform).transform;
+                if (f.big) piece.localScale *= 1.8f;
                 piece.position = f.position + across * half * 0.06f;
                 piece.rotation = Quaternion.FromToRotation(Vector3.down, -across * half) * Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
                 _pieces.Add(new Piece
@@ -299,6 +431,19 @@ namespace PokretArena.Arcade
                 });
             }
             Kill(f);
+        }
+
+        /// <summary>The first cut of a big fruit: it cracks, spins and jumps a little; one more cut splits it.</summary>
+        void Crack(Flyer f, int player)
+        {
+            f.hitsLeft--;
+            f.lastHit = Time.time;
+            f.velocity = new Vector3(f.velocity.x * 0.5f, Mathf.Max(f.velocity.y, 1.6f), 0f);
+            f.spin *= 2.5f;
+            f.transform.localScale = Vector3.one * 1.65f;
+            AddScore(player, 5, f.position, PlayerCount > 1 ? UI.PlayersView.Colors[player] : UI.Look.Orange, "JOŠ JEDNOM!");
+            Burst(f.position, Fruit.Of(f.kind).juice, 16, 2.4f, 0.06f);
+            ArcadeSfx.Play(ArcadeSfx.Thud, 0.6f, 1.4f);
         }
 
         void HitMine(Flyer f, int player)
@@ -379,8 +524,8 @@ namespace PokretArena.Arcade
 
         public bool TestPassed(out string summary)
         {
-            summary = $"players {PlayerCount}, cuts {Cuts} ({_cutsBy[0]}/{_cutsBy[1]}), mines hit {MinesHit}, fell {Missed}, launched {Launched}, best combo {BestCombo}, scores {ScoreOf(0)}/{ScoreOf(1)}";
-            return Cuts >= Launched / 3 && Cuts > 5 && (PlayerCount < 2 || (_cutsBy[0] > 2 && _cutsBy[1] > 2));
+            summary = $"players {PlayerCount}, cuts {Cuts} ({_cutsBy[0]}/{_cutsBy[1]}), mines hit {MinesHit}, fell {Missed}, launched {Launched}, best combo {BestCombo}, scores {ScoreOf(0)}/{ScoreOf(1)}, waves {_waveCount}, big split {_bigSplit}, steals {_steals}, finale {_frenzy}";
+            return Cuts >= Launched / 3 && Cuts > 5 && _frenzy && (PlayerCount < 2 || (_cutsBy[0] > 2 && _cutsBy[1] > 2));
         }
 
         public IEnumerable<Vector3> Mines()

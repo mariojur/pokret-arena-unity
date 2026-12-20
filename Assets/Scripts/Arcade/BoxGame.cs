@@ -41,9 +41,13 @@ namespace PokretArena.Arcade
         protected override string HowTo =>
             "Sam: udaraj mete kad dolete, sagni se ispod palice,\nzid izbjegni korakom u stranu.\nDvoje: meč! Udarac prema TV-u ili kroše.\nBlok: obje ruke ispred lica. Izmak: nagni se ili čučni.";
         protected override bool TwoPlayers => true;
+        // Three rounds of about 29 s and a moment for the winner.
+        protected override float RoundSeconds => 90f;
         // A high guard is part of boxing: pausing needs both hands up for longer.
         protected override bool HandsUpIsAMove => true;
         protected override Color Accent => UI.Look.Orange;
+        // Indoors: a boxing arena with a crowd, lights over the ring and our own banners.
+        protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Arena);
         protected override PlayerAvatar.Gear HandGear => PlayerAvatar.Gear.Gloves;
         protected override Color[] HandColors => new[] { new Color(0.85f, 0.12f, 0.15f), new Color(0.85f, 0.12f, 0.15f) };
         protected override PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Hands;
@@ -53,7 +57,6 @@ namespace PokretArena.Arcade
         readonly Transform[] _partnerArms = new Transform[2], _partnerFists = new Transform[2];
         readonly float[] _throwAt = { -9f, -9f };
         float _partnerEnergy = 1f, _playerEnergy = 1f, _partnerX;
-        int _round = 1;
         Image _partnerBar, _playerBar;
         Text[] _barLabels;
         Text _roundText;
@@ -98,19 +101,19 @@ namespace PokretArena.Arcade
         protected override void OnRoundStart()
         {
             _missLogs = 0;
-            if (Versus) { StartVersus(); return; }
+            ArcadeSfx.Crowd(0.22f);
+            if (Versus) { StartVersus(); StartBouts(); return; }
             foreach (var t in _things) Remove(t);
             _things.Clear();
             Punched = Pads = Dodged = Obstacles = Bumps = 0;
             _partnerEnergy = _playerEnergy = 1f;
-            _round = 1;
-            if (_roundText != null) _roundText.text = "RUNDA 1";
             _time = 0f;
             _beatIndex = 0;
             // The first beat after a short wait, on the music's own beat, so the pads land on the drum.
             double music = ArcadeSfx.MusicTime;
             double beat = ArcadeSfx.Beat;
             _nextBeatTime = System.Math.Ceiling((music + 2.5) / beat) * beat - music;
+            StartBouts();
         }
 
         protected override void OnAnyFrame(float dt)
@@ -125,6 +128,7 @@ namespace PokretArena.Arcade
         {
             if (Versus) { PlayVersus(dt); return; }
             _time += dt;
+            UpdateBouts();
             // A punch is remembered for a moment: on a phone the fast part of a punch may come a frame before the pad.
             for (int side = 0; side < 2; side++)
                 if (Body.ForwardSpeed(side) > 0.6f || Body.HandSpeed(side).magnitude > 1.0f) _punchAt[side] = Time.time;
@@ -133,9 +137,14 @@ namespace PokretArena.Arcade
             float beat = ArcadeSfx.Beat;
             while (_time + Travel >= _nextBeatTime)
             {
-                Plan((float)_nextBeatTime, progress);
+                // Nothing is thrown in the breaks between rounds (or in the moment at the end).
+                float boutTime = (float)_nextBeatTime - _bout * _boutLength;
+                bool restingThen = _finale || (float)_nextBeatTime >= _boutLength * Bouts - 0.2f || (_bout > 0 && boutTime < BreakSeconds);
+                if (!restingThen) Plan((float)_nextBeatTime, progress);
                 _beatIndex++;
-                _nextBeatTime += beat * (progress < 0.35f ? 2f : 1f);
+                // The technician waits two beats early in each round; the attacker comes on every beat.
+                bool slow = CurrentStyle != Style.Attacker && (_time - _bout * _boutLength) < _boutLength * 0.35f;
+                _nextBeatTime += beat * (slow ? 2f : 1f);
             }
 
             for (int i = _things.Count - 1; i >= 0; i--)
@@ -181,14 +190,27 @@ namespace PokretArena.Arcade
         void Plan(float arrive, float progress)
         {
             float roll = Random.value;
-            bool obstacle = PlayTime > 5f && _beatIndex % 4 == 3 && roll < Mathf.Lerp(0.6f, 0.9f, progress);
+            var style = CurrentStyle;
+            // The attacker swings at the head every few beats (a bar to duck); the defender hides behind walls.
+            int every = style == Style.Attacker ? 3 : 4;
+            bool obstacle = PlayTime > 4f && _beatIndex % every == every - 1 && roll < Mathf.Lerp(0.6f, 0.9f, progress);
             if (obstacle)
             {
                 float which = Random.value;
-                Spawn(which < 0.45f ? Kind.Beam : which < 0.72f ? Kind.LeftWall : Kind.RightWall, arrive, 0f);
+                float beams = style == Style.Attacker ? 0.75f : style == Style.Defender ? 0.2f : 0.45f;
+                Spawn(which < beams ? Kind.Beam : which < beams + (1f - beams) * 0.5f ? Kind.LeftWall : Kind.RightWall, arrive, 0f);
                 return;
             }
-            int count = progress > 0.5f && roll < 0.3f ? 2 : 1;
+            if (style == Style.Defender && roll < 0.55f)
+            {
+                // A quick one-two: left then right (or the other way) half a beat apart.
+                float first = Random.value < 0.5f ? -1f : 1f;
+                Spawn(Kind.Pad, arrive, first);
+                Spawn(Kind.Pad, arrive + ArcadeSfx.Beat * 0.5f, -first);
+                return;
+            }
+            float pairs = style == Style.Attacker ? 0.45f : progress > 0.5f ? 0.3f : 0f;
+            int count = roll < pairs ? 2 : 1;
             for (int i = 0; i < count; i++) Spawn(Kind.Pad, arrive, count == 2 ? (i == 0 ? -1f : 1f) : (Random.value < 0.5f ? -1f : 1f));
         }
 
@@ -374,6 +396,7 @@ namespace PokretArena.Arcade
             float target = Body.Visible ? Mathf.Clamp(Body.Shoulders.x, -1.2f, 1.2f) * 0.6f : 0f;
             _partnerX = Mathf.Lerp(_partnerX, target, 1f - Mathf.Exp(-dt / 0.6f));
             _partner.localPosition = new Vector3(_partnerX, Mathf.Abs(Mathf.Sin(Time.time * 5f)) * 0.04f, PartnerZ);
+            AnimatePartner();
             for (int side = 0; side < 2 && _partnerBody != null; side++)
             {
                 float x = side == 0 ? -1f : 1f;
@@ -396,15 +419,17 @@ namespace PokretArena.Arcade
         void PartnerHit(float amount)
         {
             _partnerEnergy -= amount;
+            _boutGiven += amount;
             if (_partnerEnergy > 0f) return;
-            // Knocked out: a bonus, and the next round with a fresh partner.
-            _round++;
+            // Knocked down: a bonus; the partner falls, gets up with fresh breath and the round goes on.
+            _knockDowns++;
             _partnerEnergy = 1f;
-            _playerEnergy = Mathf.Min(1f, _playerEnergy + 0.3f);
+            _fallAt = Time.time;
             AddScore(100, new Vector3(_partnerX, 2.1f, PartnerZ - 1f), Look.Yellow, "K.O.! +100");
-            ShowBanner($"RUNDA {_round}", Look.Orange, 1.2f);
-            ArcadeSfx.Play(ArcadeSfx.Combo, 0.8f);
-            _roundText.text = $"RUNDA {_round}";
+            ShowBanner("K.O.!", Look.Orange, 1.2f);
+            ArcadeSfx.Play(ArcadeSfx.Sting, 0.7f);
+            ArcadeSfx.Play(ArcadeSfx.Cheer, 0.9f);
+            FileLog.Write($"[Box] Partner knocked down in round {_bout + 1}");
         }
 
         void TryPunch(Thing t, float left)
@@ -428,8 +453,11 @@ namespace PokretArena.Arcade
                 bool perfect = Mathf.Abs(left) < 0.14f;
                 int points = (t.colour == 2 ? 30 : 10) + (perfect ? 10 : 0) + 2 * Mathf.Min(Combo, 10);
                 AddScore(points, t.target, PadColors[t.colour], perfect ? $"SAVRŠENO +{points}" : null);
+                float forward = Body.ForwardSpeed(side), across = Body.HandSpeed(side).magnitude;
+                Landed(0, side, Mathf.Max(forward, across), t.target, PadColors[t.colour]);
                 PartnerHit(perfect ? 0.1f : 0.07f);
-                ArcadeSfx.Play(ArcadeSfx.Hit, 0.9f, Random.Range(0.95f, 1.1f));
+                // A straight punch sounds like a jab (left) or a cross (right), a sideways one like a hook.
+                ArcadeSfx.Play(forward >= across * 0.6f ? (side == 0 ? ArcadeSfx.Jab : ArcadeSfx.Cross) : ArcadeSfx.Hook, 0.9f, Random.Range(0.95f, 1.1f));
                 if (perfect) ArcadeSfx.Play(ArcadeSfx.Pop, 0.5f, 1.3f);
                 Burst(t.target, PadColors[t.colour], 30, 3.5f, 0.07f);
                 Shake(0.05f);
@@ -461,6 +489,8 @@ namespace PokretArena.Arcade
             {
                 Bumps++;
                 BreakCombo();
+                _boutTaken += 0.15f;
+                _chain[0] = 0;
                 AddScore(-20, head, Look.Coral, "AU! -20");
                 _playerEnergy = Mathf.Max(0.05f, _playerEnergy - 0.15f);
                 ArcadeSfx.Play(ArcadeSfx.Thud, 1f);
@@ -487,8 +517,10 @@ namespace PokretArena.Arcade
         {
             foreach (var t in _things) Remove(t);
             _things.Clear();
+            if (!_finale && !(Versus && _knockOut >= 0)) EndBout();
+            ArcadeSfx.Crowd(0.1f);
             if (Versus) EndVersus();
-            else FileLog.Write($"[Box] Round: pads {Punched}/{Pads}, obstacles dodged {Dodged}/{Obstacles}, bumps {Bumps}");
+            else FileLog.Write($"[Box] Match: pads {Punched}/{Pads}, obstacles dodged {Dodged}/{Obstacles}, bumps {Bumps}, rounds {_boutsWon[0]}:{_boutsWon[1]}, knock-downs {_knockDowns}, {MatchStats(0)}");
         }
 
         // The simulated player for the editor test.
@@ -526,9 +558,9 @@ namespace PokretArena.Arcade
         public bool TestPassed(out string summary)
         {
             if (Versus) return VersusPassed(out summary);
-            summary = $"pads punched {Punched}/{Pads}, obstacles dodged {Dodged}/{Obstacles}, bumps {Bumps}, best combo {BestCombo}";
+            summary = $"pads punched {Punched}/{Pads}, obstacles dodged {Dodged}/{Obstacles}, bumps {Bumps}, best combo {BestCombo}, rounds {_boutsWon[0]}:{_boutsWon[1]}, round reached {_bout + 1}, {MatchStats(0)}";
             int met = Dodged + Bumps;
-            return Pads > 5 && Punched >= Pads * 0.6f && met > 0 && Dodged >= met * 0.6f;
+            return Pads > 5 && Punched >= Pads * 0.6f && met > 0 && Dodged >= met * 0.6f && _bout == Bouts - 1 && _bestChain[0] >= 2;
         }
     }
 }

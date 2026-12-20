@@ -38,7 +38,18 @@ namespace PokretArena.Arcade
         Segment[] _limbs;
         Quaternion _hipsRest, _spineRestLocal, _neckRestLocal;
         Vector3 _spineRestUp, _spineRestRight, _neckRestDirection;
-        float _hipHeight, _weight;
+        float _hipHeight, _weight, _footRest, _lift;
+        Transform _footL, _footR;
+        // Each limb fades to the idle animation on its own when its joints are not seen (legs out of the picture).
+        readonly float[] _limbWeight = { 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f };
+        // The longest each leg bone has looked lately (thigh L, shin L, thigh R, shin R): a shorter one points towards or away from the camera.
+        readonly float[] _legLength = { 0.45f, 0.42f, 0.45f, 0.42f };
+        readonly Vector3[] _work = new Vector3[PokretArena.Pose.PoseTracker.LandmarkCount];
+        readonly Quaternion[] _lastLimb = new Quaternion[8];
+        /// <summary>For the tests: the most any limb bone turned in the last frame, in degrees (a jerk shows as a big number).</summary>
+        public float BoneStep { get; private set; }
+        /// <summary>For the tests: how far the lower foot is from the floor after the last frame, in metres (negative: in it).</summary>
+        public float FloorGap { get; private set; }
         Renderer[] _renderers;
         MaterialPropertyBlock _block;
         Color _shownTint = Color.clear;
@@ -68,6 +79,9 @@ namespace PokretArena.Arcade
             _spineRestRight = _spine.parent.InverseTransformDirection((shoulderR - shoulderL).normalized);
             _neckRestLocal = _neck.localRotation;
             _neckRestDirection = _neck.parent.InverseTransformDirection((Bone(HumanBodyBones.Head).position - _neck.position).normalized);
+            _footL = Bone(HumanBodyBones.LeftFoot);
+            _footR = Bone(HumanBodyBones.RightFoot);
+            _footRest = Mathf.Min(_footL.position.y, _footR.position.y) - transform.position.y;
             _limbs = new[]
             {
                 Limb(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, LS, LE),
@@ -124,7 +138,9 @@ namespace PokretArena.Arcade
             if (pose != null)
             {
                 _weight = 1f;
+                for (int l = 0; l < _limbWeight.Length; l++) _limbWeight[l] = 1f;
                 Apply(i => pose[i] + offset, pose[BodySpace.Nose] + Vector3.up * 0.05f + offset, 1f);
+                KeepFeetDown(false);
                 UpdateTint();
                 return;
             }
@@ -133,18 +149,104 @@ namespace PokretArena.Arcade
             _weight = Mathf.MoveTowards(_weight, target, Time.deltaTime * 3f);
             if (body == null) return;
             if (_weight <= 0.001f) return;
-            if (Mathf.Abs(yaw) < 0.01f) Apply(i => body.Joint(i) + offset, body.Head + offset, _weight);
+
+            // The joints as drawn (gliding between tracking results), with depth for the legs and the elbows and
+            // knees bending only the way they can.
+            for (int i = 0; i < _work.Length; i++) _work[i] = body.Shown(i);
+            for (int l = 0; l < _limbs.Length; l++)
+            {
+                float seen = Mathf.Min(body.Seen(_limbs[l].from), body.Seen(_limbs[l].to));
+                // Hysteresis: lost under 0.3, back over 0.55; a lost limb fades out in about 0.25 s, back in 0.15 s.
+                float want = seen > 0.55f ? 1f : seen < 0.3f ? 0f : (_limbWeight[l] > 0.5f ? 1f : 0f);
+                _limbWeight[l] = Mathf.MoveTowards(_limbWeight[l], want, Time.deltaTime * (want > 0.5f ? 7f : 4f));
+            }
+            LegDepth(body);
+            BendRightWay();
+
+            if (Mathf.Abs(yaw) < 0.01f)
+            {
+                for (int i = 0; i < _work.Length; i++) _work[i] += offset;
+                Apply(i => _work[i], _work[BodySpace.Nose] + Vector3.up * 0.05f, _weight);
+            }
             else
             {
                 // Turned around the hips (only across the floor; heights stay).
                 var turn = Quaternion.Euler(0f, yaw, 0f);
                 Vector3 pivot = turnPivot ?? body.Hips;
                 pivot.y = 0f;
-                Vector3 Turned(Vector3 p) => pivot + turn * (p - pivot) + offset;
+                for (int i = 0; i < _work.Length; i++) _work[i] = pivot + turn * (_work[i] - pivot) + offset;
                 transform.rotation = turn * _baseRotation;
-                Apply(i => Turned(body.Joint(i)), Turned(body.Head), _weight);
+                Apply(i => _work[i], _work[BodySpace.Nose] + Vector3.up * 0.05f, _weight);
             }
+            KeepFeetDown(body.Rise > 0.08f);
             UpdateTint();
+        }
+
+        /// <summary>
+        /// The camera gives no depth for the legs. A leg bone that looks shorter than it is points towards or away
+        /// from the camera: the thigh forwards (a knee lift), the shin backwards (the foot behind the knee).
+        /// </summary>
+        void LegDepth(BodySpace body)
+        {
+            for (int side = 0; side < 2; side++)
+            {
+                int hip = side == 0 ? LH : RH, knee = side == 0 ? LK : RK, ankle = side == 0 ? LA : RA;
+                if (Mathf.Min(body.Seen(hip), body.Seen(knee), body.Seen(ankle)) < 0.5f) continue;
+                Vector3 thigh = _work[knee] - _work[hip], shin = _work[ankle] - _work[knee];
+                thigh.z = shin.z = 0f;
+                float thighLong = Track(side * 2, thigh.magnitude, 0.38f), shinLong = Track(side * 2 + 1, shin.magnitude, 0.35f);
+                float thighDepth = Mathf.Sqrt(Mathf.Max(0f, thighLong * thighLong - thigh.sqrMagnitude));
+                float shinDepth = Mathf.Sqrt(Mathf.Max(0f, shinLong * shinLong - shin.sqrMagnitude));
+                _work[knee].z = _work[hip].z + thighDepth;
+                _work[ankle].z = _work[knee].z - shinDepth;
+            }
+        }
+
+        float Track(int bone, float length, float least)
+        {
+            // The longest lately, forgetting slowly (3 % a second) so a player walking closer is followed.
+            _legLength[bone] = Mathf.Max(least, Mathf.Max(length, _legLength[bone] * (1f - 0.03f * Time.deltaTime)));
+            return _legLength[bone];
+        }
+
+        /// <summary>An arm hanging down bends its elbow forwards only; a knee bends with the shin behind the thigh.</summary>
+        void BendRightWay()
+        {
+            for (int side = 0; side < 2; side++)
+            {
+                int shoulder = side == 0 ? LS : RS, elbow = side == 0 ? LE : RE, wrist = side == 0 ? LW : RW;
+                Vector3 upper = _work[elbow] - _work[shoulder];
+                if (upper.sqrMagnitude > 1e-4f && Vector3.Dot(upper.normalized, Vector3.down) > 0.5f)
+                {
+                    // Where the hand would be with the arm straight; a hand behind that line would be an elbow bent backwards.
+                    Vector3 straight = _work[elbow] + upper.normalized * (_work[wrist] - _work[elbow]).magnitude;
+                    if (_work[wrist].z < straight.z - 0.02f) _work[wrist].z = straight.z;
+                }
+                int hip = side == 0 ? LH : RH, knee = side == 0 ? LK : RK, ankle = side == 0 ? LA : RA;
+                // A knee never bends forwards past straight: the foot is not in front of the line from hip through knee.
+                Vector3 thigh = _work[knee] - _work[hip];
+                if (thigh.sqrMagnitude > 1e-4f)
+                {
+                    Vector3 line = _work[knee] + thigh.normalized * (_work[ankle] - _work[knee]).magnitude;
+                    if (_work[ankle].z > line.z + 0.02f && thigh.normalized.y < -0.3f) _work[ankle].z = line.z;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The lower foot stands on the floor: a pose that would sink a foot lifts the body, a pose that would leave
+        /// both feet in the air brings it down, unless the player is jumping.
+        /// </summary>
+        void KeepFeetDown(bool jumping)
+        {
+            float lowest = Mathf.Min(_footL.position.y, _footR.position.y);
+            float floor = offset.y + _footRest;
+            float want = floor - lowest;
+            if (jumping) want = Mathf.Max(0f, want);
+            want = Mathf.Clamp(want, -0.25f, 0.4f);
+            _lift = Mathf.Lerp(_lift, want, 1f - Mathf.Exp(-Time.deltaTime / 0.03f));
+            transform.position += Vector3.up * _lift;
+            FloorGap = jumping && want <= 0f ? 0f : Mathf.Min(_footL.position.y, _footR.position.y) - floor;
         }
 
         void Apply(System.Func<int, Vector3> J, Vector3 headAt, float weight)
@@ -174,16 +276,26 @@ namespace PokretArena.Arcade
             Vector3 neckRest = _neck.parent.TransformDirection(_neckRestDirection);
             _neck.rotation = Quaternion.Slerp(_neck.rotation, Quaternion.FromToRotation(neckRest, Vector3.Slerp(neckRest, head.normalized, 0.5f)) * _neck.rotation, weight);
 
-            foreach (var s in _limbs)
+            for (int l = 0; l < _limbs.Length; l++)
             {
+                var s = _limbs[l];
                 Vector3 direction = J(s.to) - J(s.from);
-                if (direction.sqrMagnitude < 1e-6f) continue;
+                float limbWeight = weight * _limbWeight[l];
+                if (direction.sqrMagnitude < 1e-6f || limbWeight <= 0.001f) continue;
                 var animated = s.bone.rotation;
                 s.bone.localRotation = s.restLocal;
                 Vector3 restWorld = s.bone.parent.TransformDirection(s.restDirection);
                 var posed = Quaternion.FromToRotation(restWorld, direction.normalized) * s.bone.rotation;
-                s.bone.rotation = Quaternion.Slerp(animated, posed, weight);
+                s.bone.rotation = Quaternion.Slerp(animated, posed, limbWeight);
             }
+            float step = 0f;
+            for (int l = 0; l < _limbs.Length; l++)
+            {
+                var local = Quaternion.Inverse(transform.rotation) * _limbs[l].bone.rotation;
+                if (_lastLimb[l].w != 0f || _lastLimb[l].x != 0f) step = Mathf.Max(step, Quaternion.Angle(_lastLimb[l], local));
+                _lastLimb[l] = local;
+            }
+            BoneStep = step;
         }
 
         void UpdateTint()

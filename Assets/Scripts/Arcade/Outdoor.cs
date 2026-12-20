@@ -11,7 +11,7 @@ namespace PokretArena.Arcade
     /// </summary>
     public static class Outdoor
     {
-        public enum Place { Beach, Garden, Track }
+        public enum Place { Beach, Garden, Track, Arena }
 
         static readonly Dictionary<(Color, float, bool), Material> Matte = new Dictionary<(Color, float, bool), Material>();
         static Material _lit;
@@ -80,6 +80,8 @@ namespace PokretArena.Arcade
         /// <summary>Light, sky, fog and the place itself.</summary>
         public static void Build(Transform root, Place place, Camera view, bool lights = true)
         {
+            // The boxing arena is indoors: its own hall, lights and crowd.
+            if (place == Place.Arena) { Arcade.Arena.Build(root, view); return; }
             if (lights) Lights(root, view);
             else if (RenderSettings.skybox != null) view.clearFlags = CameraClearFlags.Skybox;
             var random = new System.Random(7);
