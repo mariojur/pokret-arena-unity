@@ -43,7 +43,7 @@ namespace PokretArena.EditorTools
             }
             MakeMaterials();
             PolyHavenImport.MakeMaterials();
-            var list = new EditorBuildSettingsScene[Scenes.Length];
+            var list = new System.Collections.Generic.List<EditorBuildSettingsScene>();
             for (int i = 0; i < Scenes.Length; i++)
             {
                 string path = $"Assets/Scenes/{Scenes[i].scene}.unity";
@@ -52,12 +52,14 @@ namespace PokretArena.EditorTools
                 GameSetup.AddSystems();
                 new GameObject(Scenes[i].scene).AddComponent(Scenes[i].game);
                 if (Scenes[i].scene == "MainMenu") MenuPeople();
-                if (Scenes[i].scene is "Zid" or "Ritam" or "Sprint" or "Skok") PlayerCharacters(Scenes[i].scene == "Zid" ? 2 : 1);
+                // Two real players where two can play with characters: the wall, the sprint lanes and the boxing match.
+                if (Scenes[i].scene is "Zid" or "Ritam" or "Sprint" or "Skok" or "Boks") PlayerCharacters(Scenes[i].scene is "Zid" or "Sprint" or "Boks" ? 2 : 1);
                 if (Scenes[i].scene is "Sprint" or "Odbojka" or "Boks" or "Ritam" or "Tenis") Opponents(Scenes[i].scene);
                 EditorSceneManager.SaveScene(scene, path);
-                list[i] = new EditorBuildSettingsScene(path, true);
+                // Only the menu and the games it shows go into the build (GameCatalog.Games); the hidden ones stay out.
+                if (Scenes[i].scene == "MainMenu" || GameCatalog.Find(Scenes[i].scene) >= 0) list.Add(new EditorBuildSettingsScene(path, true));
             }
-            EditorBuildSettings.scenes = list;
+            EditorBuildSettings.scenes = list.ToArray();
             AssetDatabase.SaveAssets();
             EditorSceneManager.OpenScene("Assets/Scenes/MainMenu.unity");
             Debug.Log("[Arcade] Menu and games built: " + string.Join(", ", System.Array.ConvertAll(Scenes, s => s.scene)));
@@ -274,6 +276,22 @@ namespace PokretArena.EditorTools
 
         [MenuItem("Pokret Arena/Test: arkada RitamMiran (simulirani igrač)")]
         static void TestRhythmIdle() => StartTest("Ritam", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Boks2 (dva simulirana igrača)")]
+        static void TestBoxTwo() => StartTest("Boks", true);
+
+        [MenuItem("Pokret Arena/Test: arkada Rez2 (dva simulirana igrača)")]
+        static void TestSliceTwo() => StartTest("Rez", true);
+
+        [MenuItem("Pokret Arena/Test: arkada Sprint2 (dva simulirana igrača)")]
+        static void TestSprintTwo() => StartTest("Sprint", true);
+
+        [MenuItem("Pokret Arena/Test: praćenje dvoje (redoslijed, prolazak, odlazak)")]
+        static void TestPeople()
+        {
+            if (!Application.isPlaying) { Debug.LogWarning("[Arcade] Turn on the simulated player, press Play, then run the test"); return; }
+            new GameObject("People Test").AddComponent<PeopleTest>();
+        }
 
         [MenuItem("Pokret Arena/Test: arkada RezMiran (simulirani igrač)")]
         static void TestSliceIdle() => StartTest("Rez", false, true);

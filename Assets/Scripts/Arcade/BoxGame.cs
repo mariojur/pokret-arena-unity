@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using PokretArena.Pose;
 using UnityEngine;
 using UnityEngine.UI;
 using PokretArena.UI;
@@ -10,8 +11,13 @@ namespace PokretArena.Arcade
     /// music, and the player punches them when they arrive. Padded bars at head height must be ducked under,
     /// and padded walls on one side dodged by stepping away. Every hit takes energy from the partner;
     /// when it runs out, the next round starts. Seen through the player's eyes, with red gloves.
+    ///
+    /// Two players box each other (<see cref="Versus"/>): two real 3D boxers face each other in the ring, each copying
+    /// their player. A straight punch towards the TV (or a fast hook) lands unless the other guards the face with both
+    /// hands up, or slips aside or ducks. Hits score and take energy; at zero it is a knock-out, otherwise the most
+    /// points after the time wins. Partly in BoxVersus.cs.
     /// </summary>
-    public sealed class BoxGame : ArcadeGame, IBotGame
+    public sealed partial class BoxGame : ArcadeGame, IBotGame, IMultiBot
     {
         const float SpawnZ = 4.2f, HitZ = 0.35f, Travel = 1.6f, PartnerZ = 4.6f;
         const float PadRadius = 0.2f, ReachRadius = 0.42f;
@@ -27,11 +33,16 @@ namespace PokretArena.Arcade
             public float arrive, spawn;
             public bool alive, resolved;
             public int colour;
+            // What the game saw while the pad was in reach, for the log: nearest hand and fastest moves.
+            public float nearest = 9f, fastForward, fastAcross;
         }
 
         protected override string Title => "BOKS MEČ";
         protected override string HowTo =>
-            "Udari mete kad dolete do tebe, u ritmu glazbe.\nIspod narančaste palice se sagni,\na plavi zid izbjegni korakom u stranu.\nSvaki pogodak troši snagu sparing partnera.";
+            "Sam: udaraj mete kad dolete, sagni se ispod palice,\nzid izbjegni korakom u stranu.\nDvoje: meč! Udarac prema TV-u ili kroše.\nBlok: obje ruke ispred lica. Izmak: nagni se ili čučni.";
+        protected override bool TwoPlayers => true;
+        // A high guard is part of boxing: pausing needs both hands up for longer.
+        protected override bool HandsUpIsAMove => true;
         protected override Color Accent => UI.Look.Orange;
         protected override PlayerAvatar.Gear HandGear => PlayerAvatar.Gear.Gloves;
         protected override Color[] HandColors => new[] { new Color(0.85f, 0.12f, 0.15f), new Color(0.85f, 0.12f, 0.15f) };
@@ -44,6 +55,7 @@ namespace PokretArena.Arcade
         float _partnerEnergy = 1f, _playerEnergy = 1f, _partnerX;
         int _round = 1;
         Image _partnerBar, _playerBar;
+        Text[] _barLabels;
         Text _roundText;
 
         readonly List<Thing> _things = new List<Thing>();
@@ -53,6 +65,8 @@ namespace PokretArena.Arcade
         int _beatIndex;
         float _standHead = 1.7f;
         float _time;
+        readonly float[] _punchAt = { -9f, -9f };
+        int _missLogs;
 
         public int Punched { get; private set; }
         public int Pads { get; private set; }
@@ -62,17 +76,29 @@ namespace PokretArena.Arcade
 
         protected override void Build()
         {
-            PlaceCamera(new Vector3(0f, 1.7f, -1.1f), new Vector3(0f, 1.5f, 3f));
+            PlaceCamera(FirstPersonAt, FirstPersonLook);
             _padMaterials = new[] { Outdoor.Paint(PadColors[0], 0.3f), Outdoor.Paint(PadColors[1], 0.3f), Outdoor.Paint(PadColors[2], 0.5f) };
             _beamMaterial = Outdoor.Paint(new Color(1f, 0.55f, 0.15f), 0.35f);
             _barrierFill = Outdoor.Glass(new Color(0.25f, 0.55f, 0.95f), 0.75f, 0.3f);
             Ring();
             Partner();
             Bars();
+            BuildVersus();
+        }
+
+        static readonly Vector3 FirstPersonAt = new Vector3(0f, 1.7f, -1.1f), FirstPersonLook = new Vector3(0f, 1.5f, 3f);
+
+        protected override void OnPlayersChosen()
+        {
+            Versus = PlayerCount > 1;
+            ShowVersus(Versus);
+            if (!Versus) PlaceCamera(FirstPersonAt, FirstPersonLook);
         }
 
         protected override void OnRoundStart()
         {
+            _missLogs = 0;
+            if (Versus) { StartVersus(); return; }
             foreach (var t in _things) Remove(t);
             _things.Clear();
             Punched = Pads = Dodged = Obstacles = Bumps = 0;
@@ -89,6 +115,7 @@ namespace PokretArena.Arcade
 
         protected override void OnAnyFrame(float dt)
         {
+            if (Versus) { UpdateBoxers(dt); return; }
             UpdatePartner(dt);
             // Standing head height: the beams are set against it, so any player has to duck the same amount.
             if (Body.Visible && Body.Rise > -0.08f) _standHead = Mathf.Lerp(_standHead, Body.Head.y, 1f - Mathf.Exp(-dt / 1.5f));
@@ -96,7 +123,11 @@ namespace PokretArena.Arcade
 
         protected override void OnPlay(float dt)
         {
+            if (Versus) { PlayVersus(dt); return; }
             _time += dt;
+            // A punch is remembered for a moment: on a phone the fast part of a punch may come a frame before the pad.
+            for (int side = 0; side < 2; side++)
+                if (Body.ForwardSpeed(side) > 0.6f || Body.HandSpeed(side).magnitude > 1.0f) _punchAt[side] = Time.time;
             float progress = Mathf.Clamp01(PlayTime / RoundSeconds);
             // Things are planned for a beat; they are sent Travel seconds before it, so they arrive on it.
             float beat = ArcadeSfx.Beat;
@@ -123,12 +154,15 @@ namespace PokretArena.Arcade
                     t.marker.localScale = Vector3.one * Mathf.Lerp(0.6f, 0.34f, glow);
                    
                     Neon.Tint(t.markerMaterial, PadColors[t.colour], 0.3f + glow * 1.8f);
-                    if (!t.resolved && left < 0.35f && left > -0.3f) TryPunch(t, left);
+                    if (!t.resolved && left < 0.4f && left > -0.3f) TryPunch(t, left);
                     if (!t.resolved && left <= -0.3f)
                     {
                         t.resolved = true;
                         BreakCombo();
                         Popup("PROMAŠAJ", t.target, new Color(1f, 1f, 1f, 0.8f), 44, 0.6f);
+                        // Why it was missed, for tuning from the phone's log (the first ones of each round).
+                        if (_missLogs++ < 12)
+                            FileLog.Write($"[Box] Pad missed at ({t.target.x:0.00}, {t.target.y:0.00}): nearest hand {t.nearest:0.00} m (reach {ReachRadius}), fastest forward {t.fastForward:0.0} m/s, across {t.fastAcross:0.0} m/s, body seen {Body.Visible}");
                     }
                 }
                 else if (!t.resolved && left <= 0f)
@@ -189,7 +223,7 @@ namespace PokretArena.Arcade
                 case Kind.Beam:
                     Obstacles++;
                     // The beam's lower edge is a quarter metre under the standing head: duck under it.
-                    t.target = new Vector3(0f, _standHead - 0.2f + 0.15f, HitZ);
+                    t.target = new Vector3(0f, _standHead, HitZ);
                     t.transform = Bar();
                     break;
                 default:
@@ -322,8 +356,11 @@ namespace PokretArena.Arcade
                 UiKit.Place(label.rectTransform, new Vector2(right ? 0f : 1f, 0.5f), new Vector2(right ? 14f : -14f, 0f), new Vector2(100f, 40f));
                 return (fill, label);
             }
-            _playerBar = Bar("TI", -330f, Look.Green, false).fill;
-            _partnerBar = Bar("SJENA", 330f, Look.Coral, true).fill;
+            var you = Bar("TI", -330f, Look.Green, false);
+            var partner = Bar("SJENA", 330f, Look.Coral, true);
+            _playerBar = you.fill;
+            _partnerBar = partner.fill;
+            _barLabels = new[] { you.label, partner.label };
             var round = Look.HudPill(ScreenRoot, "Round", 20f);
             UiKit.Place(round.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(200f, 46f));
             _roundText = Look.Text(round.transform, "RUNDA 1", 24, Color.white);
@@ -376,9 +413,13 @@ namespace PokretArena.Arcade
             {
                 Vector3 hand = Body.Hand(side);
                 float distance = Vector2.Distance(new Vector2(hand.x, hand.y), new Vector2(t.target.x, t.target.y));
+                t.nearest = Mathf.Min(t.nearest, distance);
+                t.fastForward = Mathf.Max(t.fastForward, Body.ForwardSpeed(side));
+                t.fastAcross = Mathf.Max(t.fastAcross, Body.HandSpeed(side).magnitude);
                 if (distance > ReachRadius) continue;
                 // A straight punch shows as the hand moving towards the camera; a hook as fast movement in the picture.
-                bool punch = Body.ForwardSpeed(side) > 0.6f || Body.HandSpeed(side).magnitude > 1.0f;
+                // A punch a moment ago counts too, and so does a fist already held out at the pad when it arrives.
+                bool punch = Time.time - _punchAt[side] < 0.25f || (Mathf.Abs(left) < 0.12f && distance < PadRadius + 0.1f && Body.Forward(side) > 0.25f);
                 if (!punch) continue;
                 t.resolved = true;
                 Pose.PoseRecorder.Action("punch");
@@ -406,7 +447,8 @@ namespace PokretArena.Arcade
         {
             Vector3 head = Body.Head;
             bool hit;
-            if (t.kind == Kind.Beam) hit = head.y + 0.05f > t.target.y - 0.15f;
+            // Ducking about 16 cm is enough (MediaPipe sees a duck smaller than it is).
+            if (t.kind == Kind.Beam) hit = head.y > t.target.y - 0.16f;
             else
             {
                 float dir = t.kind == Kind.LeftWall ? -1f : 1f;
@@ -414,6 +456,7 @@ namespace PokretArena.Arcade
                 hit = (head.x - edge) * dir > -0.12f;
             }
             if (!Body.Visible) hit = false;
+            FileLog.Write($"[Box] {t.kind} {(hit ? "hit the player" : "dodged")}: head ({head.x:0.00}, {head.y:0.00}), standing head {_standHead:0.00}, rise {Body.Rise:0.00}");
             if (hit)
             {
                 Bumps++;
@@ -444,6 +487,8 @@ namespace PokretArena.Arcade
         {
             foreach (var t in _things) Remove(t);
             _things.Clear();
+            if (Versus) EndVersus();
+            else FileLog.Write($"[Box] Round: pads {Punched}/{Pads}, obstacles dodged {Dodged}/{Obstacles}, bumps {Bumps}");
         }
 
         // The simulated player for the editor test.
@@ -480,6 +525,7 @@ namespace PokretArena.Arcade
 
         public bool TestPassed(out string summary)
         {
+            if (Versus) return VersusPassed(out summary);
             summary = $"pads punched {Punched}/{Pads}, obstacles dodged {Dodged}/{Obstacles}, bumps {Bumps}, best combo {BestCombo}";
             int met = Dodged + Bumps;
             return Pads > 5 && Punched >= Pads * 0.6f && met > 0 && Dodged >= met * 0.6f;

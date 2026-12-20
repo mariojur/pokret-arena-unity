@@ -16,6 +16,14 @@ namespace PokretArena.Arcade
         public Color tint = Color.clear;
         /// <summary>A fixed pose (33 joints, as <see cref="WallShape.Joints"/> makes them) shown instead of a tracked body.</summary>
         public Vector3[] pose;
+        /// <summary>
+        /// Degrees to turn the whole tracked body around its hips: 90 makes a player facing the TV face +x on screen
+        /// (two boxers facing each other). Movements turn with it: a punch towards the TV goes towards +x.
+        /// </summary>
+        public float yaw;
+        /// <summary>Where the body turns around (world, y ignored); null for the hips. A fixed point makes a step to the side show as a step towards or away from the camera.</summary>
+        public Vector3? turnPivot;
+        Quaternion _baseRotation;
 
         struct Segment
         {
@@ -47,6 +55,7 @@ namespace PokretArena.Arcade
             _neck = Bone(HumanBodyBones.Neck);
             // Turned to face +z, away from the camera, like the player.
             FaceForward(_animator);
+            _baseRotation = transform.rotation;
             // The rest pose is the model's own pose as saved in the scene, before any animation runs.
             _hipsRest = Quaternion.Inverse(transform.rotation) * _hips.rotation;
             // Sized so its hips are as high as the player's standing hips in the game world.
@@ -123,7 +132,18 @@ namespace PokretArena.Arcade
             float target = body != null && body.Visible ? 1f : 0f;
             _weight = Mathf.MoveTowards(_weight, target, Time.deltaTime * 3f);
             if (body == null) return;
-            if (_weight > 0.001f) Apply(i => body.Joint(i) + offset, body.Head + offset, _weight);
+            if (_weight <= 0.001f) return;
+            if (Mathf.Abs(yaw) < 0.01f) Apply(i => body.Joint(i) + offset, body.Head + offset, _weight);
+            else
+            {
+                // Turned around the hips (only across the floor; heights stay).
+                var turn = Quaternion.Euler(0f, yaw, 0f);
+                Vector3 pivot = turnPivot ?? body.Hips;
+                pivot.y = 0f;
+                Vector3 Turned(Vector3 p) => pivot + turn * (p - pivot) + offset;
+                transform.rotation = turn * _baseRotation;
+                Apply(i => Turned(body.Joint(i)), Turned(body.Head), _weight);
+            }
             UpdateTint();
         }
 
@@ -134,7 +154,8 @@ namespace PokretArena.Arcade
             // Stand where the player stands, turned with the hips (only around the vertical).
             Vector3 hipLine = J(RH) - J(LH);
             hipLine.y = 0f;
-            float turn = hipLine.sqrMagnitude > 1e-4f ? Mathf.Clamp(Vector3.SignedAngle(Vector3.right, hipLine, Vector3.up), -60f, 60f) : 0f;
+            Vector3 across = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
+            float turn = hipLine.sqrMagnitude > 1e-4f ? Mathf.Clamp(Vector3.SignedAngle(across, hipLine, Vector3.up), -60f, 60f) : 0f;
             var place = new Vector3(hips.x, hips.y - _hipHeight, hips.z);
             transform.position = Vector3.Lerp(transform.position, place, weight);
             Quaternion facing = Quaternion.Euler(0f, turn, 0f);

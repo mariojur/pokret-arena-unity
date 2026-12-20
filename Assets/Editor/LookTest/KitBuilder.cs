@@ -94,7 +94,7 @@ namespace PokretArena.EditorTools
             {
                 var mesh = BuildGarment(source, garment);
                 mesh.name = $"{body.name}_{garment.name}";
-                SaveMesh(mesh, $"{meshFolder}/{mesh.name}.asset");
+                mesh = SaveMesh(mesh, $"{meshFolder}/{mesh.name}.asset");
                 AddSkinned(body, mesh, garment.name, garment.material);
                 for (int i = 0; i < positions.Length; i++) hidden[i] |= garment.inside(positions[i]) > 0.02f;
             }
@@ -111,7 +111,7 @@ namespace PokretArena.EditorTools
                 visible.Add(triangles[i + 2]);
             }
             skin.triangles = visible.ToArray();
-            SaveMesh(skin, $"{meshFolder}/{skin.name}.asset");
+            skin = SaveMesh(skin, $"{meshFolder}/{skin.name}.asset");
             body.sharedMesh = skin;
         }
 
@@ -137,10 +137,25 @@ namespace PokretArena.EditorTools
             return part;
         }
 
-        static void SaveMesh(Mesh mesh, string path)
+        static Mesh SaveMesh(Mesh mesh, string path)
         {
-            AssetDatabase.DeleteAsset(path);
-            AssetDatabase.CreateAsset(mesh, path);
+            // Characters of one model share these meshes. Deleting and creating the asset again would destroy the
+            // mesh the characters built before still hold (they show without a body until the editor restarts),
+            // so an existing one is overwritten in place.
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing == null)
+            {
+                AssetDatabase.DeleteAsset(path);
+                AssetDatabase.CreateAsset(mesh, path);
+                return mesh;
+            }
+            string name = existing.name;
+            EditorUtility.CopySerialized(mesh, existing);
+            existing.name = name;
+            Object.DestroyImmediate(mesh);
+            EditorUtility.SetDirty(existing);
+            AssetDatabase.SaveAssetIfDirty(existing);
+            return existing;
         }
 
         struct Corner

@@ -52,7 +52,14 @@ namespace PokretArena.Pose
         /// <summary>The order in which the ways of turning are tried: the likely ones first. Bit 2 is a flip, bits 0-1 quarter turns.</summary>
         static readonly int[] SearchOrder = { 0, 2, 4, 6, 1, 3, 5, 7 };
 
-        [SerializeField] string modelFile = "pose_landmarker_full.bytes";
+        /// <summary>
+        /// MediaPipe's pose models: lite is about twice as fast as full and a little less exact. Lite is the default:
+        /// on a phone under the TV the delay matters most, and the One Euro filter and the bone check calm its noise.
+        /// </summary>
+        public enum PoseModel { Lite, Full }
+        const string ModelKey = "pose.model";
+        public PoseModel Model => (PoseModel)PlayerPrefs.GetInt(ModelKey, (int)PoseModel.Lite);
+        string ModelFile => Model == PoseModel.Full ? "pose_landmarker_full.bytes" : "pose_landmarker_lite.bytes";
         [SerializeField] int requestedWidth = 640;
         [SerializeField] int requestedHeight = 480;
         [SerializeField] int requestedFps = 30;
@@ -65,10 +72,11 @@ namespace PokretArena.Pose
 
         /// <summary>Which body tracking runs: Google's MediaPipe on the camera picture, or Apple's ARKit body tracking (iPhone only).</summary>
         public enum Engine { MediaPipe, Apple }
-        const string EngineKey = "pose.engine";
-        /// <summary>The tracking chosen in the settings. On the iPhone Apple's is the default.</summary>
-        public Engine Preferred => (Engine)PlayerPrefs.GetInt(EngineKey, Application.platform == RuntimePlatform.IPhonePlayer ? (int)Engine.Apple : (int)Engine.MediaPipe);
-        /// <summary>The tracking that runs now. MediaPipe also stands in where Apple's cannot: front camera, two people, editor.</summary>
+        // A new key: Apple's tracking was the iPhone default before and did not work for Mario, so everyone starts on MediaPipe.
+        const string EngineKey = "pose.engine2";
+        /// <summary>The tracking chosen in the settings. MediaPipe is the default everywhere; Apple's follows only one person.</summary>
+        public Engine Preferred => (Engine)PlayerPrefs.GetInt(EngineKey, (int)Engine.MediaPipe);
+        /// <summary>The tracking that runs now. MediaPipe also stands in where Apple's cannot: front camera, editor.</summary>
         public Engine Using { get; private set; } = Engine.MediaPipe;
         public static string EngineLabel(Engine engine) => engine == Engine.Apple ? "APPLE" : "MEDIAPIPE";
         /// <summary>Set by the Apple tracking (iPhone build only): starts it and reports through <see cref="AppleResult"/>, and stops it.</summary>
@@ -91,29 +99,26 @@ namespace PokretArena.Pose
 
         public bool HasPose { get; private set; }
 
-        /// <summary>A second person, when <see cref="MaxPeople"/> is 2. Same forms as <see cref="Body"/>, <see cref="Picture"/> and <see cref="Visibility"/>.</summary>
+        /// <summary>Player 2. Same forms as <see cref="Body"/>, <see cref="Picture"/> and <see cref="Visibility"/>.</summary>
         public readonly Vector3[] Body2 = new Vector3[LandmarkCount];
         public readonly Vector2[] Picture2 = new Vector2[LandmarkCount];
         public readonly float[] Visibility2 = new float[LandmarkCount];
         public bool HasSecond { get; private set; }
-        int _maxPeople = 1;
         float _secondInjectedAt = -9f;
 
-        /// <summary>How many people the tracking looks for. Two costs more time per frame, so only games for two ask for it.</summary>
-        public int MaxPeople
-        {
-            get => _maxPeople;
-            set
-            {
-                value = Mathf.Clamp(value, 1, 2);
-                if (value == _maxPeople) return;
-                _maxPeople = value;
-                if (value == 1) HasSecond = false;
-                FileLog.Write($"[PoseTracker] Looking for {value} people");
-                if (_landmarker != null && !Simulated) CreateLandmarker();
-                if (!Simulated) StartCoroutine(ApplyEngine());
-            }
-        }
+        /// <summary>MediaPipe always looks for two people, so a second player can step in at any time.</summary>
+        public const int MaxPeople = 2;
+        /// <summary>The two players: identity, smoothing, bone check, coming and going (see <see cref="PeopleTracker"/>).</summary>
+        public readonly PeopleTracker People = new PeopleTracker();
+        /// <summary>For tests: the simulated people arrive in a random order, as MediaPipe may list them.</summary>
+        public bool TestShuffle { get; set; }
+        /// <summary>Milliseconds from sending a picture to MediaPipe to its answer.</summary>
+        public float InferenceMs { get; private set; }
+        /// <summary>
+        /// A guess of the whole delay from a movement to the screen: half a camera frame, the tracking, and one drawn
+        /// frame. The camera's own exposure and AirPlay to the TV are not included (they cannot be measured here).
+        /// </summary>
+        public float EstimatedLatencyMs => LatencyMs + (CameraFps > 1f ? 500f / CameraFps : 16f) + 1000f * Mathf.Max(Time.smoothDeltaTime, 0.001f);
         /// <summary>The person has been seen upright for several frames in a row, so the pose can be trusted.</summary>
         public bool Stable => HasPose && (Simulated || _uprightInRow >= StableResults);
         /// <summary>Goes up by one for every processed camera frame.</summary>
@@ -181,14 +186,14 @@ namespace PokretArena.Pose
             $"Kamera: {(Simulated ? "simulacija" : CameraName)} ({Label(Choice)}), {(_camera != null ? $"{_camera.width}x{_camera.height}" : "-")}, ponovnih pokretanja: kamera {CameraRestarts}, praćenje {TrackingRestarts}\n" +
             $"Kamera javlja: kut {(_camera != null ? _camera.videoRotationAngle : 0)}°, okrenuta {(ReportedFlip ? "da" : "ne")}\n" +
             $"Slika: okret {Orientation & 3}x90°{((Orientation & 4) != 0 ? " + preokret" : "")} ({(OrientationLocked ? "zapamćeno" : "nije zapamćeno")}{(Searching ? $", tražim {SearchStep}/8" : "")}), lijevo-desno {(SwapSides ? "zamijenjeno" : "normalno")}\n" +
-            $"Praćenje: {EngineLabel(Using)}{(Using == Engine.MediaPipe && UsesGpu ? " (GPU)" : "")}\n" +
+            $"Praćenje: {EngineLabel(Using)}{(Using == Engine.MediaPipe ? $" {Model.ToString().ToUpper()} {(UsesGpu ? "GPU" : "CPU")}, model {InferenceMs:0} ms" : "")}, igrača: {(HasPose ? 1 : 0) + (HasSecond ? 1 : 0)}, izbačenih zglobova {People.People[0].Rejected + People.People[1].Rejected}\n" +
             $"Kamera {CameraFps:0} FPS, praćenje {TrackingFps:0} FPS, kašnjenje {LatencyMs:0} ms, osoba: {(HasPose ? "da" : "ne")}\n{Status}";
 
         /// <summary>One line for the log file.</summary>
         public string LogLine =>
             $"camera={(Simulated ? "simulated" : CameraName)} choice={Choice} front={UsesFrontCamera} restarts={CameraRestarts}/{TrackingRestarts} size={(_camera != null ? $"{_camera.width}x{_camera.height}" : "-")} " +
             $"angle={(_camera != null ? _camera.videoRotationAngle : 0)} vflip={ReportedFlip} orientation={Orientation} locked={OrientationLocked} searching={Searching} " +
-            $"engine={Using} swap={SwapSides} sidesChecked={!SidesUnchecked} gpu={UsesGpu} pose={HasPose} cameraFps={CameraFps:0} trackingFps={TrackingFps:0} latency={LatencyMs:0} screenFps={1f / Mathf.Max(Time.smoothDeltaTime, 0.001f):0} status={Status}";
+            $"engine={Using} model={Model} inference={InferenceMs:0} people={(HasPose ? 1 : 0) + (HasSecond ? 1 : 0)} reorders={People.Reorders} swap={SwapSides} sidesChecked={!SidesUnchecked} gpu={UsesGpu} pose={HasPose} cameraFps={CameraFps:0} trackingFps={TrackingFps:0} latency={LatencyMs:0} screenFps={1f / Mathf.Max(Time.smoothDeltaTime, 0.001f):0} status={Status}";
 
         readonly Stopwatch _clock = Stopwatch.StartNew();
         readonly object _lock = new object();
@@ -202,6 +207,7 @@ namespace PokretArena.Pose
         readonly List<NativeArray<Color32>> _retired = new List<NativeArray<Color32>>();
         bool _resultReady, _pendingHasPose;
         long _pendingTimestamp;
+        float _pendingInferenceMs;
 
         WebCamTexture _camera;
         PoseLandmarker _landmarker;
@@ -258,10 +264,10 @@ namespace PokretArena.Pose
                 yield break;
             }
 
-            string modelPath = Path.Combine(Application.streamingAssetsPath, modelFile);
+            string modelPath = Path.Combine(Application.streamingAssetsPath, ModelFile);
             if (!File.Exists(modelPath))
             {
-                Fail($"Nedostaje model {modelFile}");
+                Fail($"Nedostaje model {ModelFile}");
                 yield break;
             }
 
@@ -285,7 +291,7 @@ namespace PokretArena.Pose
                 PlayerPrefs.DeleteKey("pose.apple.trying");
                 PlayerPrefs.SetInt(EngineKey, (int)Engine.MediaPipe);
                 PlayerPrefs.Save();
-                FileLog.Write("[PoseTracker] The app stopped while Apple tracking started last time; using MediaPipe");
+                FileLog.Write("[PoseTracker] Apple tracking: the app stopped while it started last time; back to MediaPipe");
             }
             _gpuState = PlayerPrefs.GetInt(GpuKey, GpuUntried);
             // The last start died while the GPU tracking was being tried.
@@ -319,7 +325,7 @@ namespace PokretArena.Pose
                         if (_gpuState == GpuUntried) SetGpuState(GpuTrying);
                         _landmarker = PoseLandmarker.CreateFromOptions(Options(BaseOptions.Delegate.GPU), Mediapipe.Unity.GpuManager.GpuResources);
                         UsesGpu = true;
-                        FileLog.Write("[PoseTracker] Pose tracking runs on the GPU");
+                        FileLog.Write($"[PoseTracker] Pose tracking: model {Model} on the GPU, {MaxPeople} people (lite on the GPU is the default: the lowest delay)");
                     }
                     catch (Exception e)
                     {
@@ -328,7 +334,11 @@ namespace PokretArena.Pose
                         _landmarker = null;
                     }
                 }
-                if (_landmarker == null) _landmarker = PoseLandmarker.CreateFromOptions(Options(BaseOptions.Delegate.CPU));
+                if (_landmarker == null)
+                {
+                    _landmarker = PoseLandmarker.CreateFromOptions(Options(BaseOptions.Delegate.CPU));
+                    FileLog.Write($"[PoseTracker] Pose tracking: model {Model} on the CPU, {MaxPeople} people{(Application.platform == RuntimePlatform.IPhonePlayer ? $" (GPU state {_gpuState})" : "")}");
+                }
                 _busy = false;
                 _landmarkerStartMs = _clock.Elapsed.TotalMilliseconds;
                 return true;
@@ -344,11 +354,16 @@ namespace PokretArena.Pose
         PoseLandmarkerOptions Options(BaseOptions.Delegate device) => new PoseLandmarkerOptions(
             new BaseOptions(device, modelAssetBuffer: _model),
             runningMode: RunningMode.LIVE_STREAM,
-            numPoses: _maxPeople,
+            numPoses: MaxPeople,
+            // Lower than the default 0.5: a second person further back or half turned is still found.
+            minPoseDetectionConfidence: 0.4f,
+            minPosePresenceConfidence: 0.4f,
+            minTrackingConfidence: 0.4f,
             resultCallback: OnResult);
 
         // The GPU tracking is tried once on the iPhone. A crash while trying is remembered, so it is not tried again.
-        const string GpuKey = "pose.gpu";
+        // A new key, so that the GPU is tried again with this build and the lite model.
+        const string GpuKey = "pose.gpu2";
         const int GpuUntried = 0, GpuTrying = 1, GpuWorks = 2, GpuFailed = 3;
         int _gpuState = -1;
         bool GpuAllowed => Application.platform == RuntimePlatform.IPhonePlayer && Mediapipe.Unity.GpuManager.IsInitialized
@@ -371,7 +386,7 @@ namespace PokretArena.Pose
             {
                 yield return wait;
                 var v = Visibility;
-                FileLog.Write($"moves tracker={Using}/{(UsesGpu ? "gpu" : "cpu")} trackingFps={TrackingFps:0} latency={LatencyMs:0} screenFps={1f / Mathf.Max(Time.smoothDeltaTime, 0.001f):0} pose={HasPose} " +
+                FileLog.Write($"moves tracker={Using}/{Model}/{(UsesGpu ? "gpu" : "cpu")} inference={InferenceMs:0} trackingFps={TrackingFps:0} latency={LatencyMs:0} estimated={EstimatedLatencyMs:0} screenFps={1f / Mathf.Max(Time.smoothDeltaTime, 0.001f):0} pose={HasPose} second={HasSecond} held={People.People[0].Rejected}/{People.People[1].Rejected} " +
                     $"seen wrists={v[15]:0.0}/{v[16]:0.0} knees={v[25]:0.0}/{v[26]:0.0} ankles={v[27]:0.0}/{v[28]:0.0} actions: {PoseRecorder.TakeActions()}");
             }
         }
@@ -412,7 +427,7 @@ namespace PokretArena.Pose
 
         /// <summary>The tracking that should run: Apple's when chosen and possible, otherwise MediaPipe.</summary>
         Engine Wanted => Preferred == Engine.Apple && AppleStart != null && !_appleFailed && !Simulated && testImage == null
-            && Choice != CameraChoice.Front && _maxPeople == 1 ? Engine.Apple : Engine.MediaPipe;
+            && Choice != CameraChoice.Front ? Engine.Apple : Engine.MediaPipe;
 
         /// <summary>Chooses the tracking in the settings; it changes at once.</summary>
         public void SetEngine(Engine engine)
@@ -432,7 +447,7 @@ namespace PokretArena.Pose
             _switching = true;
             try
             {
-                HasPose = false;
+                Lose();
                 if (Wanted == Engine.Apple)
                 {
                     if (_camera != null)
@@ -480,16 +495,10 @@ namespace PokretArena.Pose
         {
             _feedAspect = aspect;
             double now = _clock.Elapsed.TotalMilliseconds;
-            HasPose = hasPose;
+            if (hasPose) Candidate(0, body, picture, visibility, false);
+            Publish(hasPose ? 1 : 0);
             if (hasPose)
             {
-                for (int i = 0; i < LandmarkCount; i++)
-                {
-                    Body[i] = body[i];
-                    World[i] = new Vector3(-body[i].x, body[i].y, body[i].z);
-                    Picture[i] = picture[i];
-                    Visibility[i] = visibility[i];
-                }
                 _uprightInRow++;
                 LatencyMs = Smooth(LatencyMs, latencyMs);
             }
@@ -568,7 +577,7 @@ namespace PokretArena.Pose
             _starting = true;
             try
             {
-                HasPose = false;
+                Lose();
                 if (_camera != null)
                 {
                     _camera.Stop();
@@ -663,7 +672,7 @@ namespace PokretArena.Pose
             PlayerPrefs.DeleteKey(SettingsKey("sides"));
             PlayerPrefs.Save();
             LoadSettings();
-            HasPose = false;
+            Lose();
         }
 
         void Fail(string message)
@@ -677,30 +686,109 @@ namespace PokretArena.Pose
         {
             // As from a camera: a mirroring camera exchanges the sides, and the left-right setting exchanges them back.
             bool flip = raw && (TestMirrorCamera ^ SwapSides);
+            Candidate(0, body, picture, visibility, flip);
+            int count = 1;
+            if (Time.unscaledTime - _secondInjectedAt < 0.5f)
+            {
+                Candidate(1, _simBody2, _simPicture2, _simVisibility2, flip);
+                count = 2;
+                // MediaPipe lists the people in any order; the slots must not care.
+                if (TestShuffle && UnityEngine.Random.value < 0.5f) People.SwapCandidates();
+            }
+            Publish(count);
+            ResultId++;
+            Status = "Simulacija";
+            double now = _clock.Elapsed.TotalMilliseconds;
+            if (_lastResultMs > 0) TrackingFps = SmoothRate(TrackingFps, now - _lastResultMs);
+            _lastResultMs = now;
+        }
+
+        readonly Vector3[] _simBody2 = new Vector3[LandmarkCount];
+        readonly Vector2[] _simPicture2 = new Vector2[LandmarkCount];
+        readonly float[] _simVisibility2 = new float[LandmarkCount];
+
+        /// <summary>A second simulated person, for tests. Takes effect with the next <see cref="Inject"/>.</summary>
+        public void InjectSecond(Vector3[] body, Vector2[] picture, float[] visibility)
+        {
+            Array.Copy(body, _simBody2, LandmarkCount);
+            Array.Copy(picture, _simPicture2, LandmarkCount);
+            Array.Copy(visibility, _simVisibility2, LandmarkCount);
+            _secondInjectedAt = Time.unscaledTime;
+        }
+
+        /// <summary>For tests: the second simulated person leaves at once.</summary>
+        public void StopSecond() => _secondInjectedAt = -9f;
+
+        /// <summary>
+        /// Puts a found person, already in <see cref="Body"/> form (y up), into the people tracker's input
+        /// <paramref name="index"/>, exchanging left and right when <paramref name="flip"/> is set.
+        /// </summary>
+        void Candidate(int index, Vector3[] body, Vector2[] picture, float[] visibility, bool flip)
+        {
+            var toBody = People.InBody[index];
+            var toPicture = People.InPicture[index];
+            var toVisibility = People.InVisibility[index];
             for (int i = 0; i < LandmarkCount; i++)
             {
                 int to = flip ? OtherSide[i] : i;
-                Body[to] = flip ? new Vector3(-body[i].x, body[i].y, body[i].z) : body[i];
-                World[to] = new Vector3(-Body[to].x, Body[to].y, Body[to].z);
-                Picture[to] = flip ? new Vector2(1f - picture[i].x, picture[i].y) : picture[i];
-                Visibility[to] = visibility[i];
+                toBody[to] = flip ? new Vector3(-body[i].x, body[i].y, body[i].z) : body[i];
+                toPicture[to] = flip ? new Vector2(1f - picture[i].x, picture[i].y) : picture[i];
+                toVisibility[to] = visibility[i];
             }
-            HasPose = true;
-            ResultId++;
-            Status = "Simulacija";
-            HasSecond = _maxPeople > 1 && Time.unscaledTime - _secondInjectedAt < 0.5f;
         }
 
-        /// <summary>Sets the second person directly, for tests. Takes effect with the next <see cref="Inject"/>.</summary>
-        public void InjectSecond(Vector3[] body, Vector2[] picture, float[] visibility)
+        /// <summary>Hands the people found in this picture to <see cref="People"/> and shows the two players it keeps.</summary>
+        void Publish(int count)
         {
-            for (int i = 0; i < LandmarkCount; i++)
+            People.Aspect = PictureAspect;
+            People.Process(count, (float)_clock.Elapsed.TotalSeconds);
+            var first = People.People[0];
+            var second = People.People[1];
+            HasPose = first.Present;
+            HasSecond = second.Present;
+            if (HasPose)
+                for (int i = 0; i < LandmarkCount; i++)
+                {
+                    Body[i] = first.Body[i];
+                    World[i] = new Vector3(-Body[i].x, Body[i].y, Body[i].z);
+                    Picture[i] = first.Picture[i];
+                    Visibility[i] = first.Visibility[i];
+                }
+            if (HasSecond)
             {
-                Body2[i] = body[i];
-                Picture2[i] = picture[i];
-                Visibility2[i] = visibility[i];
+                Array.Copy(second.Body, Body2, LandmarkCount);
+                Array.Copy(second.Picture, Picture2, LandmarkCount);
+                Array.Copy(second.Visibility, Visibility2, LandmarkCount);
             }
-            _secondInjectedAt = Time.unscaledTime;
+        }
+
+        /// <summary>Nobody counts as seen any more (a new camera, a new tracking, a new search).</summary>
+        void Lose()
+        {
+            HasPose = HasSecond = false;
+            People.Clear();
+        }
+
+        /// <summary>A player came into a slot (true) or left it (false): 0 is player 1.</summary>
+        public event Action<int, bool> PlayersChanged;
+
+        /// <summary>Players may be put in order by where they stand. Games switch it off during a round.</summary>
+        public bool AllowReorder { get => People.AllowReorder; set => People.AllowReorder = value; }
+
+        /// <summary>Measures every player's bones again, for the calibration.</summary>
+        public void RecalibrateBones() => People.Recalibrate();
+
+        /// <summary>Chooses lite or full in the settings; the tracking starts again with it.</summary>
+        public void SetModel(PoseModel model)
+        {
+            PlayerPrefs.SetInt(ModelKey, (int)model);
+            PlayerPrefs.Save();
+            FileLog.Write($"[PoseTracker] Model chosen: {model}");
+            if (Simulated || _landmarker == null) return;
+            string path = Path.Combine(Application.streamingAssetsPath, ModelFile);
+            if (!File.Exists(path)) { Fail($"Nedostaje model {ModelFile}"); return; }
+            _model = File.ReadAllBytes(path);
+            CreateLandmarker();
         }
 
         void Update()
@@ -731,10 +819,10 @@ namespace PokretArena.Pose
         bool Watchdog(double now)
         {
             bool framesArrive = now - _frameArrivedMs < 500;
-            if (HasPose && now - _lastResultMs > 1000)
+            if ((HasPose || HasSecond) && now - _lastResultMs > 1000)
             {
                 // An old pose must not stay on screen as if the player stood still.
-                HasPose = false;
+                Publish(0);
                 _uprightInRow = 0;
             }
             if (_camera != null && now - _frameArrivedMs > CameraStallMs && now - _cameraRestartMs > CameraStallMs * 2)
@@ -796,7 +884,7 @@ namespace PokretArena.Pose
 
         void ConsumeResult(double now)
         {
-            int used;
+            int used, count;
             lock (_lock)
             {
                 if (!_resultReady) return;
@@ -804,46 +892,25 @@ namespace PokretArena.Pose
                 // A late answer to a frame we already gave up on.
                 if (_pendingTimestamp != _lastTimestamp) return;
                 used = _sentOrientation;
-
-                HasPose = _pendingHasPose;
-                HasSecond = HasPose && _pendingHasSecond && _maxPeople > 1;
-                if (HasSecond)
+                InferenceMs = Smooth(InferenceMs, _pendingInferenceMs);
+                count = !_pendingHasPose ? 0 : _pendingHasSecond ? 2 : 1;
+                // MediaPipe gives y down; the body form has y up. Left and right are exchanged for mirroring cameras.
+                for (int i = 0; i < LandmarkCount; i++)
                 {
-                    // MediaPipe may list the two people in either order. Each keeps the place it had, by where its hips are.
-                    float hipsA = (_pendingPicture[23].x + _pendingPicture[24].x) * 0.5f, hipsB = (_pendingPicture2[23].x + _pendingPicture2[24].x) * 0.5f;
-                    float before = ((SwapSides ? 1f - Picture[23].x : Picture[23].x) + (SwapSides ? 1f - Picture[24].x : Picture[24].x)) * 0.5f;
-                    if (Mathf.Abs(hipsB - before) < Mathf.Abs(hipsA - before)) SwapPending();
-                    for (int i = 0; i < LandmarkCount; i++)
-                    {
-                        int to = SwapSides ? OtherSide[i] : i;
-                        Vector3 w = _pendingWorld2[i];
-                        Vector2 p = _pendingPicture2[i];
-                        Body2[to] = new Vector3(SwapSides ? -w.x : w.x, -w.y, w.z);
-                        Picture2[to] = SwapSides ? new Vector2(1f - p.x, p.y) : p;
-                        Visibility2[to] = _pendingVisibility2[i];
-                    }
+                    _pendingWorld[i].y = -_pendingWorld[i].y;
+                    _pendingWorld2[i].y = -_pendingWorld2[i].y;
                 }
-                if (HasPose)
-                {
-                    for (int i = 0; i < LandmarkCount; i++)
-                    {
-                        int to = SwapSides ? OtherSide[i] : i;
-                        Vector3 w = _pendingWorld[i];
-                        Vector2 p = _pendingPicture[i];
-                        // MediaPipe gives x to the right of the picture and y down; the player's left shows on the right.
-                        Body[to] = new Vector3(SwapSides ? -w.x : w.x, -w.y, w.z);
-                        World[to] = new Vector3(-Body[to].x, Body[to].y, Body[to].z);
-                        Picture[to] = SwapSides ? new Vector2(1f - p.x, p.y) : p;
-                        Visibility[to] = _pendingVisibility[i];
-                    }
-                }
+                if (count > 0) Candidate(0, _pendingWorld, _pendingPicture, _pendingVisibility, SwapSides);
+                if (count > 1) Candidate(1, _pendingWorld2, _pendingPicture2, _pendingVisibility2, SwapSides);
             }
 
             _busy = false;
             ResultId++;
             if (used == Orientation) _resultsInCandidate++;
-            if (HasPose) CheckUpright(used, now);
-            else _uprightInRow = 0;
+            // The first person found decides whether the picture is turned right.
+            if (count > 0 && !CheckUpright(used, now, People.InPicture[0], People.InVisibility[0])) count = 0;
+            if (count == 0) _uprightInRow = 0;
+            Publish(count);
             PoseRecorder.Add(this);
             if (HasPose && _gpuState == GpuTrying) SetGpuState(GpuWorks);
             if (!Searching) Status = HasPose ? "Pratim" : "Tražim osobu…";
@@ -852,30 +919,20 @@ namespace PokretArena.Pose
             _lastResultMs = now;
         }
 
-        void SwapPending()
-        {
-            for (int i = 0; i < LandmarkCount; i++)
-            {
-                (_pendingWorld[i], _pendingWorld2[i]) = (_pendingWorld2[i], _pendingWorld[i]);
-                (_pendingPicture[i], _pendingPicture2[i]) = (_pendingPicture2[i], _pendingPicture[i]);
-                (_pendingVisibility[i], _pendingVisibility2[i]) = (_pendingVisibility2[i], _pendingVisibility[i]);
-            }
-        }
-
         /// <summary>
         /// Checks that the head is above the hips. A person lying on their side or upside down in the picture means the
         /// picture is turned wrong: the pose is thrown away and the picture is turned. An upright person fixes the way.
         /// </summary>
-        void CheckUpright(int used, double now)
+        bool CheckUpright(int used, double now, Vector2[] picture, float[] visibility)
         {
-            float seen = Mathf.Min(Mathf.Min(Visibility[11], Visibility[12]), Mathf.Min(Visibility[23], Visibility[24]));
-            Vector2 torso = (Picture[11] + Picture[12] - Picture[23] - Picture[24]) * 0.5f;
+            float seen = Mathf.Min(Mathf.Min(visibility[11], visibility[12]), Mathf.Min(visibility[23], visibility[24]));
+            Vector2 torso = (picture[11] + picture[12] - picture[23] - picture[24]) * 0.5f;
             if (seen < 0.5f || torso.magnitude < 0.04f)
             {
                 _uprightInRow = 0;
                 // Too little of the body to judge; the picture is kept while some of the person is seen.
-                if (seen >= 0.3f || Visibility[0] > 0.6f) _lastPersonMs = now;
-                return;
+                if (seen >= 0.3f || visibility[0] > 0.6f) _lastPersonMs = now;
+                return true;
             }
 
             // Quarter turns clockwise that would bring the head to the top. The picture's y points down.
@@ -886,30 +943,29 @@ namespace PokretArena.Pose
 
             if (needed != 0)
             {
-                HasPose = false;
                 _uprightInRow = 0;
                 // A remembered way is kept: short glitches, for example while a scene loads, gave wrong turns on the iPhone.
                 // Only a long time without anybody, or the OKRENI SLIKU button, searches again.
-                if (OrientationLocked && !Searching) return;
+                if (OrientationLocked && !Searching) return false;
                 if (used == Orientation)
                 {
                     Debug.Log($"[PoseTracker] Person found lying turned in orientation {used}; turning by a further {needed * 90}°");
                     SetOrientation((used & 4) | ((used + needed) & 3), now);
                     _lastPersonMs = now;
                 }
-                return;
+                return false;
             }
 
             _lastPersonMs = now;
             Searching = false;
-            if (used != Orientation) return;
+            if (used != Orientation) return true;
             // The mirror image of the remembered way also shows the person upright, but with left and right exchanged.
             // The remembered way was checked with the raised right hand, so it is kept.
             if (OrientationLocked && used == Mirror(SavedOrientation))
             {
                 Debug.Log($"[PoseTracker] Orientation {used} is the mirror image of the remembered {SavedOrientation}; going back to it");
                 SetOrientation(SavedOrientation, now);
-                return;
+                return true;
             }
             if (++_uprightInRow >= StableResults && (!OrientationLocked || PlayerPrefs.GetInt(SettingsKey("orientation"), -1) != used))
             {
@@ -919,6 +975,7 @@ namespace PokretArena.Pose
                 if (SidesUnchecked) FileLog.Write("[PoseTracker] Left and right not yet checked for this orientation; the game will ask for the right hand");
                 Debug.Log($"[PoseTracker] Person found upright: orientation {used} remembered for camera {CameraName} (camera reports angle {(_camera != null ? _camera.videoRotationAngle : 0)}, vertically mirrored {ReportedFlip})");
             }
+            return true;
         }
 
         int SavedOrientation => PlayerPrefs.GetInt(SettingsKey("orientation"), 0) & 7;
@@ -1075,6 +1132,7 @@ namespace PokretArena.Pose
             lock (_lock)
             {
                 _pendingTimestamp = timestamp;
+                _pendingInferenceMs = (float)(_clock.Elapsed.TotalMilliseconds - _sentAtMs);
                 _pendingHasPose = result.poseWorldLandmarks != null && result.poseWorldLandmarks.Count > 0
                     && result.poseWorldLandmarks[0].landmarks.Count >= LandmarkCount;
                 if (_pendingHasPose)

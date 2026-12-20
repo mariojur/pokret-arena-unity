@@ -34,7 +34,7 @@ namespace PokretArena.Arcade
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             DebugOverlay.Ensure();
             BodySpace.Ensure();
-            if (PoseTracker.Instance != null) PoseTracker.Instance.MaxPeople = 1;
+            if (PoseTracker.Instance != null) PoseTracker.Instance.AllowReorder = true;
             var stage = ArcadeStage.Build(ArcadeStage.Theme.Sunny(Outdoor.Place.Beach));
             stage.View.fieldOfView = 46f;
             stage.View.transform.position = new Vector3(0f, 1.55f, -6.2f);
@@ -335,19 +335,12 @@ namespace PokretArena.Arcade
         readonly List<Image> _sectionButtons = new List<Image>();
         readonly List<Text> _sectionTexts = new List<Text>();
         readonly List<GameObject> _sections = new List<GameObject>();
-        RawImage _preview;
-        RectTransform _previewArea;
-        readonly List<Image> _bones = new List<Image>(), _joints = new List<Image>();
+        PlayersView _view;
         readonly Image[] _checkDots = new Image[3];
         readonly Text[] _checkTexts = new Text[3];
         Text _calibrateNote, _musicText, _soundsText, _difficultyText;
-        Button _cameraButton, _sidesButton, _engineButton;
+        Button _cameraButton, _sidesButton, _engineButton, _modelButton, _statsButton;
         float _calibrateUntil;
-
-        static readonly (int, int)[] Skeleton =
-        {
-            (11, 12), (11, 13), (13, 15), (12, 14), (14, 16), (11, 23), (12, 24), (23, 24), (23, 25), (25, 27), (24, 26), (26, 28), (27, 31), (28, 32),
-        };
 
         void BuildSettings(RectTransform page)
         {
@@ -414,56 +407,46 @@ namespace PokretArena.Arcade
             RefreshSettings();
         }
 
+        /// <summary>
+        /// The calibration screen: the camera picture with both players' skeletons and their labels, three checks,
+        /// and the buttons for the camera, the sides, the tracking, the model and the speed line.
+        /// </summary>
         void CameraSection(RectTransform area)
         {
-            var frame = Look.Image(area, "Preview", Look.Round, new Color(0.08f, 0.2f, 0.18f), true);
-            Look.Radius(frame, 26f);
-            UiKit.Place(frame.rectTransform, new Vector2(0f, 1f), Vector2.zero, new Vector2(640f, 480f));
-            frame.gameObject.AddComponent<Mask>().showMaskGraphic = true;
-            _previewArea = new GameObject("Area", typeof(RectTransform)).GetComponent<RectTransform>();
-            _previewArea.SetParent(frame.transform, false);
-            UiKit.Fill(_previewArea);
-            _preview = new GameObject("Picture", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
-            _preview.transform.SetParent(_previewArea, false);
-            _preview.raycastTarget = false;
-            for (int i = 0; i < Skeleton.Length; i++)
-            {
-                var bone = Look.Image(_preview.transform, "Bone", Look.Round, new Color(0.3f, 0.95f, 1f), true);
-                Look.Radius(bone, 4f);
-                bone.rectTransform.pivot = new Vector2(0f, 0.5f);
-                _bones.Add(bone);
-            }
-            for (int i = 0; i < 33; i++)
-            {
-                var joint = Look.Image(_preview.transform, "Joint", UiKit.Circle, Color.white);
-                joint.rectTransform.sizeDelta = new Vector2(14f, 14f);
-                _joints.Add(joint);
-            }
+            _view = PlayersView.Create(area, new Vector2(640f, 480f));
+            UiKit.Place(_view.Rect, new Vector2(0f, 1f), Vector2.zero, new Vector2(640f, 480f));
 
             string[] checks = { "Kamera vidi", "Praćenje tijela", "Cijelo tijelo u slici" };
             for (int i = 0; i < checks.Length; i++)
             {
                 var dot = Look.Image(area, "Check", UiKit.Circle, Look.Green);
-                UiKit.Place(dot.rectTransform, new Vector2(0f, 1f), new Vector2(680f, -20f - i * 80f), new Vector2(54f, 54f));
+                UiKit.Place(dot.rectTransform, new Vector2(0f, 1f), new Vector2(680f, -10f - i * 62f), new Vector2(48f, 48f));
                 var mark = Look.Image(dot.transform, "Mark", Look.Icon("check"), Color.white);
-                UiKit.Fill(mark.rectTransform, 10f);
+                UiKit.Fill(mark.rectTransform, 9f);
                 _checkDots[i] = dot;
-                _checkTexts[i] = Look.Text(area, checks[i], 30, Look.Ink, TextAnchor.MiddleLeft, false);
-                UiKit.Place(_checkTexts[i].rectTransform, new Vector2(0f, 1f), new Vector2(750f, -20f - i * 80f), new Vector2(330f, 54f));
+                _checkTexts[i] = Look.Text(area, checks[i], 28, Look.Ink, TextAnchor.MiddleLeft, false);
+                UiKit.Place(_checkTexts[i].rectTransform, new Vector2(0f, 1f), new Vector2(742f, -10f - i * 62f), new Vector2(330f, 48f));
             }
-            _calibrateNote = Look.Text(area, "", 24, new Color(0.25f, 0.42f, 0.38f), TextAnchor.UpperLeft, false);
-            UiKit.Place(_calibrateNote.rectTransform, new Vector2(0f, 1f), new Vector2(680f, -260f), new Vector2(380f, 150f));
+            _calibrateNote = Look.Text(area, "", 23, new Color(0.25f, 0.42f, 0.38f), TextAnchor.UpperLeft, false);
+            UiKit.Place(_calibrateNote.rectTransform, new Vector2(0f, 1f), new Vector2(680f, -200f), new Vector2(390f, 120f));
 
-            var calibrate = Look.Pill(area, "KALIBRIRAJ", Look.Green, Calibrate, 34, Look.Icon("check"));
-            Look.PlacePill(calibrate, new Vector2(0f, 1f), new Vector2(680f, -410f), new Vector2(380f, 96f));
+            var calibrate = Look.Pill(area, "KALIBRIRAJ", Look.Green, Calibrate, 32, Look.Icon("check"));
+            Look.PlacePill(calibrate, new Vector2(0f, 1f), new Vector2(680f, -325f), new Vector2(390f, 86f));
             calibrate.gameObject.AddComponent<SlowPress>();
+            // Lite is faster, full a little more exact (see PoseTracker.PoseModel).
+            _modelButton = Look.Pill(area, "MODEL", Color.white, ToggleModel, 22);
+            Look.PlacePill(_modelButton, new Vector2(0f, 1f), new Vector2(680f, -422f), new Vector2(190f, 70f));
+            _modelButton.gameObject.AddComponent<SlowPress>();
+            _statsButton = Look.Pill(area, "BROJAČ", Color.white, () => { DebugOverlay.StatsEnabled = !DebugOverlay.StatsEnabled; RefreshSettings(); }, 22);
+            Look.PlacePill(_statsButton, new Vector2(0f, 1f), new Vector2(880f, -422f), new Vector2(190f, 70f));
+
             _cameraButton = Look.Pill(area, "KAMERA", Color.white, NextCamera, 26, Look.Icon("camera"));
             Look.PlacePill(_cameraButton, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(330f, 90f));
             _cameraButton.gameObject.AddComponent<SlowPress>();
             _sidesButton = Look.Pill(area, "LIJEVO-DESNO", Color.white, ToggleSides, 26);
             Look.PlacePill(_sidesButton, new Vector2(0f, 0f), new Vector2(345f, 0f), new Vector2(270f, 90f));
             _sidesButton.gameObject.AddComponent<SlowPress>();
-            // Apple's body tracking or MediaPipe, to compare which follows better.
+            // MediaPipe (two people) or Apple's body tracking (one person, iPhone only): MediaPipe is the default.
             _engineButton = Look.Pill(area, "PRAĆENJE", Color.white, ToggleEngine, 24);
             Look.PlacePill(_engineButton, new Vector2(0f, 0f), new Vector2(630f, 0f), new Vector2(280f, 90f));
             _engineButton.gameObject.AddComponent<SlowPress>();
@@ -474,8 +457,8 @@ namespace PokretArena.Arcade
         void PlayersSection(RectTransform area)
         {
             Heading(area, "Igrači", 0f);
-            var one = InfoTile(area, "person", "1 IGRAČ", "Sve igre. Stani na sredinu, 2–3 m od mobitela.", new Vector2(0f, -100f));
-            var two = InfoTile(area, "people", "2 IGRAČA", "ZID IDE: stanite jedan pored drugoga, oko 1 m razmaka. Ekran se sam podijeli.", new Vector2(0f, -290f));
+            InfoTile(area, "person", "1 IGRAČ", "Stani na sredinu, 2–3 m od mobitela, i digni obje ruke.", new Vector2(0f, -100f));
+            InfoTile(area, "people", "2 IGRAČA", "Sve tri igre. Stanite jedan pored drugoga, oko 1 m razmaka; svatko digne obje ruke. Igrač 1 je lijevo.", new Vector2(0f, -290f));
         }
 
         void SoundSection(RectTransform area)
@@ -551,6 +534,9 @@ namespace PokretArena.Arcade
                 UiKit.SetText(_cameraButton, tracker != null ? PoseTracker.Label(tracker.Choice) : "KAMERA");
             if (_engineButton != null)
                 UiKit.SetText(_engineButton, tracker != null ? $"PRAĆENJE: {PoseTracker.EngineLabel(tracker.Preferred)}" : "PRAĆENJE");
+            if (_modelButton != null)
+                UiKit.SetText(_modelButton, tracker != null ? $"MODEL: {(tracker.Model == PoseTracker.PoseModel.Lite ? "LITE" : "FULL")}" : "MODEL");
+            if (_statsButton != null) UiKit.SetText(_statsButton, DebugOverlay.StatsEnabled ? "BROJAČ: DA" : "BROJAČ: NE");
             if (_sidesButton != null)
                 UiKit.SetText(_sidesButton, tracker != null && tracker.SwapSides ? "STRANE: OKRENUTE" : "STRANE: NORMALNO");
             if (_musicText != null) _musicText.text = Prefs.Music ? "GLAZBA: DA" : "GLAZBA: NE";
@@ -565,7 +551,11 @@ namespace PokretArena.Arcade
         void Calibrate()
         {
             var tracker = PoseTracker.Instance;
-            if (tracker != null) tracker.ForgetOrientation();
+            if (tracker != null)
+            {
+                tracker.ForgetOrientation();
+                tracker.RecalibrateBones();
+            }
             _calibrateUntil = Time.unscaledTime + 4f;
             ArcadeSfx.Play(ArcadeSfx.Go, 0.6f);
         }
@@ -584,6 +574,13 @@ namespace PokretArena.Arcade
             RefreshSettings();
         }
 
+        void ToggleModel()
+        {
+            var tracker = PoseTracker.Instance;
+            if (tracker != null) tracker.SetModel(tracker.Model == PoseTracker.PoseModel.Lite ? PoseTracker.PoseModel.Full : PoseTracker.PoseModel.Lite);
+            RefreshSettings();
+        }
+
         void ToggleSides()
         {
             var tracker = PoseTracker.Instance;
@@ -593,53 +590,31 @@ namespace PokretArena.Arcade
 
         void UpdateCameraCheck()
         {
-            if (_section != 0 || _preview == null) return;
+            if (_section != 0 || _view == null) return;
             var tracker = PoseTracker.Instance;
-            CameraPreview.Show(_preview, tracker);
-            bool picture = tracker != null && tracker.PreviewTexture != null;
-            bool body = tracker != null && tracker.HasPose;
-            bool whole = body && tracker.Visibility[0] > 0.5f && tracker.Visibility[27] > 0.5f && tracker.Visibility[28] > 0.5f;
+            bool picture = tracker != null && (tracker.PreviewTexture != null || tracker.Simulated);
+            bool body = tracker != null && (tracker.HasPose || tracker.HasSecond);
+            bool Whole(float[] v) => v[0] > 0.5f && v[27] > 0.5f && v[28] > 0.5f;
+            bool whole = body && (!tracker.HasPose || Whole(tracker.Visibility)) && (!tracker.HasSecond || Whole(tracker.Visibility2));
             bool[] ok = { picture, body, whole };
             for (int i = 0; i < 3; i++) _checkDots[i].color = ok[i] ? Look.Green : new Color(0.75f, 0.8f, 0.79f);
 
             // Left and right are checked here too: raising only the right hand fixes them.
-            bool sides = body && !tracker.Simulated && tracker.SidesUnchecked;
+            bool sides = tracker != null && tracker.HasPose && !tracker.Simulated && tracker.SidesUnchecked;
             if (sides && tracker.FixSidesFromRaisedRightHand()) ArcadeSfx.Play(ArcadeSfx.Go, 0.6f);
-            _calibrateNote.text = Time.unscaledTime < _calibrateUntil ? "Stani ravno, ruke uz tijelo. Tražim kako je okrenuta slika…"
-                : sides ? "Digni samo DESNU ruku iznad glave, da provjerim lijevo i desno."
+            bool calibrating = Time.unscaledTime < _calibrateUntil;
+            for (int p = 0; p < 2 && tracker != null; p++)
+            {
+                var person = tracker.People.People[p];
+                _view.SetState(p, person.Calibrated ? "izmjeren ✓" : "stani ravno…", person.Calibrated ? new Color(0.55f, 1f, 0.6f) : Color.white);
+            }
+            int players = tracker == null ? 0 : (tracker.HasPose ? 1 : 0) + (tracker.HasSecond ? 1 : 0);
+            _calibrateNote.text = calibrating ? "Stanite ravno, ruke malo od tijela. Mjerim ruke i noge i tražim kako je okrenuta slika…"
+                : sides ? "Igrač 1: digni samo DESNU ruku iznad glave, da provjerim lijevo i desno."
                 : !picture ? "Kamera se pokreće…"
-                : !body ? "Stani ispred mobitela, 2–3 m daleko."
-                : !whole ? "Odmakni se malo: kamera treba vidjeti glavu i stopala."
-                : "Sve je spremno. Možeš igrati!";
-
-            // The skeleton over the picture, as the tracking sees it.
-            bool show = body && _preview.enabled;
-            var size = _preview.rectTransform.rect.size;
-            // The picture is shown as in a mirror, and the joints are already as the player's own sides, so both line up.
-            Vector2 Point(int i)
-            {
-                var p = tracker.Picture[i];
-                float x = 1f - p.x;
-                return new Vector2((x - 0.5f) * size.x, (0.5f - p.y) * size.y);
-            }
-            for (int i = 0; i < Skeleton.Length; i++)
-            {
-                var bone = _bones[i];
-                var (a, b) = Skeleton[i];
-                bool visible = show && tracker.Visibility[a] > 0.4f && tracker.Visibility[b] > 0.4f;
-                bone.enabled = visible;
-                if (!visible) continue;
-                Vector2 pa = Point(a), pb = Point(b);
-                bone.rectTransform.anchoredPosition = pa;
-                bone.rectTransform.sizeDelta = new Vector2((pb - pa).magnitude, 8f);
-                bone.rectTransform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(pb.y - pa.y, pb.x - pa.x) * Mathf.Rad2Deg);
-            }
-            for (int i = 0; i < _joints.Count; i++)
-            {
-                bool visible = show && (i == 0 || i >= 11) && tracker.Visibility[i] > 0.4f && i < 29;
-                _joints[i].enabled = visible;
-                if (visible) _joints[i].rectTransform.anchoredPosition = Point(i);
-            }
+                : !body ? "Stanite ispred mobitela, 2–3 m daleko."
+                : !whole ? "Odmaknite se malo: kamera treba vidjeti glavu i stopala."
+                : players == 2 ? "Vidim dva igrača. Spremni ste!" : "Vidim jednog igrača. Spreman si! (Drugi može stati pored.)";
         }
 
         // ---------- Help ----------

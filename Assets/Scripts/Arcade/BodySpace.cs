@@ -29,7 +29,7 @@ namespace PokretArena.Arcade
 
         readonly Vector3[] _joints = new Vector3[PoseTracker.LandmarkCount];
         readonly Vector3[] _previous = new Vector3[PoseTracker.LandmarkCount];
-        readonly OneEuroFilter[] _filters = new OneEuroFilter[PoseTracker.LandmarkCount];
+        static readonly int[] LeftArm = { 13, 15, 17, 19, 21 }, RightArm = { 14, 16, 18, 20, 22 };
         readonly Vector3[] _handSpeed = new Vector3[2];
         readonly Vector3[] _handPrevious = new Vector3[2];
         readonly Vector3[] _hand = new Vector3[2];
@@ -144,9 +144,17 @@ namespace PokretArena.Arcade
             for (int i = 0; i < _joints.Length; i++)
             {
                 // Mirror: the picture shows the player's right on its left, the world shows it on the right.
-                var raw = new Vector3((0.5f - p[i].x) * aspect * _scale, HipHeight + (_baseHipY - p[i].y) * _scale, 0f);
+                // The tracker has already smoothed the joints (One Euro) and held outliers back, so they are used as they are.
                 _previous[i] = _joints[i];
-                _joints[i] = _filters[i].Filter(raw, dt, 2.2f, 1.2f);
+                _joints[i] = new Vector3((0.5f - p[i].x) * aspect * _scale, HipHeight + (_baseHipY - p[i].y) * _scale, 0f);
+            }
+            // The arms also get depth: how far each hand and elbow is in front of its shoulder (MediaPipe's guess, in metres),
+            // so a straight punch reaches forward on screen instead of looking like a hand pulled back.
+            for (int side = 0; side < 2; side++)
+            {
+                int shoulder = side == 0 ? LeftShoulder : RightShoulder;
+                foreach (int joint in side == 0 ? LeftArm : RightArm)
+                    _joints[joint].z = Mathf.Clamp(depth[shoulder].z - depth[joint].z, -0.25f, 0.75f);
             }
 
             for (int side = 0; side < 2; side++)
@@ -159,7 +167,9 @@ namespace PokretArena.Arcade
                 if (seenAt[finger] > 0.5f) hand = Vector3.Lerp(hand, _joints[finger], 0.5f);
                 _handPrevious[side] = Frame == 0 ? hand : _hand[side];
                 _hand[side] = hand;
+                // Speed across the picture only; movement towards the camera is ForwardSpeed.
                 Vector3 speed = (_hand[side] - _handPrevious[side]) / dt;
+                speed.z = 0f;
                 int shoulder = side == 0 ? LeftShoulder : RightShoulder;
                 float forward = depth[shoulder].z - depth[wrist].z;
                 float forwardSpeed = Frame == 0 ? 0f : (forward - _forward[side]) / dt;

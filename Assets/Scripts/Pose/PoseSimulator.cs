@@ -23,6 +23,8 @@ namespace PokretArena.Pose
         public Vector3? RightLeg { get; set; }
         /// <summary>This one plays the second person (see <see cref="PoseTracker.InjectSecond"/>).</summary>
         public bool second;
+        /// <summary>For tests: the next pictures show the left wrist far from the arm, as a tracking glitch does.</summary>
+        public int GlitchFrames { get; set; }
 
         readonly Vector3[] _body = new Vector3[PoseTracker.LandmarkCount];
         readonly Vector2[] _picture = new Vector2[PoseTracker.LandmarkCount];
@@ -77,6 +79,11 @@ namespace PokretArena.Pose
             Set(0, new Vector3(0f, 0.6f, -0.1f));
             for (int i = 1; i <= 6; i++) Set(i, new Vector3((i <= 3 ? 1f : -1f) * (0.015f + 0.012f * ((i - 1) % 3)), 0.63f, -0.09f));
 
+            if (GlitchFrames > 0)
+            {
+                GlitchFrames--;
+                _body[15] += new Vector3(0.7f, 0.5f, 0f);
+            }
             // The picture: the player's left shows on the right, as a camera looking at them sees it.
             for (int i = 0; i < _body.Length; i++)
             {

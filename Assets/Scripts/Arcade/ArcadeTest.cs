@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using PokretArena.Pose;
@@ -15,8 +16,6 @@ namespace PokretArena.Arcade
     /// </summary>
     public sealed class ArcadeTest : MonoBehaviour
     {
-        /// <summary>World metres per metre of the simulated body (see <see cref="PoseSimulator"/> and <see cref="BodySpace"/>).</summary>
-        const float SimulatedScale = 0.52f / 0.48f;
         const float Round = 25f;
 
         public string scene = "Rez";
@@ -68,6 +67,8 @@ namespace PokretArena.Arcade
                 extra.BodyX = -0.7f;
                 simulator.BodyX = 0.7f;
                 simulators = new[] { simulator, extra };
+                // MediaPipe lists the two people in any order: the game must not notice.
+                tracker.TestShuffle = true;
             }
             ArcadeGame.AutoStart = !twoPlayers;
             ArcadeGame.RoundOverride = Round;
@@ -86,6 +87,9 @@ namespace PokretArena.Arcade
 
             float start = Time.realtimeSinceStartup;
             bool shot1 = false, shot2 = false;
+            string shown = "";
+            int shownCount = 0;
+            int reorders = tracker.People.Reorders, checkedFrames = 0, wrongFrames = 0;
             while (!game.Finished && Time.realtimeSinceStartup - start < Round + 20f)
             {
                 if (idle) { }
@@ -93,10 +97,19 @@ namespace PokretArena.Arcade
                 else Drive(simulator, bot);
                 _frames++;
                 _seconds += Time.unscaledDeltaTime;
+                // Each simulated person must stay the same player: the first one (on the left) player 1.
+                if (twoPlayers && tracker.HasPose && tracker.HasSecond && game.Playing)
+                {
+                    checkedFrames++;
+                    float expected0 = -simulator.BodyX * BotDriver.SimulatedScale, expected1 = -extra.BodyX * BotDriver.SimulatedScale;
+                    var b0 = BodySpace.Instance; var b1 = BodySpace.Second;
+                    if (Mathf.Abs(b0.Hips.x - expected0) > Mathf.Abs(b0.Hips.x - expected1) || Mathf.Abs(b1.Hips.x - expected1) > Mathf.Abs(b1.Hips.x - expected0)) wrongFrames++;
+                }
                 float t = Time.realtimeSinceStartup - start;
                 if (!shot1 && t > 9f)
                 {
                     shot1 = true;
+                    shown = Characters(out shownCount);
                     ScreenCapture.CaptureScreenshot($"Screenshots/Arcade_{scene}{(twoPlayers ? "2" : "")}_1.png");
                 }
                 if (!shot2 && t > 17f)
@@ -121,6 +134,14 @@ namespace PokretArena.Arcade
             bool played = bot != null && bot.TestPassed(out string summary);
             if (idle) Check("standing still does not score", !played, bot != null ? Summary(bot) : "no bot");
             else Check("simulated player plays well", played, bot != null ? Summary(bot) : "no bot");
+            if (twoPlayers)
+            {
+                Check("two players in the round", game.Players == 2, $"players {game.Players}, scores {game.ScoreOf(0)} : {game.ScoreOf(1)}");
+                if (shown.Length > 0) Check("both players on screen", shownCount == 2, shown);
+                Check("players keep their identity", wrongFrames <= checkedFrames / 50 && tracker.People.Reorders == reorders,
+                    $"wrong in {wrongFrames} of {checkedFrames} frames, slot exchanges during the round {tracker.People.Reorders - reorders}, outlier joints held {tracker.People.People[0].Rejected}/{tracker.People.People[1].Rejected}");
+            }
+            Check("people have their bodies", !shown.Contains("MISSING"), shown.Length > 0 ? shown : "no people in the scene");
             Check("no errors", _errors == 0, _errors == 0 ? "none" : $"{_errors}: {_firstError}");
             float fps = _frames / Mathf.Max(_seconds, 0.01f);
             Check("frame rate in the editor", fps > 30f, $"{fps:0} FPS");
@@ -131,7 +152,38 @@ namespace PokretArena.Arcade
             simulator.BodyX = simulator.Lift = 0f;
             simulator.LeftLeg = simulator.RightLeg = null;
             if (extra != null) Destroy(extra);
+            tracker.TestShuffle = false;
             Destroy(gameObject);
+        }
+
+        /// <summary>
+        /// The scene's people the camera sees now, with where they stand; at least 0.5 m apart to count as two.
+        /// A person counts only with a body mesh drawn: a lost mesh in a rebuilt scene leaves just eyes and hair.
+        /// </summary>
+        static string Characters(out int count)
+        {
+            var view = Camera.main;
+            var parts = new List<string>();
+            var seen = new List<Vector3>();
+            foreach (var character in FindObjectsByType<PoseCharacter>(FindObjectsInactive.Include, FindObjectsSortMode.InstanceID))
+            {
+                bool on = character.gameObject.activeInHierarchy;
+                Vector3 at = character.transform.position;
+                Vector3 screen = view != null ? view.WorldToViewportPoint(at + Vector3.up) : Vector3.zero;
+                int drawn = 0, total = 0, missing = 0;
+                foreach (var r in character.GetComponentsInChildren<SkinnedMeshRenderer>())
+                {
+                    total++;
+                    if (r.sharedMesh == null) missing++;
+                    else if (r.enabled && r.isVisible && r.sharedMesh.vertexCount > 3000) drawn++;
+                }
+                bool inView = on && drawn > 0 && missing == 0 && screen.z > 0f && screen.x > 0f && screen.x < 1f && screen.y > 0f && screen.y < 1f;
+                string state = inView ? "in view" : !on ? "" : missing > 0 ? $"{missing} of {total} meshes MISSING" : "NOT DRAWN";
+                parts.Add($"{character.name} {(on ? "on" : "off")} at ({at.x:0.00}, {at.z:0.00}) {state}");
+                if (inView && seen.TrueForAll(other => Vector3.Distance(other, at) > 0.5f)) seen.Add(at);
+            }
+            count = seen.Count;
+            return string.Join("; ", parts);
         }
 
         static string Summary(IBotGame bot)
@@ -145,34 +197,8 @@ namespace PokretArena.Arcade
         static void Drive(PoseSimulator simulator, IBotGame bot)
         {
             if (bot == null) return;
-            float dt = Time.deltaTime;
-            float? step = bot.BotStep();
-            if (step.HasValue) simulator.BodyX = Mathf.MoveTowards(simulator.BodyX, -step.Value / SimulatedScale, dt * 2f);
-            simulator.Lift = Mathf.MoveTowards(simulator.Lift, bot.BotLift(), dt * 2.5f);
-            for (int side = 0; side < 2; side++)
-            {
-                Vector3? target = bot.BotHand(side);
-                Vector3? reach = null;
-                if (target.HasValue)
-                {
-                    // The simulated shoulder in the world: the left one is at body +x, which is world -x.
-                    float shoulderX = -(simulator.BodyX + (side == 0 ? 0.19f : -0.19f)) * SimulatedScale;
-                    float shoulderY = BodySpace.HipHeight + (0.48f + simulator.Lift) * SimulatedScale;
-                    Vector3 d = target.Value - new Vector3(shoulderX, shoulderY, 0f);
-                    reach = new Vector3(-d.x, d.y, target.Value.z < -0.01f ? -0.9f : -0.15f);
-                    // Steps sideways when the hand cannot reach.
-                    if (!step.HasValue && Mathf.Abs(d.x) > 0.55f)
-                        simulator.BodyX = Mathf.MoveTowards(simulator.BodyX, simulator.BodyX - Mathf.Sign(d.x) * 0.5f, dt * 1.5f);
-                }
-                if (side == 0) simulator.LeftReach = reach;
-                else simulator.RightReach = reach;
-            }
-            simulator.BodyX = Mathf.Clamp(simulator.BodyX, -1.2f, 1.2f);
-            if (bot is IBotLegs legs)
-            {
-                simulator.LeftLeg = legs.BotLeg(0);
-                simulator.RightLeg = legs.BotLeg(1);
-            }
+            var legs = bot as IBotLegs;
+            BotDriver.Drive(simulator, bot.BotHand, bot.BotStep(), bot.BotLift(), legs != null ? legs.BotLeg : null);
         }
     }
 }

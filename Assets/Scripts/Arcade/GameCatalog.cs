@@ -21,15 +21,24 @@ namespace PokretArena.Arcade
 
         public static readonly string[] TabNames = { "SVE IGRE", "SPORT", "ARKADA", "FITNESS", "ZABAVA" };
 
+        /// <summary>
+        /// The games in the menu. For now only three (Mario, 20.12.): first the tracking, two players and the controls must
+        /// be right in one boxing, one slicing and one athletics game; the others come back after that.
+        /// </summary>
         public static readonly Entry[] Games =
         {
-            new Entry { scene = "Rez", title = "VOĆNI REZ", line = "Sijeci voće zamahom ruke", art = "fruit", color = Look.Coral, kind = Kind.Arcade | Kind.Fun },
-            new Entry { scene = "Boks", title = "BOKS MEČ", line = "Udaraj, izmiči se, pobijedi", art = "box", color = Look.Orange, kind = Kind.Sport | Kind.Fitness },
+            new Entry { scene = "Boks", title = "BOKS MEČ", line = "Udaraj, blokiraj, izmiči se", art = "box", color = Look.Orange, kind = Kind.Sport | Kind.Fitness, twoPlayers = true },
+            new Entry { scene = "Rez", title = "VOĆNI REZ", line = "Sijeci voće zamahom ruke", art = "fruit", color = Look.Coral, kind = Kind.Arcade | Kind.Fun, twoPlayers = true },
+            new Entry { scene = "Sprint", title = "SPRINT 100 M", line = "Trči na mjestu što brže", art = "sprint", color = Look.Coral, kind = Kind.Sport | Kind.Fitness, twoPlayers = true },
+        };
+
+        /// <summary>Hidden for now; their scenes are still made, but not put in the build.</summary>
+        public static readonly Entry[] Hidden =
+        {
             new Entry { scene = "Zid", title = "ZID IDE", line = "Uklopi tijelo u otvor zida", art = "wall", color = Look.Sky, kind = Kind.Arcade | Kind.Fun | Kind.Fitness, twoPlayers = true },
             new Entry { scene = "Ritam", title = "RITAM POZA", line = "Pogodi pozu u ritmu glazbe", art = "dance", color = Look.Berry, kind = Kind.Fun | Kind.Fitness },
             new Entry { scene = "Tenis", title = "TENIS", line = "Odbij lopticu zamahom ruke", art = "tennis", color = Look.Green, kind = Kind.Sport },
             new Entry { scene = "Mjehurici", title = "MJEHURIĆI", line = "Pucaj mjehuriće rukama", art = "bubbles", color = Look.Violet, kind = Kind.Arcade | Kind.Fun },
-            new Entry { scene = "Sprint", title = "SPRINT 100 M", line = "Trči na mjestu što brže", art = "sprint", color = Look.Coral, kind = Kind.Sport | Kind.Fitness },
             new Entry { scene = "Skok", title = "SKOK U DALJ", line = "Zaleti se i skoči", art = "jump", color = Look.Yellow, kind = Kind.Sport | Kind.Fitness },
             new Entry { scene = "Odbojka", title = "ODBOJKA", line = "Odbij loptu preko mreže", art = "volley", color = Look.TealBright, kind = Kind.Sport | Kind.Fun },
         };
