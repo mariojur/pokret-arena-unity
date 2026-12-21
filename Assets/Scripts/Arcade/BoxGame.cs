@@ -1,292 +1,579 @@
-using System.Collections.Generic;
 using PokretArena.Pose;
+using PokretArena.UI;
 using UnityEngine;
 using UnityEngine.UI;
-using PokretArena.UI;
 
 namespace PokretArena.Arcade
 {
     /// <summary>
-    /// Boks meč: in a boxing ring on the beach, a see-through sparring partner throws pads on the beat of the
-    /// music, and the player punches them when they arrive. Padded bars at head height must be ducked under,
-    /// and padded walls on one side dodged by stepping away. Every hit takes energy from the partner;
-    /// when it runs out, the next round starts. Seen through the player's eyes, with red gloves.
-    ///
-    /// Two players box each other (<see cref="Versus"/>): two real 3D boxers face each other in the ring, each copying
-    /// their player. A straight punch towards the TV (or a fast hook) lands unless the other guards the face with both
-    /// hands up, or slips aside or ducks. Hits score and take energy; at zero it is a knock-out, otherwise the most
-    /// points after the time wins. Partly in BoxVersus.cs.
+    /// Boks: a real fight in three rounds. Alone, the player looks through their own eyes at a rival who moves, guards,
+    /// throws combinations and counters (<see cref="BoxerBrain"/>); the view leans and ducks with the player's head.
+    /// Two players fight each other and are seen from the side, each boxer copying its player.
+    /// There is nothing to hit but the other boxer: a punch lands where the hand really points (<see cref="Boxer.Meet"/>),
+    /// a guard, a slip, a duck or a step makes it miss. Health and breath run down, a boxer without health goes to the
+    /// floor and is counted out unless they get up (the player by working their arms); otherwise the judges decide.
     /// </summary>
-    public sealed partial class BoxGame : ArcadeGame, IBotGame, IMultiBot
+    public sealed class BoxGame : ArcadeGame, IBotGame, IMultiBot
     {
-        const float SpawnZ = 4.2f, HitZ = 0.35f, Travel = 1.6f, PartnerZ = 4.6f;
-        const float PadRadius = 0.2f, ReachRadius = 0.42f;
-
-        enum Kind { Pad, Beam, LeftWall, RightWall }
-
-        sealed class Thing
-        {
-            public Kind kind;
-            public Transform transform, marker;
-            public Material markerMaterial;
-            public Vector3 target;
-            public float arrive, spawn;
-            public bool alive, resolved;
-            public int colour;
-            // What the game saw while the pad was in reach, for the log: nearest hand and fastest moves.
-            public float nearest = 9f, fastForward, fastAcross;
-        }
+        const int Rounds = 3;
+        const float BreakSeconds = 4f, FinaleSeconds = 4f, CountStep = 0.95f, LineZ = 1.4f, SideZ = 2.2f;
 
         protected override string Title => "BOKS MEČ";
         protected override string HowTo =>
-            "Sam: udaraj mete kad dolete, sagni se ispod palice,\nzid izbjegni korakom u stranu.\nDvoje: meč! Udarac prema TV-u ili kroše.\nBlok: obje ruke ispred lica. Izmak: nagni se ili čučni.";
+            "Prava borba: 3 runde ili nokaut. Udaraj protivnika!\nBLOK: ruke uz lice, za tijelo spusti laktove. IZMAK: nagni se. KROŠE: čučni.\nKad drži ruke visoko, udaraj u tijelo ili aperkatom. Čuvaj dah!";
         protected override bool TwoPlayers => true;
-        // Three rounds of about 29 s and a moment for the winner.
-        protected override float RoundSeconds => 90f;
-        // A high guard is part of boxing: pausing needs both hands up for longer.
+        protected override float RoundSeconds => 154f;
         protected override bool HandsUpIsAMove => true;
-        protected override Color Accent => UI.Look.Orange;
-        // Indoors: a boxing arena with a crowd, lights over the ring and our own banners.
+        protected override bool ClockRuns => !_boxers[0].down && !_boxers[1].down;
+        protected override float ClockShown => Mathf.Clamp(_roundLength * (_round + 1) - PlayTime, 0f, _roundLength);
+        protected override string RivalLine => $"{Rivals.Name("Boks", false)}  ·  {Rivals.Line("Boks")}";
+        protected override Color Accent => Look.Orange;
         protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Arena);
-        protected override PlayerAvatar.Gear HandGear => PlayerAvatar.Gear.Gloves;
-        protected override Color[] HandColors => new[] { new Color(0.85f, 0.12f, 0.15f), new Color(0.85f, 0.12f, 0.15f) };
-        protected override PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Hands;
+        protected override PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Character;
 
-        static readonly Color[] PadColors = { new Color(0.2f, 0.55f, 0.95f), new Color(0.92f, 0.2f, 0.22f), new Color(1f, 0.78f, 0.15f) };
-        Transform _partner, _partnerBody;
-        readonly Transform[] _partnerArms = new Transform[2], _partnerFists = new Transform[2];
-        readonly float[] _throwAt = { -9f, -9f };
-        float _partnerEnergy = 1f, _playerEnergy = 1f, _partnerX;
-        Image _partnerBar, _playerBar;
-        Text[] _barLabels;
+        readonly Boxer[] _boxers = { new HumanBoxer(null), new HumanBoxer(null) };
+        BoxerBrain _brain;
+        PoseCharacter _rival;
+        PoseCharacter[] _people;
+        readonly Transform[] _ownGloves = new Transform[2], _ownArms = new Transform[2], _rivalGloves = new Transform[2];
+        readonly Transform[,] _peopleGloves = new Transform[2, 2];
+
+        int _round;
+        float _roundLength = 40f, _endAt = -1f, _viewDrop, _kick, _graceUntil;
+        bool _resting, _over, _calledOut, _technical, _chosen;
+        int _knockOut = -1, _lastCount, _brainCount;
+        readonly int[] _cards = new int[2];
+        string _rivalNote = "";
+        Vector3 _view, _viewAt;
+
+        readonly Image[] _health = new Image[2], _healthLag = new Image[2], _breath = new Image[2];
+        readonly Text[] _names = new Text[2];
         Text _roundText;
 
-        readonly List<Thing> _things = new List<Thing>();
-        Material[] _padMaterials;
-        Material _beamMaterial, _barrierFill;
-        double _nextBeatTime;
-        int _beatIndex;
-        float _standHead = 1.7f;
-        float _time;
-        readonly float[] _punchAt = { -9f, -9f };
-        int _missLogs;
-
-        public int Punched { get; private set; }
-        public int Pads { get; private set; }
-        public int Dodged { get; private set; }
-        public int Obstacles { get; private set; }
-        public int Bumps { get; private set; }
+        /// <summary>Two people against each other.</summary>
+        public bool Versus { get; private set; }
 
         protected override void Build()
         {
-            PlaceCamera(FirstPersonAt, FirstPersonLook);
-            _padMaterials = new[] { Outdoor.Paint(PadColors[0], 0.3f), Outdoor.Paint(PadColors[1], 0.3f), Outdoor.Paint(PadColors[2], 0.5f) };
-            _beamMaterial = Outdoor.Paint(new Color(1f, 0.55f, 0.15f), 0.35f);
-            _barrierFill = Outdoor.Glass(new Color(0.25f, 0.55f, 0.95f), 0.75f, 0.3f);
             Ring();
-            Partner();
             Bars();
-            BuildVersus();
+            _people = new[] { Avatar.character, Avatar2 != null ? Avatar2.character : null };
+            // The avatars would move the characters themselves; this game places them.
+            Avatar.enabled = false;
+            if (Avatar2 != null) Avatar2.enabled = false;
+            for (int p = 0; p < 2; p++)
+                for (int side = 0; side < 2 && _people[p] != null; side++)
+                {
+                    _peopleGloves[p, side] = PlayerAvatar.MakeGlove(side, PlayersView.Colors[p]);
+                    HeldItem.Give(_people[p], side, _peopleGloves[p, side]);
+                }
+            _rival = TakeCharacter("Opponent 1");
+            for (int side = 0; side < 2 && _rival != null; side++)
+            {
+                _rivalGloves[side] = PlayerAvatar.MakeGlove(side, new Color(0.1f, 0.22f, 0.6f));
+                HeldItem.Give(_rival, side, _rivalGloves[side]);
+            }
+            // The player's own gloves and forearms, seen through their eyes.
+            var skin = Outdoor.Paint(CharacterStyle.SkinTint(Profiles.Active(0).skin), 0.35f);
+            for (int side = 0; side < 2; side++)
+            {
+                _ownGloves[side] = PlayerAvatar.MakeGlove(side, new Color(0.72f, 0.09f, 0.1f));
+                _ownGloves[side].localScale = Vector3.one * 1.15f;
+                _ownArms[side] = Neon.Shape("Forearm", Neon.Capsule, skin).transform;
+            }
+            NewBrain();
+            ShowPeople(false);
         }
 
-        static readonly Vector3 FirstPersonAt = new Vector3(0f, 1.7f, -1.1f), FirstPersonLook = new Vector3(0f, 1.5f, 3f);
+        void NewBrain()
+        {
+            _brain = new BoxerBrain(Rivals.Skill("Boks"), (BoxerBrain.Style)(Rivals.Index("Boks") % 3)) { name = Rivals.Name("Boks", false) };
+            _boxers[1] = _brain;
+        }
+
+        void ShowPeople(bool versus)
+        {
+            for (int p = 0; p < 2; p++)
+            {
+                if (_people[p] != null) _people[p].gameObject.SetActive(versus);
+                for (int side = 0; side < 2; side++)
+                    if (_peopleGloves[p, side] != null) _peopleGloves[p, side].gameObject.SetActive(versus);
+            }
+            if (_rival != null) _rival.gameObject.SetActive(!versus);
+            for (int side = 0; side < 2; side++)
+            {
+                if (_rivalGloves[side] != null) _rivalGloves[side].gameObject.SetActive(!versus);
+                _ownGloves[side].gameObject.SetActive(false);
+                _ownArms[side].gameObject.SetActive(false);
+            }
+        }
 
         protected override void OnPlayersChosen()
         {
             Versus = PlayerCount > 1;
-            ShowVersus(Versus);
-            if (!Versus) PlaceCamera(FirstPersonAt, FirstPersonLook);
+            HidePlayerScores();
+            ShowScorePanel(false);
+            _boxers[0] = new HumanBoxer(BodyOf(0)) { name = NameOf(0) };
+            if (Versus)
+            {
+                _boxers[1] = new HumanBoxer(BodyOf(1)) { name = NameOf(1) };
+                for (int p = 0; p < 2; p++) if (_people[p] != null) _people[p].SetShirt(PlayersView.Colors[p]);
+            }
+            else NewBrain();
+            ShowPeople(Versus);
+            _chosen = true;
+            for (int p = 0; p < 2; p++) _names[p].text = _boxers[p].name;
+            _health[0].color = Versus ? PlayersView.Colors[0] : Look.Green;
+            _health[1].color = Versus ? PlayersView.Colors[1] : Look.Coral;
+            Stage.View.fieldOfView = Versus ? 46f : 54f;
         }
 
         protected override void OnRoundStart()
         {
-            _missLogs = 0;
-            ArcadeSfx.Crowd(0.22f);
-            if (Versus) { StartVersus(); StartBouts(); return; }
-            foreach (var t in _things) Remove(t);
-            _things.Clear();
-            Punched = Pads = Dodged = Obstacles = Bumps = 0;
-            _partnerEnergy = _playerEnergy = 1f;
-            _time = 0f;
-            _beatIndex = 0;
-            // The first beat after a short wait, on the music's own beat, so the pads land on the drum.
-            double music = ArcadeSfx.MusicTime;
-            double beat = ArcadeSfx.Beat;
-            _nextBeatTime = System.Math.Ceiling((music + 2.5) / beat) * beat - music;
-            StartBouts();
+            ArcadeSfx.Crowd(0.24f);
+            foreach (var boxer in _boxers) boxer.NewFight();
+            _brain.Begin();
+            _round = 0;
+            _resting = _over = _calledOut = _technical = false;
+            _knockOut = -1;
+            _endAt = -1f;
+            _viewDrop = _kick = 0f;
+            _rivalNote = "";
+            _cards[0] = _cards[1] = 0;
+            _roundLength = Mathf.Max(8f, (RoundLength - FinaleSeconds) / Rounds);
+            _roundText.text = $"RUNDA 1/{Rounds}";
+            if (Versus) ShowBanner($"{_boxers[0].name}  vs  {_boxers[1].name}", Look.Orange, 2.6f);
+            else ShowBanner($"{_brain.name}\n<size=44>{BoxerBrain.StyleNames[(int)_brain.style]}  ·  protivnik {Rivals.Index("Boks") + 1} od {Rivals.Count}</size>", Look.Orange, 2.6f);
+            FileLog.Write($"[Box] Fight: {(Versus ? "two players" : $"{_brain.name}, {_brain.style}, skill {_brain.skill:0.00}")}, rounds of {_roundLength:0} s");
         }
+
+        bool Fighting => !_over && !_resting && Time.time > _graceUntil && !_boxers[0].down && !_boxers[1].down;
 
         protected override void OnAnyFrame(float dt)
         {
-            if (Versus) { UpdateBoxers(dt); return; }
-            UpdatePartner(dt);
-            // Standing head height: the beams are set against it, so any player has to duck the same amount.
-            if (Body.Visible && Body.Rise > -0.08f) _standHead = Mathf.Lerp(_standHead, Body.Head.y, 1f - Mathf.Exp(-dt / 1.5f));
+            if (Paused) return;
+            for (int p = 0; p < 2; p++) if (_boxers[p] is HumanBoxer { body: not null } human) human.Read(dt);
+            if (!Versus) _brain.Think(_boxers[0], Current == Phase.Play && Fighting, dt);
+            Show(dt);
+            ShowBars(dt);
         }
 
         protected override void OnPlay(float dt)
         {
-            if (Versus) { PlayVersus(dt); return; }
-            _time += dt;
-            UpdateBouts();
-            // A punch is remembered for a moment: on a phone the fast part of a punch may come a frame before the pad.
-            for (int side = 0; side < 2; side++)
-                if (Body.ForwardSpeed(side) > 0.6f || Body.HandSpeed(side).magnitude > 1.0f) _punchAt[side] = Time.time;
-            float progress = Mathf.Clamp01(PlayTime / RoundLength);
-            // Things are planned for a beat; they are sent Travel seconds before it, so they arrive on it.
-            float beat = ArcadeSfx.Beat;
-            while (_time + Travel >= _nextBeatTime)
+            foreach (var boxer in _boxers) boxer.Breathe(dt);
+            if (_over)
             {
-                // Nothing is thrown in the breaks between rounds (or in the moment at the end).
-                float boutTime = (float)_nextBeatTime - _bout * _boutLength;
-                bool restingThen = _finale || (float)_nextBeatTime >= _boutLength * Bouts - 0.2f || (_bout > 0 && boutTime < BreakSeconds);
-                if (!restingThen) Plan((float)_nextBeatTime, progress);
-                _beatIndex++;
-                // The technician waits two beats early in each round; the attacker comes on every beat.
-                bool slow = CurrentStyle != Style.Attacker && (_time - _bout * _boutLength) < _boutLength * 0.35f;
-                _nextBeatTime += beat * (slow ? 2f : 1f);
+                if (Time.time > _endAt) FinishRound();
+                return;
             }
-
-            for (int i = _things.Count - 1; i >= 0; i--)
+            UpdateRound();
+            if (_over) return;
+            for (int p = 0; p < 2; p++) if (_boxers[p].down) { Count(p, dt); return; }
+            for (int p = 0; p < 2; p++)
             {
-                var t = _things[i];
-                float left = t.arrive - _time;
-                float k = 1f - left / Travel;
-                float z = Mathf.LerpUnclamped(SpawnZ, HitZ, k);
-                Vector3 position = new Vector3(t.target.x, t.target.y, z);
-                t.transform.position = position;
-                if (t.kind == Kind.Pad)
+                var a = _boxers[p];
+                var d = _boxers[1 - p];
+                if (a is HumanBoxer idle && !Fighting) idle.Forget();
+                if (Fighting && a is HumanBoxer human && human.TryPunch(d))
                 {
-                    t.transform.GetChild(0).Rotate(0f, 0f, dt * 90f, Space.Self);
-                    // The ring on the hit plane shows where the pad will arrive, and lights up as it comes.
-                    float glow = Mathf.Clamp01(k);
-                    t.marker.localScale = Vector3.one * Mathf.Lerp(0.6f, 0.34f, glow);
-                   
-                    Neon.Tint(t.markerMaterial, PadColors[t.colour], 0.3f + glow * 1.8f);
-                    if (!t.resolved && left < 0.4f && left > -0.3f) TryPunch(t, left);
-                    if (!t.resolved && left <= -0.3f)
-                    {
-                        t.resolved = true;
-                        BreakCombo();
-                        Popup("PROMAŠAJ", t.target, new Color(1f, 1f, 1f, 0.8f), 44, 0.6f);
-                        // Why it was missed, for tuning from the phone's log (the first ones of each round).
-                        if (_missLogs++ < 12)
-                            FileLog.Write($"[Box] Pad missed at ({t.target.x:0.00}, {t.target.y:0.00}): nearest hand {t.nearest:0.00} m (reach {ReachRadius}), fastest forward {t.fastForward:0.0} m/s, across {t.fastAcross:0.0} m/s, body seen {Body.Visible}");
-                    }
+                    PoseRecorder.Action(p == 0 ? "punch" : "punch2");
+                    // A little help sideways, so a punch at the head is not lost to a few centimetres of tracking noise.
+                    float at = human.kind == PunchKind.Body ? d.hips.x : d.head.x;
+                    human.aim.x = Mathf.MoveTowards(human.aim.x, at, Versus ? 0.1f : 0.14f);
+                    if (d is BoxerBrain brain) brain.React(human);
                 }
-                else if (!t.resolved && left <= 0f)
+                if (a.striking && !a.landed && Time.time - a.strikeAt >= a.strikeTime)
                 {
-                    t.resolved = true;
-                    CheckObstacle(t);
-                }
-                if ((t.resolved && t.kind == Kind.Pad && left < -0.3f) || left < -0.6f)
-                {
-                    Remove(t);
-                    _things.RemoveAt(i);
+                    a.landed = true;
+                    if (Fighting) Land(p);
                 }
             }
         }
 
-        void Plan(float arrive, float progress)
+        // ---------- Rounds, counts and the end ----------
+
+        void UpdateRound()
         {
-            float roll = Random.value;
-            var style = CurrentStyle;
-            // The attacker swings at the head every few beats (a bar to duck); the defender hides behind walls.
-            int every = style == Style.Attacker ? 3 : 4;
-            bool obstacle = PlayTime > 4f && _beatIndex % every == every - 1 && roll < Mathf.Lerp(0.6f, 0.9f, progress);
-            if (obstacle)
+            int now = Mathf.Min(Rounds, (int)(PlayTime / _roundLength));
+            if (now != _round)
             {
-                float which = Random.value;
-                float beams = style == Style.Attacker ? 0.75f : style == Style.Defender ? 0.2f : 0.45f;
-                Spawn(which < beams ? Kind.Beam : which < beams + (1f - beams) * 0.5f ? Kind.LeftWall : Kind.RightWall, arrive, 0f);
-                return;
+                EndRound();
+                if (now >= Rounds) { Finish(-1); return; }
+                _round = now;
+                _roundText.text = $"RUNDA {_round + 1}/{Rounds}";
+                _calledOut = false;
+                foreach (var boxer in _boxers)
+                {
+                    // The corner: breath back, a little health.
+                    boxer.stamina = 1f;
+                    boxer.health = Mathf.Min(1f, boxer.health + 0.18f);
+                    boxer.roundDealt = 0f;
+                    boxer.roundDowns = 0;
+                    boxer.striking = false;
+                }
             }
-            if (style == Style.Defender && roll < 0.55f)
-            {
-                // A quick one-two: left then right (or the other way) half a beat apart.
-                float first = Random.value < 0.5f ? -1f : 1f;
-                Spawn(Kind.Pad, arrive, first);
-                Spawn(Kind.Pad, arrive + ArcadeSfx.Beat * 0.5f, -first);
-                return;
-            }
-            float pairs = style == Style.Attacker ? 0.45f : progress > 0.5f ? 0.3f : 0f;
-            int count = roll < pairs ? 2 : 1;
-            for (int i = 0; i < count; i++) Spawn(Kind.Pad, arrive, count == 2 ? (i == 0 ? -1f : 1f) : (Random.value < 0.5f ? -1f : 1f));
+            _resting = _round > 0 && PlayTime - _round * _roundLength < BreakSeconds;
+            if (_resting || _calledOut) return;
+            _calledOut = true;
+            ShowBanner($"RUNDA {_round + 1}", Look.Orange, 1.2f);
+            ArcadeSfx.Play(ArcadeSfx.Bell, 0.9f);
+            ArcadeSfx.Play(ArcadeSfx.Cheer, 0.4f);
         }
 
-        void Spawn(Kind kind, float arrive, float side)
+        void EndRound()
         {
-            var t = new Thing { kind = kind, arrive = arrive, spawn = _time, alive = true };
-            float centre = Body.Visible ? Mathf.Clamp(Body.Shoulders.x, -1.2f, 1.2f) : 0f;
-            float shoulderY = Body.Visible ? Body.Shoulders.y : 1.45f;
-            switch (kind)
+            var a = _boxers[0];
+            var b = _boxers[1];
+            // Ten for the better boxer, nine for the other, eight after a knock-down, as in real boxing.
+            float lead = a.roundDealt - b.roundDealt + 0.4f * (b.roundDowns - a.roundDowns);
+            int winner = Mathf.Abs(lead) < 0.03f ? -1 : lead > 0f ? 0 : 1;
+            for (int p = 0; p < 2; p++) _cards[p] += p == winner || winner < 0 ? 10 : _boxers[p].roundDowns > 0 ? 8 : 9;
+            ArcadeSfx.Play(ArcadeSfx.Bells, 0.8f);
+            if (_round < Rounds - 1)
+                ShowBanner($"RUNDA {_round + 1}: {(winner < 0 ? "IZJEDNAČENO" : _boxers[winner].name)}\n<size=48>suci  {_cards[0]} : {_cards[1]}</size>", winner == 0 ? Look.Green : Look.Orange, 2.6f);
+            FileLog.Write($"[Box] Round {_round + 1}: dealt {a.roundDealt:0.00} : {b.roundDealt:0.00}, cards {_cards[0]}:{_cards[1]}, health {a.health:0.00} : {b.health:0.00}");
+        }
+
+        void KnockDown(int q)
+        {
+            var d = _boxers[q];
+            d.down = true;
+            d.downAt = Time.time;
+            d.downs++;
+            d.roundDowns++;
+            d.getUp = 0f;
+            d.striking = _boxers[1 - q].striking = false;
+            _lastCount = 0;
+            // A weak rival gets up once, a good one twice.
+            _brainCount = d.downs > (_brain.skill < 0.42f ? 1 : 2) ? 99 : Mathf.RoundToInt(Mathf.Lerp(8f, 5f, _brain.skill) + Random.Range(0f, 1.9f));
+            SlowMotion.Play();
+            Shake(0.12f);
+            ArcadeSfx.Play(ArcadeSfx.Thud, 1f, 0.7f);
+            ArcadeSfx.Play(ArcadeSfx.Cheer, 1f);
+            Sparks.Drops(HeadWorld(q), new Color(0.85f, 0.9f, 0.95f, 0.8f), 40, 3f, 0.02f);
+            ShowBanner("NA PODU!", Look.Coral, 1.1f);
+            FileLog.Write($"[Box] P{q + 1} down ({d.downs}) in round {_round + 1}");
+        }
+
+        void Count(int q, float dt)
+        {
+            var d = _boxers[q];
+            int count = Mathf.FloorToInt((Time.time - d.downAt - 1.1f) / CountStep) + 1;
+            // Three times on the floor: the referee stops it.
+            if (d.downs >= 3 && count >= 1) { _technical = true; Finish(1 - q); return; }
+            var human = d as HumanBoxer;
+            if (human != null)
             {
-                case Kind.Pad:
-                    Pads++;
-                    t.colour = side < 0f ? 0 : 1;
-                    if (Random.value < 0.08f) t.colour = 2;
-                    // Pads come where a punch lands: in front of a shoulder, a little out or up.
-                    t.target = new Vector3(centre + side * Random.Range(0.18f, 0.5f), shoulderY + Random.Range(-0.12f, 0.3f), HitZ);
-                    // A round target pad: a coloured cushion with a pale ring and centre.
-                    var root = new GameObject("Pad").transform;
-                    root.SetParent(transform, false);
-                    var spin = new GameObject("Spin").transform;
-                    spin.SetParent(root, false);
-                    var disc = Outdoor.Solid("Cushion", Neon.Cylinder, _padMaterials[t.colour], spin, Vector3.zero, new Vector3(PadRadius * 2f, 0.06f, PadRadius * 2f), Quaternion.Euler(90f, 0f, 0f));
-                    var colour = Outdoor.Paint(Color.Lerp(PadColors[t.colour], Color.white, 0.45f) * 0.8f, 0.1f);
-                    Outdoor.Solid("Ring", Neon.Ring, colour, spin, new Vector3(0f, 0f, -0.065f), Vector3.one * (PadRadius * 0.95f), null, false);
-                    Outdoor.Solid("Centre", Neon.Cylinder, colour, spin, new Vector3(0f, 0f, -0.04f), new Vector3(PadRadius * 0.6f, 0.04f, PadRadius * 0.6f), Quaternion.Euler(90f, 0f, 0f), false);
-                    t.transform = root;
-                    Throw(side);
-                    t.markerMaterial = Neon.Additive(PadColors[t.colour], 1f, Texture2D.whiteTexture);
-                    t.marker = Neon.Shape("Marker", Neon.ThinRing, t.markerMaterial, transform).transform;
-                    t.marker.position = t.target;
+                // Up again by working the arms, harder every time.
+                d.getUp += human.Effort * dt / (1.3f + 0.9f * d.downs);
+                if (count >= 2 && d.getUp >= 1f) { Up(q); return; }
+            }
+            else if (count >= _brainCount) { Up(q); return; }
+            if (count < 1 || count == _lastCount) return;
+            _lastCount = count;
+            if (count > 9) { Finish(1 - q); return; }
+            string call = human != null ? $"{count}\n<size=48>DIGNI SE! Brzo mlati rukama  {Mathf.RoundToInt(Mathf.Clamp01(d.getUp) * 100f)}%</size>" : count.ToString();
+            ShowBanner(call, count > 6 ? Look.Coral : Color.white, CountStep + 0.1f);
+            ArcadeSfx.Play(ArcadeSfx.Tick, 0.9f, 0.8f);
+        }
+
+        void Up(int q)
+        {
+            var d = _boxers[q];
+            d.down = false;
+            d.health = 0.5f - 0.1f * d.downs;
+            d.stamina = 0.65f;
+            d.staggerUntil = d.exposedUntil = 0f;
+            _graceUntil = Time.time + 1.3f;
+            if (d is HumanBoxer human) human.Recentre();
+            ShowBanner("BORBA!", Look.Green, 0.9f);
+            ArcadeSfx.Play(ArcadeSfx.Cheer, 0.7f);
+            FileLog.Write($"[Box] P{q + 1} up again");
+        }
+
+        void Finish(int knockOutBy)
+        {
+            if (_over) return;
+            _knockOut = knockOutBy;
+            _over = true;
+            _endAt = Time.time + FinaleSeconds;
+            foreach (var boxer in _boxers) boxer.down = false;
+            int winner = Winner();
+            string how = knockOutBy >= 0 ? (_technical ? "TEHNIČKI NOKAUT!" : "NOKAUT!") : "ODLUKA SUDACA";
+            ShowBanner($"{how}\n<size=60>{(winner < 0 ? "NERIJEŠENO" : _boxers[winner].name)}{(knockOutBy < 0 ? $"  {_cards[0]} : {_cards[1]}" : "")}</size>",
+                winner == 0 || Versus ? Look.Yellow : Look.Coral, FinaleSeconds);
+            ArcadeSfx.Play(ArcadeSfx.Bells, 0.8f);
+            ArcadeSfx.Play(ArcadeSfx.Cheer, 1f);
+            ArcadeSfx.Play(ArcadeSfx.Sting, 0.8f);
+            if (!Versus)
+            {
+                if (winner == 1) _brain.Celebrate(true);
+                _rivalNote = Rivals.Book("Boks", winner == 0, false);
+                if (winner == 0) AddPoints(0, knockOutBy == 0 ? 500 : 300);
+            }
+            FileLog.Write($"[Box] Fight over: {how}, winner {(winner < 0 ? "none" : $"P{winner + 1}")}, {Stats(0)} | {Stats(1)}");
+        }
+
+        protected override void OnRoundEnd() => ArcadeSfx.Crowd(0.1f);
+
+        // ---------- A punch arrives ----------
+
+        void Land(int p)
+        {
+            int q = 1 - p;
+            var a = _boxers[p];
+            var d = _boxers[q];
+            var outcome = d.Meet(a);
+            Vector3 at = a.kind == PunchKind.Body ? World(q, new Vector3(d.hips.x, 1.22f, 0.14f)) : HeadWorld(q);
+            bool own = !Versus && q == 0;
+            // Caught while punching or out of position.
+            bool counter = d is BoxerBrain { Open: true } || Time.time < d.exposedUntil || (d.striking && !d.landed);
+            float damage = 0f;
+            switch (outcome)
+            {
+                case Boxer.Outcome.Missed:
+                    d.dodges++;
+                    a.exposedUntil = Time.time + 0.4f;
+                    a.chain = 0;
+                    ArcadeSfx.Play(ArcadeSfx.Whoosh, 0.5f, 1.3f);
+                    // Only a real move earns the call, not a punch that was wide.
+                    if (d.Ducked || Mathf.Abs(d.head.x - d.hips.x) > 0.1f || own) Popup("IZMAK!", at + Vector3.up * 0.25f, Look.Mint, 46, 0.6f);
                     break;
-                case Kind.Beam:
-                    Obstacles++;
-                    // The beam's lower edge is a quarter metre under the standing head: duck under it.
-                    t.target = new Vector3(0f, _standHead, HitZ);
-                    t.transform = Bar();
+                case Boxer.Outcome.Blocked:
+                    d.blocks++;
+                    a.chain = 0;
+                    damage = Boxer.Damage(a.kind) * 0.12f;
+                    d.stamina = Mathf.Max(0f, d.stamina - 0.07f);
+                    ArcadeSfx.Play(ArcadeSfx.Thud, 0.55f, 1.5f);
+                    Shake(own ? 0.03f : 0.01f);
+                    if (d.stamina < 0.03f)
+                    {
+                        // Hiding behind the gloves does not work for ever.
+                        d.exposedUntil = Time.time + 1.1f;
+                        Popup("BLOK PROBIJEN!", at + Vector3.up * 0.25f, Look.Coral, 60, 0.9f);
+                    }
+                    else Popup("BLOK", at + Vector3.up * 0.25f, Color.white, 40, 0.45f);
+                    if (d is BoxerBrain brain) brain.Blocked();
                     break;
                 default:
-                    Obstacles++;
-                    // The wall covers the player's side; its edge is a little past where the head is now.
-                    float dir = kind == Kind.LeftWall ? -1f : 1f;
-                    float edge = centre - dir * 0.1f;
-                    t.target = new Vector3(edge + dir * 1.5f, 1.4f, HitZ);
-                    t.transform = Barrier("Wall", new Vector2(3f, 2.8f));
+                    damage = Boxer.Damage(a.kind) * (outcome == Boxer.Outcome.Partly ? 0.5f : 1f) * a.Power
+                        * Mathf.Lerp(0.8f, 1.35f, Mathf.InverseLerp(1.2f, 5f, a.speed)) * (counter ? 1.5f : 1f);
+                    int chain = a.Chain(a.hand);
+                    damage *= 1f + 0.12f * Mathf.Min(chain - 1, 4);
+                    a.hits++;
+                    if (counter) a.counters++;
+                    Impact(p, a, d, at, counter, chain, own);
                     break;
             }
-            _things.Add(t);
+            if (!Versus) damage *= p == 0 ? 1f / Mathf.Lerp(0.75f, 1.45f, _brain.skill) : Mathf.Lerp(0.6f, 1.3f, _brain.skill);
+            d.health -= damage;
+            a.dealt += damage;
+            a.roundDealt += damage;
+            if (damage > 0f) d.lastHitAt = Time.time;
+            if (p == 0 || Versus) AddPoints(p, Mathf.RoundToInt(damage * 1000f));
+            FileLog.Write($"[Box] P{p + 1} {(a.hand == 0 ? "left" : "right")} {a.kind} {a.speed:0.0} m/s: {outcome}{(counter ? " counter" : "")} -{damage:0.000} (P{q + 1} head {d.head.x:0.00} aim {a.aim.x:0.00}, duck {d.standHead - d.head.y:0.00}, "
+                + $"guard {(d.high[0] ? "H" : d.low[0] ? "L" : "-")}{(d.high[1] ? "H" : d.low[1] ? "L" : "-")}, health {d.health:0.00}, breath {a.stamina:0.00})");
+            if (d.health > 0f) return;
+            d.health = 0f;
+            KnockDown(q);
         }
 
-        /// <summary>A padded wall: a soft blue block with white piping.</summary>
-        Transform Barrier(string name, Vector2 size)
+        void Impact(int p, Boxer a, Boxer d, Vector3 at, bool counter, int chain, bool own)
         {
-            var root = new GameObject(name).transform;
-            root.SetParent(transform, false);
-            Outdoor.Solid("Pad", Neon.Cube, _barrierFill, root, Vector3.zero, new Vector3(size.x, size.y, 0.3f), null, false);
-            var piping = Outdoor.Paint(Color.white, 0.4f);
-            Outdoor.Solid("Edge", Neon.Cube, piping, root, new Vector3(0f, size.y * 0.5f, 0f), new Vector3(size.x + 0.04f, 0.06f, 0.34f), null, false);
-            Outdoor.Solid("Edge", Neon.Cube, piping, root, new Vector3(0f, -size.y * 0.5f, 0f), new Vector3(size.x + 0.04f, 0.06f, 0.34f), null, false);
-            for (int i = -2; i <= 2; i++)
-                Outdoor.Solid("Seam", Neon.Cube, piping, root, new Vector3(i * size.x / 5f, 0f, -0.16f), new Vector3(0.03f, size.y, 0.02f), null, false);
-            return root;
+            var color = Versus ? PlayersView.Colors[p] : Look.Yellow;
+            float weight = Boxer.Damage(a.kind) * a.Power;
+            d.jolt = Mathf.Clamp01(0.35f + weight * 7f);
+            // A hook from the hitter's left knocks the head to the hitter's right, the other's left.
+            d.joltSide = (a.hand == 0 ? -1f : 1f) * (a.kind == PunchKind.Hook ? 1f : 0.35f);
+            if (a.kind == PunchKind.Body) d.stamina = Mathf.Max(0f, d.stamina - 0.13f);
+            if (counter && a.kind is (PunchKind.Hook or PunchKind.Uppercut) && d.health < 0.75f && !d.Staggered)
+            {
+                d.staggerUntil = Time.time + (d is HumanBoxer ? 0.55f : 1.1f);
+                Popup("ZALJULJAN!", at + Vector3.up * 0.4f, Look.Orange, 58, 0.9f);
+                ArcadeSfx.Play(ArcadeSfx.Cheer, 0.6f);
+            }
+            if (d is BoxerBrain brain) brain.Shaken();
+            var sound = a.kind == PunchKind.Body ? ArcadeSfx.BodyShot : a.kind == PunchKind.Straight ? (a.hand == 0 ? ArcadeSfx.Jab : ArcadeSfx.Cross) : ArcadeSfx.Hook;
+            ArcadeSfx.Play(sound, 1f, Random.Range(0.92f, 1.08f) * (own ? 0.85f : 1f));
+            Sparks.Drops(at, new Color(0.85f, 0.9f, 0.95f, 0.7f), own ? 6 : 14, 2.4f, 0.014f);
+            if (own)
+            {
+                _kick = d.jolt;
+                Shake(0.08f);
+                FlashScreen(new Color(0.75f, 0.08f, 0.06f), 0.16f + weight * 2f);
+                return;
+            }
+            Shake(0.03f + weight * 0.3f);
+            if (counter) Popup("KONTRA!", at + Vector3.up * 0.32f, color, 60, 0.7f);
+            else if (chain >= 3) Popup($"KOMBINACIJA x{chain}", at + Vector3.up * 0.32f, color, 56, 0.7f);
+            if (chain >= 3 || counter) ArcadeSfx.Play(ArcadeSfx.Cheer, 0.3f);
         }
 
-        /// <summary>A padded bar at head height, orange with white stripes, with a post at each end.</summary>
-        Transform Bar()
+        // ---------- What is seen ----------
+
+        Vector3 Origin(int p) => Versus ? new Vector3((p == 0 ? -0.5f : 0.5f) * Boxer.Distance, 0.1f, SideZ) : new Vector3(0f, 0.1f, p == 0 ? LineZ : LineZ + Boxer.Distance);
+        float Yaw(int p) => Versus ? (p == 0 ? 90f : -90f) : p == 0 ? 0f : 180f;
+        Vector3 World(int p, Vector3 local) => Origin(p) + Quaternion.Euler(0f, Yaw(p), 0f) * local;
+        Vector3 HeadWorld(int p) => World(p, new Vector3(_boxers[p].head.x, _boxers[p].head.y, 0.1f));
+
+        void Show(float dt)
         {
-            var root = new GameObject("Bar").transform;
-            root.SetParent(transform, false);
-            Outdoor.Solid("Foam", Neon.Cylinder, _beamMaterial, root, Vector3.zero, new Vector3(0.3f, 3f, 0.3f), Quaternion.Euler(0f, 0f, 90f));
-            var white = Outdoor.Paint(Color.white, 0.4f);
-            for (int i = -4; i <= 4; i++)
-                Outdoor.Solid("Stripe", Neon.Cylinder, white, root, new Vector3(i * 0.6f, 0f, 0f), new Vector3(0.31f, 0.06f, 0.31f), Quaternion.Euler(0f, 0f, 90f), false);
-            return root;
+            if (Versus) { ShowVersus(dt); return; }
+            if (_rival != null)
+            {
+                var puppet = _brain.puppet;
+                puppet.position = World(1, _brain.local);
+                puppet.yaw = 180f;
+                puppet.Solve(dt);
+                _rival.pose = puppet.joints;
+                _rival.yaw = 180f;
+                _rival.floor = 0.1f;
+                Fall(_rival, 1, dt);
+            }
+            for (int side = 0; side < 2; side++) OwnGlove(side);
+            FirstPerson(dt);
         }
 
-        // ---------- The ring and the sparring partner ----------
+        void Fall(PoseCharacter person, int p, float dt)
+        {
+            var boxer = _boxers[p];
+            bool lies = boxer.down || (_over && _knockOut == 1 - p);
+            person.tip = Mathf.MoveTowards(person.tip, lies ? 86f : 0f, dt * (lies ? Mathf.Lerp(60f, 330f, person.tip / 60f) : 110f));
+        }
+
+        void OwnGlove(int side)
+        {
+            var me = _boxers[0];
+            bool seen = _chosen && me is HumanBoxer { body: not null } h && h.body.Weight > 0.05f && !me.down && !(_over && _knockOut == 1);
+            _ownGloves[side].gameObject.SetActive(seen);
+            _ownArms[side].gameObject.SetActive(seen);
+            if (!seen) return;
+            float s = side == 0 ? -1f : 1f;
+            Vector3 g = me.gloves[side];
+            g.z = Mathf.Max(g.z, 0.24f);
+            if (me.striking && me.hand == side)
+            {
+                float e = me.Extension;
+                var end = new Vector3(-me.aim.x, me.aim.y - 0.04f, Boxer.Distance - 0.2f);
+                if (me.kind == PunchKind.Hook) end += new Vector3(s * 0.4f * (1f - e), 0f, 0f);
+                if (me.kind == PunchKind.Uppercut) end += Vector3.down * 0.35f * (1f - e);
+                g = Vector3.Lerp(g, end, e);
+            }
+            // Slightly lower than life: the eyes look over the gloves, not into them.
+            Vector3 glove = World(0, g + Vector3.down * 0.07f), elbow = World(0, new Vector3(me.hips.x + s * 0.32f, 1.12f, g.z - 0.22f));
+            Vector3 along = (glove - elbow).normalized;
+            _ownGloves[side].SetPositionAndRotation(glove, Quaternion.LookRotation(Vector3.ProjectOnPlane(Vector3.forward + Vector3.down * 0.3f, along), along));
+            _ownArms[side].SetPositionAndRotation(glove - along * 0.17f, Quaternion.FromToRotation(Vector3.up, along));
+            _ownArms[side].localScale = new Vector3(0.085f, 0.16f, 0.085f);
+        }
+
+        /// <summary>The camera is the player's head: it leans, ducks, is knocked back, and lies on the canvas after a knock-down.</summary>
+        void FirstPerson(float dt)
+        {
+            var me = _boxers[0];
+            _kick = Mathf.MoveTowards(_kick, 0f, dt * 3.5f);
+            bool lost = me.down || (_over && _knockOut == 1);
+            _viewDrop = Mathf.MoveTowards(_viewDrop, lost ? 1f : 0f, dt * (lost ? 2.2f : 1.1f));
+            float duck = Mathf.Max(0f, me.standHead - me.head.y);
+            Vector3 eye = World(0, new Vector3(Mathf.Clamp(me.head.x, -0.6f, 0.6f), 1.7f - duck, -0.2f - _kick * 0.12f));
+            Vector3 look = World(1, new Vector3(_brain.local.x * 0.6f, 1.5f - duck * 0.3f + _kick * 0.12f, 0f));
+            if (_viewDrop > 0f)
+            {
+                float k = Mathf.SmoothStep(0f, 1f, _viewDrop);
+                eye = Vector3.Lerp(eye, World(0, new Vector3(0.25f, 0.42f, -0.75f)), k);
+                look = Vector3.Lerp(look, World(1, new Vector3(0f, 1.55f, 0f)), k);
+            }
+            if (Current == Phase.Ready || CountingDown)
+            {
+                // The entrance: close by the rival's face, then back into the own corner.
+                float back = CountingDown ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1.5f, 0.4f, CountdownLeft)) : 0f;
+                Vector3 close = World(1, new Vector3(0.75f + Mathf.Sin(Time.time * 0.25f) * 0.25f, 1.5f, 1.15f));
+                eye = Vector3.Lerp(close, eye, back);
+                look = Vector3.Lerp(World(1, new Vector3(-0.15f, 1.5f, 0f)), look, back);
+            }
+            else if (_over && _knockOut != 1)
+            {
+                // After the fight the view rises and backs away.
+                float k = Mathf.SmoothStep(0f, 1f, (Time.time - (_endAt - FinaleSeconds) - 0.8f) / 2.2f);
+                eye = Vector3.Lerp(eye, World(0, new Vector3(0.9f, 2.1f, -1.3f)), k);
+                look = Vector3.Lerp(look, World(1, new Vector3(0f, 0.8f, 0f)), k);
+            }
+            float follow = 1f - Mathf.Exp(-dt / 0.045f);
+            if (_view == Vector3.zero) { _view = eye; _viewAt = look; }
+            _view = Vector3.Lerp(_view, eye, follow);
+            _viewAt = Vector3.Lerp(_viewAt, look, follow);
+            PlaceCamera(_view, _viewAt);
+        }
+
+        void ShowVersus(float dt)
+        {
+            for (int p = 0; p < 2; p++)
+            {
+                var person = _people[p];
+                if (person == null || _boxers[p] is not HumanBoxer boxer) continue;
+                float forward = p == 0 ? 1f : -1f, lunge = 0.36f * boxer.Extension - 0.12f * boxer.jolt;
+                person.source = boxer.body;
+                person.yaw = Yaw(p);
+                person.turnPivot = new Vector3(boxer.BaseX, 0f, 0f);
+                person.offset = Origin(p) - new Vector3(boxer.BaseX, 0f, 0f) + Vector3.right * (forward * lunge);
+                person.strike = (boxer.hand, World(1 - p, new Vector3(boxer.aim.x, boxer.aim.y - 0.05f, 0.1f)), boxer.Extension);
+                Fall(person, p, dt);
+                // The head snaps back when it is hit.
+                if (!boxer.down && !_over && boxer.jolt > 0.01f) person.tip = Mathf.Max(person.tip, boxer.jolt * 9f);
+            }
+            // From the side, slowly drifting; at the start the view comes down from the seats.
+            Vector3 eye = new Vector3(Mathf.Sin(Time.time * 0.2f) * 0.35f, 1.55f, SideZ - 2.75f);
+            if (CountingDown) eye += new Vector3(0f, 0.7f, -1.2f) * Mathf.SmoothStep(0f, 1f, CountdownLeft / 2.5f);
+            PlaceCamera(eye, new Vector3(0f, 1.2f, SideZ));
+        }
+
+        void Bars()
+        {
+            for (int p = 0; p < 2; p++)
+            {
+                bool right = p == 1;
+                var back = Look.HudPill(ScreenRoot, right ? "Rival" : "You", 22f);
+                UiKit.Place(back.rectTransform, new Vector2(0.5f, 1f), new Vector2(right ? 300f : -300f, -30f), new Vector2(380f, 104f));
+                _names[p] = Look.Text(back.transform, "", 26, Color.white, right ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft);
+                UiKit.Place(_names[p].rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -6f), new Vector2(340f, 34f));
+                Image Fill(string name, float y, float height, Color color, Color track)
+                {
+                    var t = Look.Image(back.transform, name + " Track", Look.Round, track, true);
+                    Look.Radius(t, height * 0.5f);
+                    UiKit.Place(t.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, y), new Vector2(340f, height));
+                    var fill = Look.Image(t.transform, name, Look.Round, color, true);
+                    Look.Radius(fill, height * 0.5f);
+                    fill.rectTransform.anchorMin = Vector2.zero;
+                    fill.rectTransform.anchorMax = Vector2.one;
+                    fill.rectTransform.offsetMin = fill.rectTransform.offsetMax = Vector2.zero;
+                    // Both bars empty towards the outside, away from the round sign.
+                    fill.rectTransform.pivot = new Vector2(right ? 0f : 1f, 0.5f);
+                    return fill;
+                }
+                _healthLag[p] = Fill("Lost", -42f, 24f, new Color(1f, 1f, 1f, 0.75f), new Color(0f, 0f, 0f, 0.35f));
+                _health[p] = Fill("Health", -42f, 24f, right ? Look.Coral : Look.Green, Color.clear);
+                _breath[p] = Fill("Breath", -76f, 12f, Look.Sky, new Color(0f, 0f, 0f, 0.35f));
+            }
+            var round = Look.HudPill(ScreenRoot, "Round", 20f);
+            UiKit.Place(round.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -30f), new Vector2(190f, 60f));
+            _roundText = Look.Text(round.transform, "", 24, Color.white);
+            UiKit.Fill(_roundText.rectTransform);
+        }
+
+        void ShowBars(float dt)
+        {
+            bool on = Current == Phase.Play || CountingDown;
+            _roundText.transform.parent.gameObject.SetActive(on);
+            for (int p = 0; p < 2; p++)
+            {
+                _health[p].transform.parent.parent.gameObject.SetActive(on);
+                float health = Mathf.Clamp01(_boxers[p].health), lag = _healthLag[p].rectTransform.localScale.x, breath = Mathf.Clamp01(_boxers[p].stamina);
+                _health[p].rectTransform.localScale = new Vector3(health, 1f, 1f);
+                _healthLag[p].rectTransform.localScale = new Vector3(lag < health ? health : Mathf.MoveTowards(lag, health, dt * 0.35f), 1f, 1f);
+                _breath[p].rectTransform.localScale = new Vector3(breath, 1f, 1f);
+                _breath[p].color = breath < 0.25f ? Look.Orange : Look.Sky;
+            }
+        }
 
         void Ring()
         {
@@ -341,252 +628,97 @@ namespace PokretArena.Arcade
             });
         }
 
-        /// <summary>A see-through coral figure that bobs, follows the player a little and throws the pads.</summary>
-        void Partner()
+        // ---------- Results ----------
+
+        protected override int Winner() => _knockOut >= 0 ? _knockOut : _cards[0] > _cards[1] ? 0 : _cards[1] > _cards[0] ? 1 : -1;
+
+        string How => _knockOut >= 0 ? $"{(_technical ? "tehnički nokaut" : "nokaut")} u {_round + 1}. rundi" : $"suci {_cards[0]} : {_cards[1]}";
+
+        string Stats(int p)
         {
-            _partner = new GameObject("Partner").transform;
-            _partner.SetParent(transform, false);
-            _partner.localPosition = new Vector3(0f, 0f, PartnerZ);
-            var person = Opponent(1);
-            if (person != null)
+            var b = _boxers[p];
+            return $"{b.name}: pogodaka {b.hits}/{b.thrown}, blokova {b.blocks}, izmaka {b.dodges}, kontri {b.counters}, niz x{b.bestChain}";
+        }
+
+        protected override string ResultText(bool record, int best)
+        {
+            int winner = Winner();
+            return $"{(winner == 0 ? "POBJEDA" : winner == 1 ? "PORAZ" : "NERIJEŠENO")}|{How}  ·  {_rivalNote}\n{Stats(0)}";
+        }
+
+        protected override string TwoPlayerResult()
+        {
+            int winner = Winner();
+            return $"{(winner < 0 ? "NERIJEŠENO" : $"{_boxers[winner].name} POBJEĐUJE")}|{How}\n{Stats(0)}\n{Stats(1)}";
+        }
+
+        // ---------- The simulated boxers for the editor test ----------
+
+        public Vector3? BotHand(int side) => null;
+        public float? BotStep() => 0f;
+        public float BotLift() => 0f;
+
+        readonly float[] _botPunchAt = new float[2];
+        readonly int[] _botHand = new int[2];
+
+        public void Drive(PoseSimulator[] simulators)
+        {
+            for (int p = 0; p < simulators.Length && p < 2; p++)
             {
-                // A real sparring partner, facing the player, holding the pads up (the pads fly from it).
-                person.transform.SetParent(_partner, false);
-                person.transform.localPosition = Vector3.zero;
-                person.transform.localRotation = Quaternion.identity;
-                PoseCharacter.FaceForward(person);
-                person.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * person.transform.localRotation;
+                if (p == 1 && !Versus) break;
+                if (_boxers[p] is HumanBoxer { body: not null } me) Bot(simulators[p], p, me, _boxers[1 - p], simulators.Length < 2 ? 0f : p == 0 ? -0.75f : 0.75f);
+            }
+        }
+
+        void Bot(PoseSimulator simulator, int p, HumanBoxer me, Boxer foe, float home)
+        {
+            float x = home, lift = 0f, at = me.body.Hips.x;
+            Vector3 left = new Vector3(at - 0.13f, 1.6f, 0.2f), right = new Vector3(at + 0.13f, 1.6f, 0.2f);
+            void Low() { left = new Vector3(at - 0.14f, 1.25f, 0.3f); right = new Vector3(at + 0.14f, 1.25f, 0.3f); }
+            if (me.down)
+            {
+                float swing = Mathf.Repeat(Time.time, 0.4f) < 0.2f ? 0.4f : -0.4f;
+                BotDriver.Exact(simulator, left + Vector3.up * swing, right - Vector3.up * swing, home, 0f);
                 return;
             }
-            var glass = Outdoor.Paint(new Color(1f, 0.45f, 0.4f), 0.35f);
-            _partnerBody = new GameObject("Body").transform;
-            _partnerBody.SetParent(_partner, false);
-            Neon.Shape("Torso", Neon.Sphere, glass, _partnerBody).transform.localPosition = new Vector3(0f, 1.25f, 0f);
-            _partnerBody.GetChild(0).localScale = new Vector3(0.55f, 0.75f, 0.32f);
-            var head = Neon.Shape("Head", Neon.Sphere, glass, _partnerBody).transform;
-            head.localPosition = new Vector3(0f, 1.82f, 0f);
-            head.localScale = new Vector3(0.28f, 0.32f, 0.28f);
-            foreach (float x in new[] { -0.14f, 0.14f })
+            bool attack;
+            if (foe is BoxerBrain brain)
             {
-                var leg = Neon.Shape("Leg", Neon.Cylinder, glass, _partnerBody).transform;
-                leg.localPosition = new Vector3(x, 0.45f, 0f);
-                leg.localScale = new Vector3(0.16f, 0.45f, 0.16f);
-            }
-            for (int side = 0; side < 2; side++)
-            {
-                _partnerArms[side] = Neon.Shape("Arm", Neon.Cylinder, glass, _partnerBody).transform;
-                var fist = new GameObject("Fist").transform;
-                fist.SetParent(_partnerBody, false);
-                Outdoor.Solid("Glove", Neon.Sphere, Outdoor.Paint(new Color(0.95f, 0.25f, 0.25f), 0.6f), fist, Vector3.zero, new Vector3(0.2f, 0.2f, 0.24f));
-                _partnerFists[side] = fist;
-            }
-        }
-
-        /// <summary>The partner's arm on the pad's side punches out, as if throwing it.</summary>
-        void Throw(float side) => _throwAt[side < 0f ? 0 : 1] = Time.time;
-
-        void Bars()
-        {
-            (Image fill, Text label) Bar(string name, float x, Color color, bool right)
-            {
-                var back = Look.HudPill(ScreenRoot, name, 20f);
-                UiKit.Place(back.rectTransform, new Vector2(0.5f, 1f), new Vector2(x, -66f), new Vector2(280f, 52f));
-                var track = Look.Image(back.transform, "Track", Look.Round, new Color(1f, 1f, 1f, 0.2f), true);
-                Look.Radius(track, 12f);
-                UiKit.Place(track.rectTransform, new Vector2(right ? 1f : 0f, 0.5f), new Vector2(right ? -14f : 14f, 0f), new Vector2(150f, 22f));
-                var fill = Look.Image(track.transform, "Fill", Look.Round, color, true);
-                Look.Radius(fill, 12f);
-                fill.rectTransform.anchorMin = Vector2.zero;
-                fill.rectTransform.anchorMax = Vector2.one;
-                fill.rectTransform.offsetMin = fill.rectTransform.offsetMax = Vector2.zero;
-                fill.rectTransform.pivot = new Vector2(right ? 1f : 0f, 0.5f);
-                var label = Look.Text(back.transform, name, 24, Color.white, right ? TextAnchor.MiddleLeft : TextAnchor.MiddleRight);
-                UiKit.Place(label.rectTransform, new Vector2(right ? 0f : 1f, 0.5f), new Vector2(right ? 14f : -14f, 0f), new Vector2(100f, 40f));
-                return (fill, label);
-            }
-            var you = Bar("TI", -330f, Look.Green, false);
-            var partner = Bar("SJENA", 330f, Look.Coral, true);
-            _playerBar = you.fill;
-            _partnerBar = partner.fill;
-            _barLabels = new[] { you.label, partner.label };
-            var round = Look.HudPill(ScreenRoot, "Round", 20f);
-            UiKit.Place(round.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(200f, 46f));
-            _roundText = Look.Text(round.transform, "RUNDA 1", 24, Color.white);
-            UiKit.Fill(_roundText.rectTransform);
-        }
-
-        void UpdatePartner(float dt)
-        {
-            if (_partner == null) return;
-            // Follows the player a little and bounces on the toes.
-            float target = Body.Visible ? Mathf.Clamp(Body.Shoulders.x, -1.2f, 1.2f) * 0.6f : 0f;
-            _partnerX = Mathf.Lerp(_partnerX, target, 1f - Mathf.Exp(-dt / 0.6f));
-            _partner.localPosition = new Vector3(_partnerX, Mathf.Abs(Mathf.Sin(Time.time * 5f)) * 0.04f, PartnerZ);
-            AnimatePartner();
-            for (int side = 0; side < 2 && _partnerBody != null; side++)
-            {
-                float x = side == 0 ? -1f : 1f;
-                // Seen from the player: the partner's own right is on the player's left.
-                Vector3 shoulder = new Vector3(x * 0.3f, 1.55f, 0f);
-                float punch = Mathf.Clamp01(1f - (Time.time - _throwAt[side]) / 0.3f);
-                Vector3 guard = new Vector3(x * 0.22f, 1.6f, -0.3f);
-                Vector3 fist = Vector3.Lerp(guard, new Vector3(x * 0.2f, 1.55f, -0.75f), Mathf.Sin(punch * Mathf.PI));
-                _partnerFists[side].localPosition = fist;
-                var arm = _partnerArms[side];
-                Vector3 d = fist - shoulder;
-                arm.localPosition = (shoulder + fist) * 0.5f;
-                arm.localRotation = Quaternion.FromToRotation(Vector3.up, d.normalized);
-                arm.localScale = new Vector3(0.11f, d.magnitude * 0.5f, 0.11f);
-            }
-            _partnerBar.rectTransform.localScale = new Vector3(Mathf.Lerp(_partnerBar.rectTransform.localScale.x, _partnerEnergy, 1f - Mathf.Exp(-dt / 0.1f)), 1f, 1f);
-            _playerBar.rectTransform.localScale = new Vector3(Mathf.Lerp(_playerBar.rectTransform.localScale.x, _playerEnergy, 1f - Mathf.Exp(-dt / 0.1f)), 1f, 1f);
-        }
-
-        void PartnerHit(float amount)
-        {
-            _partnerEnergy -= amount;
-            _boutGiven += amount;
-            if (_partnerEnergy > 0f) return;
-            // Knocked down: a bonus; the partner falls, gets up with fresh breath and the round goes on.
-            _knockDowns++;
-            _partnerEnergy = 1f;
-            _fallAt = Time.time;
-            AddScore(100, new Vector3(_partnerX, 2.1f, PartnerZ - 1f), Look.Yellow, "K.O.! +100");
-            ShowBanner("K.O.!", Look.Orange, 1.2f);
-            ArcadeSfx.Play(ArcadeSfx.Sting, 0.7f);
-            ArcadeSfx.Play(ArcadeSfx.Cheer, 0.9f);
-            FileLog.Write($"[Box] Partner knocked down in round {_bout + 1}");
-        }
-
-        void TryPunch(Thing t, float left)
-        {
-            for (int side = 0; side < 2; side++)
-            {
-                Vector3 hand = Body.Hand(side);
-                float distance = Vector2.Distance(new Vector2(hand.x, hand.y), new Vector2(t.target.x, t.target.y));
-                t.nearest = Mathf.Min(t.nearest, distance);
-                t.fastForward = Mathf.Max(t.fastForward, Body.ForwardSpeed(side));
-                t.fastAcross = Mathf.Max(t.fastAcross, Body.HandSpeed(side).magnitude);
-                if (distance > ReachRadius) continue;
-                // A straight punch shows as the hand moving towards the camera; a hook as fast movement in the picture.
-                // A punch a moment ago counts too, and so does a fist already held out at the pad when it arrives.
-                bool punch = Time.time - _punchAt[side] < 0.25f || (Mathf.Abs(left) < 0.12f && distance < PadRadius + 0.1f && Body.Forward(side) > 0.25f);
-                if (!punch) continue;
-                t.resolved = true;
-                Pose.PoseRecorder.Action("punch");
-                Punched++;
-                AddCombo();
-                bool perfect = Mathf.Abs(left) < 0.14f;
-                int points = (t.colour == 2 ? 30 : 10) + (perfect ? 10 : 0) + 2 * Mathf.Min(Combo, 10);
-                AddScore(points, t.target, PadColors[t.colour], perfect ? $"SAVRŠENO +{points}" : null);
-                float forward = Body.ForwardSpeed(side), across = Body.HandSpeed(side).magnitude;
-                Landed(0, side, Mathf.Max(forward, across), t.target, PadColors[t.colour]);
-                PartnerHit(perfect ? 0.1f : 0.07f);
-                // A straight punch sounds like a jab (left) or a cross (right), a sideways one like a hook.
-                ArcadeSfx.Play(forward >= across * 0.6f ? (side == 0 ? ArcadeSfx.Jab : ArcadeSfx.Cross) : ArcadeSfx.Hook, 0.9f, Random.Range(0.95f, 1.1f));
-                if (perfect) ArcadeSfx.Play(ArcadeSfx.Pop, 0.5f, 1.3f);
-                Burst(t.target, PadColors[t.colour], 30, 3.5f, 0.07f);
-                Shake(0.05f);
-                if (Combo > 0 && Combo % 10 == 0)
-                {
-                    ArcadeSfx.Play(ArcadeSfx.Combo, 0.6f);
-                }
-                t.transform.gameObject.SetActive(false);
-                t.marker.gameObject.SetActive(false);
-                return;
-            }
-        }
-
-        void CheckObstacle(Thing t)
-        {
-            Vector3 head = Body.Head;
-            bool hit;
-            // Ducking about 16 cm is enough (MediaPipe sees a duck smaller than it is).
-            if (t.kind == Kind.Beam) hit = head.y > t.target.y - 0.16f;
-            else
-            {
-                float dir = t.kind == Kind.LeftWall ? -1f : 1f;
-                float edge = t.target.x - dir * 1.5f;
-                hit = (head.x - edge) * dir > -0.12f;
-            }
-            if (!Body.Visible) hit = false;
-            FileLog.Write($"[Box] {t.kind} {(hit ? "hit the player" : "dodged")}: head ({head.x:0.00}, {head.y:0.00}), standing head {_standHead:0.00}, rise {Body.Rise:0.00}");
-            if (hit)
-            {
-                Bumps++;
-                BreakCombo();
-                _boutTaken += 0.15f;
-                _chain[0] = 0;
-                AddScore(-20, head, Look.Coral, "AU! -20");
-                _playerEnergy = Mathf.Max(0.05f, _playerEnergy - 0.15f);
-                ArcadeSfx.Play(ArcadeSfx.Thud, 1f);
-                ArcadeSfx.Play(ArcadeSfx.Bad, 0.6f);
-                FlashScreen(Look.Coral, 0.4f);
-                Shake(0.14f);
+                bool comes = (brain.Winding && brain.WindupLeft < 0.4f) || brain.striking;
+                if (comes && brain.Plan == PunchKind.Hook) lift = -0.3f;
+                else if (comes && brain.Plan != PunchKind.Straight) Low();
+                attack = !comes && me.stamina > 0.3f;
             }
             else
             {
-                Dodged++;
-                AddScore(15, head + Vector3.up * 0.3f, Look.Green, t.kind == Kind.Beam ? "SAGNUO SE! +15" : "IZMAKNUO! +15");
-                ArcadeSfx.Play(ArcadeSfx.Whoosh, 0.6f, 1.2f);
+                // Two bots: a while one attacks, then the other; the defender guards, ducks, steps or stands.
+                int turn = Mathf.FloorToInt(PlayTime / 1.6f), how = turn / 2 % 4;
+                attack = turn % 2 == p;
+                if (!attack && how == 1) lift = -0.3f;
+                if (!attack && how == 2) x = home + (p == 0 ? -0.35f : 0.35f);
+                if (!attack && how == 3) Low();
             }
-        }
-
-        void Remove(Thing t)
-        {
-            if (t.transform != null) Destroy(t.transform.gameObject);
-            if (t.marker != null) Destroy(t.marker.gameObject);
-            if (t.markerMaterial != null) Destroy(t.markerMaterial);
-        }
-
-        protected override void OnRoundEnd()
-        {
-            foreach (var t in _things) Remove(t);
-            _things.Clear();
-            if (!_finale && !(Versus && _knockOut >= 0)) EndBout();
-            ArcadeSfx.Crowd(0.1f);
-            if (Versus) EndVersus();
-            else FileLog.Write($"[Box] Match: pads {Punched}/{Pads}, obstacles dodged {Dodged}/{Obstacles}, bumps {Bumps}, rounds {_boutsWon[0]}:{_boutsWon[1]}, knock-downs {_knockDowns}, {MatchStats(0)}");
-        }
-
-        // The simulated player for the editor test.
-        public Vector3? BotHand(int side)
-        {
-            Thing next = null;
-            foreach (var t in _things)
-                if (t.kind == Kind.Pad && !t.resolved && (t.target.x > Body.Shoulders.x) == (side == 1) && (next == null || t.arrive < next.arrive))
-                    next = t;
-            if (next == null) return null;
-            float left = next.arrive - _time;
-            if (left > 0.45f) return new Vector3(next.target.x, next.target.y - 0.25f, 0f);
-            // Punch: forward (negative z asks the simulator for a straight arm) at the pad.
-            return new Vector3(next.target.x, next.target.y, left < 0.2f ? -1f : 0f);
-        }
-
-        public float? BotStep()
-        {
-            foreach (var t in _things)
-                if ((t.kind == Kind.LeftWall || t.kind == Kind.RightWall) && !t.resolved && t.arrive - _time < 0.9f)
+            if (attack)
+            {
+                float t = Time.time - _botPunchAt[p];
+                if (t > 0.62f) { _botPunchAt[p] = Time.time; _botHand[p] = 1 - _botHand[p]; t = 0f; }
+                if (t < 0.24f)
                 {
-                    float dir = t.kind == Kind.LeftWall ? -1f : 1f;
-                    return t.target.x - dir * 1.5f - dir * 0.45f;
+                    int s = _botHand[p];
+                    var target = new Vector3(at + (s == 0 ? -0.14f : 0.14f), foe.high[0] && foe.high[1] ? 1.25f : 1.55f, 0.58f);
+                    if (s == 0) left = target; else right = target;
                 }
-            return 0f;
-        }
-
-        public float BotLift()
-        {
-            foreach (var t in _things)
-                if (t.kind == Kind.Beam && !t.resolved && t.arrive - _time < 0.6f) return -0.4f;
-            return 0f;
+            }
+            BotDriver.Exact(simulator, left, right, x, lift, 3f);
         }
 
         public bool TestPassed(out string summary)
         {
-            if (Versus) return VersusPassed(out summary);
-            summary = $"pads punched {Punched}/{Pads}, obstacles dodged {Dodged}/{Obstacles}, bumps {Bumps}, best combo {BestCombo}, rounds {_boutsWon[0]}:{_boutsWon[1]}, round reached {_bout + 1}, {MatchStats(0)}";
-            int met = Dodged + Bumps;
-            return Pads > 5 && Punched >= Pads * 0.6f && met > 0 && Dodged >= met * 0.6f && _bout == Bouts - 1 && _bestChain[0] >= 2;
+            var a = _boxers[0];
+            var b = _boxers[1];
+            summary = $"{Stats(0)} | {Stats(1)} | cards {_cards[0]}:{_cards[1]}, dealt {a.dealt:0.00}:{b.dealt:0.00}, downs {a.downs}:{b.downs}, winner {Winner() + 1}, {How}{(Versus ? "" : $", skill {_brain.skill:0.00}")}";
+            if (Versus) return a.hits + b.hits > 4 && a.blocks + b.blocks > 0 && a.dodges + b.dodges > 0;
+            return a.hits > 5 && a.blocks + a.dodges > 2 && b.thrown > 5 && Winner() == 0;
         }
     }
 }

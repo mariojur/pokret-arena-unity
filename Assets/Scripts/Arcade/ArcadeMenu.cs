@@ -452,24 +452,19 @@ namespace PokretArena.Arcade
 
             var calibrate = Look.Pill(area, "KALIBRIRAJ", Look.Green, Calibrate, 32, Look.Icon("check"));
             Look.PlacePill(calibrate, new Vector2(0f, 1f), new Vector2(680f, -325f), new Vector2(390f, 86f));
-            calibrate.gameObject.AddComponent<SlowPress>();
             // Lite is faster, full a little more exact (see PoseTracker.PoseModel).
             _modelButton = Look.Pill(area, "MODEL", Color.white, ToggleModel, 22);
             Look.PlacePill(_modelButton, new Vector2(0f, 1f), new Vector2(680f, -422f), new Vector2(190f, 70f));
-            _modelButton.gameObject.AddComponent<SlowPress>();
             _statsButton = Look.Pill(area, "BROJAČ", Color.white, () => { DebugOverlay.StatsEnabled = !DebugOverlay.StatsEnabled; RefreshSettings(); }, 22);
             Look.PlacePill(_statsButton, new Vector2(0f, 1f), new Vector2(880f, -422f), new Vector2(190f, 70f));
 
             _cameraButton = Look.Pill(area, "KAMERA", Color.white, NextCamera, 26, Look.Icon("camera"));
             Look.PlacePill(_cameraButton, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(330f, 90f));
-            _cameraButton.gameObject.AddComponent<SlowPress>();
             _sidesButton = Look.Pill(area, "LIJEVO-DESNO", Color.white, ToggleSides, 26);
             Look.PlacePill(_sidesButton, new Vector2(0f, 0f), new Vector2(345f, 0f), new Vector2(270f, 90f));
-            _sidesButton.gameObject.AddComponent<SlowPress>();
             // MediaPipe (two people) or Apple's body tracking (one person, iPhone only): MediaPipe is the default.
             _engineButton = Look.Pill(area, "PRAĆENJE", Color.white, ToggleEngine, 24);
             Look.PlacePill(_engineButton, new Vector2(0f, 0f), new Vector2(630f, 0f), new Vector2(280f, 90f));
-            _engineButton.gameObject.AddComponent<SlowPress>();
             var info = Look.Pill(area, "INFO", Color.white, () => { DebugOverlay.Enabled = !DebugOverlay.Enabled; RefreshSettings(); }, 26, Look.Icon("info"));
             Look.PlacePill(info, new Vector2(0f, 0f), new Vector2(925f, 0f), new Vector2(160f, 90f));
         }
@@ -674,7 +669,7 @@ namespace PokretArena.Arcade
                 ("1", "Mobitel ispod televizora", "Položi ga vodoravno, stražnjom kamerom prema sobi."),
                 ("2", "Slika na televizor", "Uključi zrcaljenje zaslona (AirPlay) na televizor."),
                 ("3", "Odmakni se 2–3 metra", "Kamera te mora vidjeti cijelog, od glave do stopala."),
-                ("4", "Biraj rukom", "Podigni ruku: pojavi se krug. Drži ga mirno na gumbu dok se ne napuni."),
+                ("4", "Biraj rukom", "Podigni otvorenu ruku i pokaži na gumb. Stisni šaku: to je klik."),
             };
             for (int i = 0; i < steps.Length; i++)
             {

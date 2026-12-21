@@ -20,6 +20,8 @@ namespace PokretArena.Pose
         /// <summary>Directions to reach with each arm, in the player's body frame (left +x, up +y, front -z). Null for the ready stance.</summary>
         public Vector3? LeftReach { get; set; }
         public Vector3? RightReach { get; set; }
+        /// <summary>The reaches are exact places (metres from the shoulder) with bent elbows, not only directions of straight arms.</summary>
+        public bool Exact { get; set; }
         /// <summary>Directions of the legs from the hips, like the arms; null for standing.</summary>
         public Vector3? LeftLeg { get; set; }
         public Vector3? RightLeg { get; set; }
@@ -100,6 +102,15 @@ namespace PokretArena.Pose
         void Arm(int shoulder, int elbow, int wrist, Vector3 reach, float side)
         {
             Vector3 start = _body[shoulder];
+            if (Exact)
+            {
+                Vector3 end = start + reach;
+                Vector3 middle = Arcade.Puppet.Bend(start, ref end, 0.28f, 0.28f, new Vector3(side * 0.5f, -1f, 0.3f));
+                Set(elbow, middle);
+                Set(wrist, end);
+                for (int finger = 0; finger < 3; finger++) Set(wrist + 2 + finger * 2, end + (end - middle).normalized * 0.07f);
+                return;
+            }
             Vector3 direction = reach.sqrMagnitude > 1e-4f ? reach.normalized : Vector3.down;
             // The elbow bends a little outwards.
             Vector3 outwards = Vector3.ProjectOnPlane(new Vector3(side, 0f, 0f), direction).normalized * 0.06f;

@@ -133,6 +133,21 @@ namespace PokretArena.Arcade
             Racket(hand);
         }
 
+        /// <summary>A boxing glove or a racket for a real person's hand (<see cref="HeldItem"/>), its handle at the origin, pointing up.</summary>
+        public static Transform MakeGlove(int side, Color color)
+        {
+            var root = new GameObject("Glove").transform;
+            GloveParts(root, side, color);
+            return root;
+        }
+
+        public static Transform MakeRacket(Color frame)
+        {
+            var root = new GameObject("Racket").transform;
+            RacketParts(root, frame);
+            return root;
+        }
+
         void Racket(Transform hand)
         {
             if (gear == Gear.Paddle)
@@ -151,8 +166,13 @@ namespace PokretArena.Arcade
             _racket.SetParent(hand, false);
             _racket.localPosition = new Vector3(0f, 0.05f, 0f);
             _racket.localRotation = Quaternion.Euler(-10f, 0f, 0f);
+            RacketParts(_racket, new Color(0.95f, 0.35f, 0.2f));
+        }
+
+        static void RacketParts(Transform _racket, Color colour)
+        {
             var grip = Outdoor.Paint(new Color(0.12f, 0.12f, 0.14f), 0.3f);
-            var frame = Outdoor.Paint(new Color(0.95f, 0.35f, 0.2f), 0.6f, true);
+            var frame = Outdoor.Paint(colour, 0.6f, true);
             Part("Handle", Neon.Cylinder, grip, _racket, new Vector3(0f, 0.08f, 0f), new Vector3(0.032f, 0.12f, 0.032f));
             Part("Throat", Neon.Cylinder, frame, _racket, new Vector3(0f, 0.25f, 0f), new Vector3(0.022f, 0.06f, 0.022f));
             Part("Frame", Neon.Ring, frame, _racket, new Vector3(0f, 0.42f, 0f), new Vector3(0.12f, 0.15f, 0.12f), Quaternion.Euler(0f, 90f, 0f));
@@ -162,10 +182,12 @@ namespace PokretArena.Arcade
         }
 
         /// <summary>A boxing glove: a padded fist of shiny leather, a thumb, a white cuff with a stripe.</summary>
-        void Glove(Transform hand, int side)
+        void Glove(Transform hand, int side) => GloveParts(hand, side, handColors[side]);
+
+        static void GloveParts(Transform hand, int side, Color color)
         {
             float inward = side == 0 ? 1f : -1f;
-            var leather = Outdoor.Paint(handColors[side], 0.62f);
+            var leather = Outdoor.Paint(color, 0.62f);
             Part("Fist", Neon.Sphere, leather, hand, new Vector3(0f, 0.075f, 0.01f), new Vector3(0.16f, 0.18f, 0.15f));
             Part("Knuckles", Neon.Sphere, leather, hand, new Vector3(0f, 0.12f, 0.025f), new Vector3(0.15f, 0.1f, 0.13f));
             Part("Thumb", Neon.Capsule, leather, hand, new Vector3(0.075f * inward, 0.06f, 0.01f), new Vector3(0.055f, 0.06f, 0.055f), Quaternion.Euler(0f, 0f, 20f * inward));

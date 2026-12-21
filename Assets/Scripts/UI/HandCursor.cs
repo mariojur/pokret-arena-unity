@@ -8,26 +8,38 @@ using UnityEngine.UI;
 namespace PokretArena.UI
 {
     /// <summary>
-    /// A pointer that follows the player's raised hand. Holding it still on a button for a moment presses it,
-    /// so the phone under the TV never has to be touched.
+    /// A pointer that follows the player's raised hand, drawn as an open hand. Closing the hand into a fist is the only
+    /// click; holding the hand still does nothing. After every scene change, and whenever the pointer is switched on,
+    /// it first waits for an open hand that moves, so a hand left in the air from the game never presses anything.
     /// </summary>
     public sealed class HandCursor : MonoBehaviour
     {
-        const float DwellTime = 1.1f, Cooldown = 0.9f;
+        const float Cooldown = 0.7f, ArmSeconds = 0.5f, ArmTravel = 0.06f, HoverMemory = 0.45f;
 
         public static HandCursor Instance { get; private set; }
 
         /// <summary>Shows the pointer and lets it press buttons.</summary>
-        public bool Active { get; set; } = true;
+        public bool Active
+        {
+            get => _active;
+            set { if (value && !_active) Disarm(); _active = value; }
+        }
+        bool _active = true;
+        /// <summary>True once an open hand has been seen for a moment and has moved: only then can a fist click.</summary>
+        public bool Armed => _openFor >= ArmSeconds && _travel >= ArmTravel;
         /// <summary>For tests without a player: a point on the screen, 0..1 from the bottom left.</summary>
         public Vector2? SimulatedPoint { get; set; }
 
         readonly List<RaycastResult> _hits = new List<RaycastResult>();
         RectTransform _cursor;
-        Image _fill, _dot;
+        Image _icon, _halo;
+        Sprite _open, _fist;
         Vector2 _position;
         Button _hovered;
-        float _dwell, _cooldownUntil, _seenUntil;
+        Button _lastHovered;
+        float _cooldownUntil, _seenUntil, _openFor, _travel, _hoveredAt = -9f, _punch;
+        Vector2 _lastTarget;
+        bool _hasTarget;
         bool _placed;
         OneEuroFilter _filter;
         float _lastHandTime;
@@ -41,19 +53,15 @@ namespace PokretArena.UI
             _cursor.SetParent(canvas.transform, false);
             UiKit.Place(_cursor, Vector2.zero, Vector2.zero, new Vector2(120f, 120f));
 
-            var back = UiKit.Panel(_cursor, "Ring", new Color(0f, 0f, 0f, 0.35f), false);
-            back.sprite = UiKit.Ring;
-            UiKit.Fill(back.rectTransform);
-            _fill = UiKit.Panel(_cursor, "Progress", UiKit.Lime, false);
-            _fill.sprite = UiKit.Ring;
-            _fill.type = Image.Type.Filled;
-            _fill.fillMethod = Image.FillMethod.Radial360;
-            _fill.fillOrigin = (int)Image.Origin360.Top;
-            _fill.fillAmount = 0f;
-            UiKit.Fill(_fill.rectTransform);
-            _dot = UiKit.Panel(_cursor, "Hand", Color.white, false);
-            _dot.sprite = UiKit.Circle;
-            UiKit.Place(_dot.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(56f, 56f));
+            // A white hand on a dark disc: easy to see on light and dark pages.
+            _halo = UiKit.Panel(_cursor, "Disc", new Color(0.05f, 0.24f, 0.2f, 0.75f), false);
+            _halo.sprite = UiKit.Circle;
+            UiKit.Fill(_halo.rectTransform);
+            _open = Look.Icon("hand");
+            _fist = Look.Icon("fist");
+            _icon = UiKit.Panel(_cursor, "Hand", Color.white, false);
+            _icon.sprite = _open;
+            UiKit.Place(_icon.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(86f, 86f));
             _cursor.gameObject.SetActive(false);
         }
 
@@ -68,6 +76,9 @@ namespace PokretArena.UI
             Vector2? target = Active ? FindHand() : null;
             if (target.HasValue)
             {
+                if (_hasTarget) _travel += Mathf.Min(0.05f, Vector2.Distance(_lastTarget, target.Value));
+                _lastTarget = target.Value;
+                _hasTarget = true;
                 Vector2 screen = Magnet(Vector2.Scale(target.Value, new Vector2(Screen.width, Screen.height)));
                 _position = _placed ? Vector2.Lerp(_position, screen, 1f - Mathf.Exp(-Time.unscaledDeltaTime / 0.03f)) : screen;
                 _placed = true;
@@ -87,34 +98,46 @@ namespace PokretArena.UI
             if (!visible)
             {
                 Hover(null);
+                Disarm();
                 return;
             }
+            if (hand != null && hand.Current == HandPose.State.Open) _openFor += Time.unscaledDeltaTime;
 
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, _position, null, out var local);
             _cursor.anchoredPosition = local + canvasRect.rect.size * 0.5f;
 
-            Hover(Time.unscaledTime < _cooldownUntil ? null : ButtonAt(_position));
-            // Closing the open hand presses the button under the pointer at once; holding still presses it too.
-            if (click && _hovered == null && Time.unscaledTime >= _cooldownUntil) Hover(ButtonAt(_position));
-            if (_hovered != null)
+            bool ready = Armed && Time.unscaledTime >= _cooldownUntil;
+            Hover(ready ? ButtonAt(_position) : null);
+            if (_hovered != null) { _lastHovered = _hovered; _hoveredAt = Time.unscaledTime; }
+            if (click)
             {
-                _dwell += Time.unscaledDeltaTime;
-                if (_dwell >= HoldTime || click)
+                // A closing hand often dips a little: the button it was on a moment ago is the one meant.
+                var pressed = _hovered != null ? _hovered : Time.unscaledTime - _hoveredAt < HoverMemory ? _lastHovered : null;
+                if (ready && pressed != null && pressed.isActiveAndEnabled && pressed.IsInteractable())
                 {
-                    var pressed = _hovered;
+                    FileLog.Write($"[HandCursor] Fist on {pressed.name}");
                     Hover(null);
+                    _lastHovered = null;
                     _cooldownUntil = Time.unscaledTime + Cooldown;
+                    _punch = 1f;
                     Sfx.Play(Sfx.Click, 0.8f);
                     pressed.onClick.Invoke();
                 }
+                else FileLog.Write($"[HandCursor] Fist without effect: armed {Armed} (open {_openFor:0.0} s, moved {_travel:0.00}), on a button {pressed != null}");
             }
-            _fill.fillAmount = _hovered != null ? _dwell / HoldTime : 0f;
-            // The button grows a little while it fills, so the player sees it is about to be pressed.
-            if (_hovered != null) _hovered.transform.localScale = Vector3.one * (1.05f + 0.06f * Mathf.Clamp01(_dwell / HoldTime));
-            _dot.color = fist ? new Color(1f, 0.55f, 0.2f) : _hovered != null ? UiKit.Lime : Color.white;
-            // An open hand shows a big dot, a closed one a small one.
-            _dot.rectTransform.sizeDelta = Vector2.one * (fist ? 36f : 56f);
-            _cursor.localScale = Vector3.one * (_hovered != null ? 1.1f : 1f);
+            _punch = Mathf.MoveTowards(_punch, 0f, Time.unscaledDeltaTime * 4f);
+            _icon.sprite = fist ? _fist : _open;
+            _icon.color = Armed ? Color.white : new Color(1f, 1f, 1f, 0.45f);
+            _halo.color = fist ? new Color(0.94f, 0.48f, 0.29f, 0.95f) : _hovered != null ? new Color(0.24f, 0.74f, 0.42f, 0.95f) : new Color(0.05f, 0.24f, 0.2f, 0.75f);
+            _cursor.localScale = Vector3.one * ((_hovered != null ? 1.12f : 1f) - 0.25f * _punch);
+        }
+
+        /// <summary>The pointer must see an open, moving hand again before it can click.</summary>
+        void Disarm()
+        {
+            _openFor = _travel = 0f;
+            _hasTarget = false;
+            _hoveredAt = -9f;
         }
 
         Button[] _buttons = new Button[0];
@@ -152,14 +175,11 @@ namespace PokretArena.UI
             return Vector2.Lerp(screen, centre, pull);
         }
 
-        float HoldTime => _hovered != null && _hovered.TryGetComponent(out SlowPress slow) ? slow.seconds : DwellTime;
-
         void Hover(Button button)
         {
             if (button == _hovered) return;
             if (_hovered != null) _hovered.transform.localScale = Vector3.one;
             _hovered = button;
-            _dwell = 0f;
             if (_hovered != null) _hovered.transform.localScale = Vector3.one * 1.06f;
         }
 

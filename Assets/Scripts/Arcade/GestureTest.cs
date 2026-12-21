@@ -109,9 +109,18 @@ namespace PokretArena.Arcade
                     ((RectTransform)resume.transform).GetWorldCorners(corners);
                     var centre = (corners[0] + corners[2]) * 0.5f;
                     cursor.SimulatedPoint = new Vector2(centre.x / Screen.width, centre.y / Screen.height);
+                    // A fist left over from the game does nothing.
+                    hand.TestState = HandPose.State.Fist;
+                    yield return new WaitForSeconds(0.6f);
+                    Check(game.InPauseMenu && !cursor.Armed, "closed hand from before: presses nothing");
                     hand.TestState = HandPose.State.Open;
+                    var at = cursor.SimulatedPoint.Value;
+                    cursor.SimulatedPoint = at + new Vector2(0.1f, 0f);
                     yield return new WaitForSeconds(0.3f);
-                    Check(game.InPauseMenu, "open hand on the button: not pressed yet");
+                    cursor.SimulatedPoint = at;
+                    // Longer than the old hold: holding must not press any more.
+                    yield return new WaitForSeconds(2.6f);
+                    Check(game.InPauseMenu && cursor.Armed, "open hand held on the button for 2.6 s: not pressed");
                     hand.TestState = HandPose.State.Fist;
                     yield return new WaitForSeconds(0.25f);
                     Check(!game.InPauseMenu, "hand closed: NASTAVI pressed, game goes on");

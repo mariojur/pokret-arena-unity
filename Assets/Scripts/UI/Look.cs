@@ -263,6 +263,15 @@ namespace PokretArena.UI
                 "trophy" => p => Mathf.Min(Mathf.Min(Box(p - new Vector2(0f, 0.32f), 0.42f, 0.38f, 0.32f), Box(p - new Vector2(0f, -0.72f), 0.4f, 0.08f, 0.04f)),
                     Mathf.Min(Segment(p, new Vector2(0f, -0.1f), new Vector2(0f, -0.66f)) - w * 1.2f, Mathf.Min(Ring(p - new Vector2(-0.5f, 0.38f), 0.2f, w), Ring(p - new Vector2(0.5f, 0.38f), 0.2f, w)))),
                 "bolt" => p => Mathf.Min(Triangle(p, new Vector2(0.25f, 0.85f), new Vector2(-0.45f, -0.08f), new Vector2(0.1f, -0.08f)), Triangle(p, new Vector2(-0.1f, 0.12f), new Vector2(0.45f, 0.12f), new Vector2(-0.25f, -0.85f))),
+                // The pointer: an open hand with spread fingers, and the same hand closed.
+                "hand" => p => Mathf.Min(Box(p - new Vector2(0.04f, -0.38f), 0.38f, 0.22f, 0.36f), Mathf.Min(
+                    Mathf.Min(Segment(p, new Vector2(-0.2f, -0.2f), new Vector2(-0.34f, 0.5f)), Segment(p, new Vector2(-0.02f, -0.1f), new Vector2(-0.06f, 0.72f))) - 0.1f,
+                    Mathf.Min(Mathf.Min(Segment(p, new Vector2(0.16f, -0.1f), new Vector2(0.22f, 0.64f)), Segment(p, new Vector2(0.32f, -0.2f), new Vector2(0.48f, 0.4f))) - 0.095f,
+                        Segment(p, new Vector2(-0.24f, -0.5f), new Vector2(-0.66f, -0.06f)) - 0.11f))),
+                "fist" => p => Mathf.Min(Mathf.Max(Box(p - new Vector2(0.02f, -0.12f), 0.52f, 0.22f, 0.44f),
+                    -Mathf.Min(Mathf.Min(Segment(p, new Vector2(-0.24f, 0.02f), new Vector2(-0.24f, 0.4f)), Segment(p, new Vector2(0.02f, 0.02f), new Vector2(0.02f, 0.4f))),
+                        Mathf.Min(Segment(p, new Vector2(0.28f, 0.02f), new Vector2(0.28f, 0.4f)), Segment(p, new Vector2(-0.5f, -0.06f), new Vector2(0.16f, -0.06f)))) + 0.035f),
+                    Box(p - new Vector2(0.04f, -0.7f), 0.3f, 0.08f, 0.16f)),
                 _ => p => p.magnitude - 0.5f,
             };
             sprite = Draw(128, shape, null);

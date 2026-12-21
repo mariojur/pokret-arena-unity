@@ -210,6 +210,11 @@ namespace PokretArena.Arcade
                 _handSpeed[side] = Vector3.Lerp(_handSpeed[side], speed, 0.7f);
             }
             Frame++;
+            Motion.Read(dt);
         }
+
+        PlayerMotion _motion;
+        /// <summary>This player's speeds and recognised moves.</summary>
+        public PlayerMotion Motion => _motion ??= new PlayerMotion(this);
     }
 }

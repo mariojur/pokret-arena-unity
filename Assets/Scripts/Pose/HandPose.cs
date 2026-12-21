@@ -21,7 +21,7 @@ namespace PokretArena.Pose
 
         const string ModelFile = "hand_landmarker.bytes";
         public const int CropSize = 224;
-        const float Interval = 0.09f, ClickPause = 0.8f, OpenMemory = 1.2f;
+        const float Interval = 0.09f, ClickPause = 0.6f, OpenMemory = 1.5f;
 
         public static HandPose Instance { get; private set; }
 
@@ -41,6 +41,8 @@ namespace PokretArena.Pose
         long _timestamp;
         float _nextAt, _openSeenAt = -9f, _lastClick = -9f, _lastResultAt;
         int _fistInRow;
+        readonly int[] _seenStates = new int[3];
+        float _nextLog;
         bool _click;
         volatile int _pending = -1;
 
@@ -77,6 +79,14 @@ namespace PokretArena.Pose
             }
             var state = (State)result;
             Current = state;
+            _seenStates[(int)state]++;
+            if (Time.unscaledTime > _nextLog)
+            {
+                // Shows from the phone's log how well the hand is read, since the fist is the only click.
+                _nextLog = Time.unscaledTime + 5f;
+                FileLog.Write($"[HandPose] readings: open {_seenStates[1]}, fist {_seenStates[2]}, unclear {_seenStates[0]}, {Rate:0} a second");
+                _seenStates[0] = _seenStates[1] = _seenStates[2] = 0;
+            }
             if (state == State.Open) { _openSeenAt = Time.unscaledTime; _fistInRow = 0; }
             if (state == State.Fist) _fistInRow++;
             // A click is the open hand closing: a fist held from before does not click again.

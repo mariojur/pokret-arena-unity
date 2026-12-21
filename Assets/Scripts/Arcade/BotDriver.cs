@@ -13,6 +13,24 @@ namespace PokretArena.Arcade
         /// <summary>World metres per metre of the simulated body (see <see cref="PoseSimulator"/> and <see cref="BodySpace"/>).</summary>
         public const float SimulatedScale = 0.52f / 0.48f;
 
+        /// <summary>Hands exactly at places in the game world (z forwards, in metres), elbows bent: guards, punches, rackets.</summary>
+        public static void Exact(PoseSimulator simulator, Vector3 left, Vector3 right, float x, float lift, float walk = 2f)
+        {
+            simulator.Exact = true;
+            float dt = Time.deltaTime;
+            simulator.BodyX = Mathf.Clamp(Mathf.MoveTowards(simulator.BodyX, -x / SimulatedScale, dt * walk), -1.4f, 1.4f);
+            simulator.Lift = Mathf.MoveTowards(simulator.Lift, lift, dt * 2.5f);
+            for (int side = 0; side < 2; side++)
+            {
+                float shoulderX = -(simulator.BodyX + (side == 0 ? 0.19f : -0.19f)) * SimulatedScale;
+                float shoulderY = BodySpace.HipHeight + (0.48f + simulator.Lift) * SimulatedScale;
+                Vector3 hand = side == 0 ? left : right;
+                var reach = new Vector3(-(hand.x - shoulderX), hand.y - shoulderY, -hand.z) / SimulatedScale;
+                if (side == 0) simulator.LeftReach = reach;
+                else simulator.RightReach = reach;
+            }
+        }
+
         /// <param name="hand">Where each hand should go in the world (z below 0 asks for a straight, punching arm); null to rest it.</param>
         /// <param name="step">Where to stand, world x; null to stay (the body then steps when a hand cannot reach).</param>
         /// <param name="lift">Metres to rise, or to duck when negative.</param>

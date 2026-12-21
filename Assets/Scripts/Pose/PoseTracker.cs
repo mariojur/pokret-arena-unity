@@ -238,6 +238,7 @@ namespace PokretArena.Pose
                 transform.SetParent(null);
                 DontDestroyOnLoad(gameObject);
             }
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
             FileLog.Start();
 #if UNITY_EDITOR
             // Editor tests: a fake player, or a still picture that may be stored turned on purpose.
@@ -389,6 +390,43 @@ namespace PokretArena.Pose
                 FileLog.Write($"moves tracker={Using}/{Model}/{(UsesGpu ? "gpu" : "cpu")} inference={InferenceMs:0} trackingFps={TrackingFps:0} latency={LatencyMs:0} estimated={EstimatedLatencyMs:0} screenFps={1f / Mathf.Max(Time.smoothDeltaTime, 0.001f):0} pose={HasPose} second={HasSecond} held={People.People[0].Rejected}/{People.People[1].Rejected} " +
                     $"seen wrists={v[15]:0.0}/{v[16]:0.0} knees={v[25]:0.0}/{v[26]:0.0} ankles={v[27]:0.0}/{v[28]:0.0} actions: {PoseRecorder.TakeActions()}");
             }
+        }
+
+        float _sceneLoadedAt = -1f;
+        int _sceneResume;
+
+        /// <summary>
+        /// The iPhone stops the camera picture on every scene change (Mario's log of 21.12.: all 28 stops came with one).
+        /// The camera itself is still there, so it is only told to play again; the full restart stays as the last resort.
+        /// The pose from before the change is dropped, so nothing in the new scene reacts to an old hand.
+        /// </summary>
+        void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+        {
+            if (Instance != this || Simulated || _camera == null || _starting || mode != UnityEngine.SceneManagement.LoadSceneMode.Single) return;
+            Publish(0);
+            _sceneLoadedAt = Time.unscaledTime;
+            _sceneResume = 0;
+            if (!_camera.isPlaying)
+            {
+                _camera.Play();
+                _sceneResume = 1;
+            }
+        }
+
+        /// <summary>After a scene change: no picture within a third of a second plays the camera again, then stops and plays it.</summary>
+        void ResumeCamera(double now)
+        {
+            if (_sceneLoadedAt < 0f || _camera == null) return;
+            float since = Time.unscaledTime - _sceneLoadedAt;
+            bool fresh = now - _frameArrivedMs < since * 1000f - 30f;
+            if (fresh || since > 2.4f)
+            {
+                FileLog.Write($"[PoseTracker] Camera after the scene change: {(fresh ? $"picture after {since:0.00} s" : "no picture")}, played again {_sceneResume} time(s)");
+                _sceneLoadedAt = -1f;
+                return;
+            }
+            if (since > 0.35f && _sceneResume < 2) { _sceneResume = 2; _camera.Play(); }
+            if (since > 0.9f && _sceneResume < 3) { _sceneResume = 3; _camera.Stop(); _camera.Play(); }
         }
 
         void OnApplicationPause(bool paused)
@@ -804,6 +842,7 @@ namespace PokretArena.Pose
                 _frameArrivedMs = now;
             }
 
+            ResumeCamera(now);
             ConsumeResult(now);
             if (Watchdog(now)) return;
             Search(now);
@@ -1165,6 +1204,7 @@ namespace PokretArena.Pose
 
         void OnDestroy()
         {
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
             if (Instance != this) return;
             Instance = null;
             // Close waits for the running frame, so the buffers are free afterwards.

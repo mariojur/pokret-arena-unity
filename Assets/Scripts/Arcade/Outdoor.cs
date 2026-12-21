@@ -11,7 +11,7 @@ namespace PokretArena.Arcade
     /// </summary>
     public static class Outdoor
     {
-        public enum Place { Beach, Garden, Track, Arena, Park }
+        public enum Place { Beach, Garden, Track, Arena, Park, Court }
 
         static readonly Dictionary<(Color, float, bool), Material> Matte = new Dictionary<(Color, float, bool), Material>();
         static Material _lit;
@@ -90,6 +90,8 @@ namespace PokretArena.Arcade
                 case Place.Beach: Beach(root, random); break;
                 case Place.Garden: Garden(root, random); break;
                 case Place.Track: Track(root, random); break;
+                // The same stadium with people only along a tennis court.
+                case Place.Court: Track(root, random, 34f, 2); break;
                 case Place.Park: Park(root, random); break;
             }
         }
@@ -233,7 +235,7 @@ namespace PokretArena.Arcade
             Hills(root, random, 140f);
         }
 
-        static void Track(Transform root, System.Random random)
+        static void Track(Transform root, System.Random random, float crowdTo = 140f, int detailedRows = 6)
         {
             var grass = Props.Ground("leafy_grass", new Vector2(200f, 240f), 2.5f, new Color(0.62f, 0.86f, 0.5f))
                 ?? Painted(Noise(new Color(0.42f, 0.7f, 0.32f), new Color(0.36f, 0.62f, 0.28f), 0.9f), Color.white, 0.05f, 30f);
@@ -272,8 +274,9 @@ namespace PokretArena.Arcade
                     {
                         // Full near the player and thinner far away, where nobody can count them.
                         float z = -20f + k * 0.5f;
+                        if (z > crowdTo) break;
                         if (random.NextDouble() > full * (z < 45f ? 1.3f : 0.6f)) continue;
-                        crowd.Add(new Vector3(side * (9f + step * 1.1f), 0.85f + step * 1.2f, z), facing, z > 22f || GraphicsLevel.Level == 0);
+                        crowd.Add(new Vector3(side * (9f + step * 1.1f), 0.85f + step * 1.2f, z), facing, z > 22f || step >= detailedRows || GraphicsLevel.Level == 0);
                     }
                 crowd.Make(root);
             }

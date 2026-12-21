@@ -65,7 +65,7 @@ namespace PokretArena.EditorTools
                 if (Scenes[i].scene == "MainMenu") { MenuPeople(); PlayerCharacters(1, new Vector3(40f, 0f, 0f)); }
                 // Two real players where two can play with characters: the wall, the sprint lanes and the boxing match.
                 if (Scenes[i].scene is "Zid" or "Ritam" or "Sprint" or "Skok" or "Boks" or "Izbjegni" or "Lava"
-                    or "SkokVis" or "Prepone" or "Nogomet" or "Refleksi" or "Staza" or "Rijeka") PlayerCharacters(2);
+                    or "SkokVis" or "Prepone" or "Nogomet" or "Refleksi" or "Staza" or "Rijeka" or "Tenis") PlayerCharacters(2);
                 if (Scenes[i].scene is "Sprint" or "Odbojka" or "Boks" or "Ritam" or "Tenis" or "Prepone" or "Nogomet" or "StolniTenis") Opponents(Scenes[i].scene);
                 EditorSceneManager.SaveScene(scene, path);
                 // Only the menu and the games it shows go into the build (GameCatalog.Games); the hidden ones stay out.

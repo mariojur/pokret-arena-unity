@@ -24,6 +24,20 @@ namespace PokretArena.Arcade
         /// <summary>Where the body turns around (world, y ignored); null for the hips. A fixed point makes a step to the side show as a step towards or away from the camera.</summary>
         public Vector3? turnPivot;
         Quaternion _baseRotation;
+        /// <summary>How fast the body travels in its own space (x right, z forwards), when a game moves it further than the player steps: the legs then run.</summary>
+        public Vector3 stride;
+        float _stridePhase, _strideWeight;
+        /// <summary>Degrees the whole body is tipped over backwards around the heels: a knock-down.</summary>
+        public float tip;
+        /// <summary>The height of the floor for a fixed pose (a boxing ring).</summary>
+        public float floor;
+        /// <summary>
+        /// A punch: the hand (0 left, 1 right) that goes to a place in the world, and how far on its way it is (0..1).
+        /// The arm goes where the punch lands even when the tracking sees it late.
+        /// </summary>
+        public (int side, Vector3 at, float amount) strike;
+        /// <summary>The way the body looks, in the world.</summary>
+        public Vector3 Facing => Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
 
         struct Segment
         {
@@ -144,8 +158,10 @@ namespace PokretArena.Arcade
             {
                 _weight = 1f;
                 for (int l = 0; l < _limbWeight.Length; l++) _limbWeight[l] = 1f;
+                transform.rotation = Quaternion.Euler(0f, yaw, 0f) * _baseRotation;
                 Apply(i => pose[i] + offset, pose[BodySpace.Nose] + Vector3.up * 0.05f + offset, 1f);
                 KeepFeetDown(false);
+                Tip();
                 UpdateTint();
                 return;
             }
@@ -167,9 +183,21 @@ namespace PokretArena.Arcade
             }
             LegDepth(body);
             BendRightWay();
+            _strideWeight = Mathf.MoveTowards(_strideWeight, Mathf.InverseLerp(0.5f, 1.3f, stride.magnitude), Time.deltaTime * 6f);
+            if (_strideWeight > 0.01f)
+            {
+                // In the body's own space around the hips' floor point; the legs' limb weights go up, they are drawn, not tracked.
+                Vector3 floor = (_work[LH] + _work[RH]) * 0.5f;
+                floor.y = 0f;
+                for (int i = 0; i < _work.Length; i++) _work[i] -= floor;
+                Puppet.Legs(_work, (_work[LH] + _work[RH]) * 0.5f, stride, ref _stridePhase, Time.deltaTime, 0.15f, 0.05f, _strideWeight);
+                for (int i = 0; i < _work.Length; i++) _work[i] += floor;
+                for (int l = 4; l < 8; l++) _limbWeight[l] = Mathf.Max(_limbWeight[l], _strideWeight);
+            }
 
             if (Mathf.Abs(yaw) < 0.01f)
             {
+                if (tip != 0f || _tipped) transform.rotation = _baseRotation;
                 for (int i = 0; i < _work.Length; i++) _work[i] += offset;
                 Apply(i => _work[i], _work[BodySpace.Nose] + Vector3.up * 0.05f, _weight);
             }
@@ -181,10 +209,31 @@ namespace PokretArena.Arcade
                 pivot.y = 0f;
                 for (int i = 0; i < _work.Length; i++) _work[i] = pivot + turn * (_work[i] - pivot) + offset;
                 transform.rotation = turn * _baseRotation;
+                if (strike.amount > 0.01f)
+                {
+                    int shoulder = strike.side == 0 ? LS : RS, elbow = strike.side == 0 ? LE : RE, wrist = strike.side == 0 ? LW : RW;
+                    Vector3 hand = Vector3.Lerp(_work[wrist], strike.at, strike.amount);
+                    Vector3 middle = Puppet.Bend(_work[shoulder], ref hand, Puppet.UpperArm, Puppet.Forearm, Vector3.down - Facing * 0.3f);
+                    _work[elbow] = Vector3.Lerp(_work[elbow], middle, strike.amount);
+                    _work[wrist] = hand;
+                }
                 Apply(i => _work[i], _work[BodySpace.Nose] + Vector3.up * 0.05f, _weight);
             }
             KeepFeetDown(body.Rise > 0.08f);
+            Tip();
             UpdateTint();
+        }
+
+        bool _tipped;
+
+        void Tip()
+        {
+            _tipped = Mathf.Abs(tip) > 0.01f;
+            if (!_tipped) return;
+            Vector3 heels = new Vector3(transform.position.x, offset.y + (pose != null ? floor : 0f), transform.position.z) - Facing * 0.1f;
+            transform.RotateAround(heels, Vector3.Cross(Vector3.up, Facing), -tip);
+            // A back is thicker than the line of the heels: lie on the floor, not in it.
+            transform.position += Vector3.up * (0.13f * Mathf.Sin(Mathf.Clamp(tip, 0f, 90f) * Mathf.Deg2Rad));
         }
 
         /// <summary>
@@ -245,13 +294,13 @@ namespace PokretArena.Arcade
         void KeepFeetDown(bool jumping)
         {
             float lowest = Mathf.Min(_footL.position.y, _footR.position.y);
-            float floor = offset.y + _footRest;
-            float want = floor - lowest;
+            float ground = offset.y + (pose != null ? floor : 0f) + _footRest;
+            float want = ground - lowest;
             if (jumping) want = Mathf.Max(0f, want);
             want = Mathf.Clamp(want, -0.25f, 0.4f);
             _lift = Mathf.Lerp(_lift, want, 1f - Mathf.Exp(-Time.deltaTime / 0.03f));
             transform.position += Vector3.up * _lift;
-            FloorGap = jumping && want <= 0f ? 0f : Mathf.Min(_footL.position.y, _footR.position.y) - floor;
+            FloorGap = jumping && want <= 0f ? 0f : Mathf.Min(_footL.position.y, _footR.position.y) - ground;
         }
 
         void Apply(System.Func<int, Vector3> J, Vector3 headAt, float weight)

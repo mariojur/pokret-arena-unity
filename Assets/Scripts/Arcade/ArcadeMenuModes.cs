@@ -207,7 +207,6 @@ namespace PokretArena.Arcade
             Look.PlacePill(edit, new Vector2(0f, 1f), new Vector2(left + 490f, -220f), new Vector2(260f, 74f));
             var remove = Look.Pill(_profileDetail, "OBRIŠI", Color.white, () => { Profiles.Remove(index0); _selected = 0; RefreshProfiles(); }, 22, Look.Icon("close"));
             Look.PlacePill(remove, new Vector2(0f, 1f), new Vector2(left + 760f, -220f), new Vector2(200f, 74f));
-            remove.gameObject.AddComponent<SlowPress>();
             remove.interactable = Profiles.Count > 2;
             var as1 = Look.Pill(_profileDetail, "IGRA KAO IGRAČ 1", Color.white, () => { Profiles.SetActive(0, index0); if (Profiles.ActiveIndex(1) == index0) Profiles.NextFor(1); RefreshProfiles(); }, 22);
             Look.PlacePill(as1, new Vector2(0f, 1f), new Vector2(left, -306f), new Vector2(330f, 70f));
@@ -545,7 +544,6 @@ namespace PokretArena.Arcade
             }
             var again = Look.Pill(area, "NOVI TURNIR", Color.white, () => { Session.Bracket.Clear(); RefreshTournament(); }, 26);
             Look.PlacePill(again, new Vector2(1f, 0f), new Vector2(-180f, 30f), new Vector2(300f, 90f));
-            again.gameObject.AddComponent<SlowPress>();
         }
 
         // ---------- Daily challenges ----------

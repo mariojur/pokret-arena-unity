@@ -19,6 +19,17 @@ namespace PokretArena.Arcade
         protected abstract string Title { get; }
         protected abstract string HowTo { get; }
         protected virtual float RoundSeconds => 60f;
+        /// <summary>False for matches that end by their own rules (tennis); the clock is then hidden.</summary>
+        protected virtual bool Timed => true;
+        /// <summary>False while the game stops the clock (a count after a knock-down).</summary>
+        protected virtual bool ClockRuns => true;
+        /// <summary>The seconds on the clock: of the whole round, or of the game's own part of it.</summary>
+        protected virtual float ClockShown => TimeLeft;
+        /// <summary>Seconds of the 3-2-1 left, for an entrance shot.</summary>
+        protected float CountdownLeft => _countdownLeft;
+        protected bool CountingDown => Current == Phase.Countdown;
+        /// <summary>A line about the rival for the start card; null for none.</summary>
+        protected virtual string RivalLine => null;
         protected virtual ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Beach);
         /// <summary>How the player is drawn: a painted figure, or only gloves for games seen through the player's eyes.</summary>
         protected virtual PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Character;
@@ -160,6 +171,8 @@ namespace PokretArena.Arcade
         protected virtual void OnAnyFrame(float dt) { }
         /// <summary>The big line and the small line of the results, split by '|'; null for the score and the best score.</summary>
         protected virtual string ResultText(bool record, int best) => null;
+        /// <summary>Hides the two score pills of a round for two, for games with their own.</summary>
+        protected void HidePlayerScores() { foreach (var pill in _playerScorePills) if (pill != null) pill.SetActive(false); }
         /// <summary>For games with their own score display.</summary>
         protected void ShowScorePanel(bool show) => _scorePanel.SetActive(show);
         protected Transform ScreenRoot => _canvas.transform;
@@ -242,7 +255,7 @@ namespace PokretArena.Arcade
             _pauseMenu = Look.PlaceGlass(pause, new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(1000f, 560f));
             var pauseTitle = Look.Text(_pauseMenu, "PAUZA", 80, Look.Teal);
             UiKit.Place(pauseTitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(900f, 100f));
-            var pauseHint = Look.Text(_pauseMenu, "Pokaži rukom na gumb i drži, ili stisni šaku.", 30, Look.Ink);
+            var pauseHint = Look.Text(_pauseMenu, "Pokaži otvorenom rukom na gumb i stisni šaku.", 30, Look.Ink);
             UiKit.Place(pauseHint.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -150f), new Vector2(900f, 50f));
             var resume = Look.Pill(_pauseMenu, "NASTAVI", Look.Green, Resume, 40, Look.Icon("play"));
             Look.PlacePill(resume, new Vector2(0.5f, 0f), new Vector2(0f, 210f), new Vector2(440f, 110f));
@@ -370,7 +383,7 @@ namespace PokretArena.Arcade
             foreach (var crown in FindObjectsByType<Crown>(FindObjectsSortMode.None)) Destroy(crown.gameObject);
             for (int p = 0; p < 2; p++)
                 if (AvatarOf(p) != null && AvatarOf(p).character != null) AvatarOf(p).character.tint = Color.clear;
-            if (_modeLine != null) _modeLine.text = ModeLine();
+            if (_modeLine != null) _modeLine.text = ModeLine() + (RivalLine != null && !Session.NeedsTwo ? $"  ·  {RivalLine}" : "");
             _readySince = Time.unscaledTime;
             _joined[0] = _joined[1] = false;
             _upFor[0] = _upFor[1] = 0f;
@@ -395,7 +408,8 @@ namespace PokretArena.Arcade
             _combos[0] = _combos[1] = 0;
             PlayerScores[0] = PlayerScores[1] = 0;
             BestCombo = 0;
-            RoundLength = RoundOverride ?? Session.RoundLength(RoundSeconds);
+            RoundLength = RoundOverride ?? (Timed ? Session.RoundLength(RoundSeconds) : 3600f);
+            _timer.transform.parent.gameObject.SetActive(Timed);
             TimeLeft = RoundLength;
             PlayTime = 0f;
             _leftPause = _menuPause = false;
@@ -514,8 +528,11 @@ namespace PokretArena.Arcade
                     if (HandsUpWanted) _needHandsDown = true;
                     if (HoldHandsUp(PauseHold, HandsUpIsAMove ? "Drži za pauzu…" : "Pauza…", 0.6f)) OpenPauseMenu();
                     if (Paused) break;
-                    PlayTime += dt;
-                    TimeLeft -= dt;
+                    if (ClockRuns)
+                    {
+                        PlayTime += dt;
+                        TimeLeft -= dt;
+                    }
                     Guard(() => OnPlay(dt), "OnPlay");
                     if (TimeLeft <= 0f) FinishRound();
                     RefreshHud();
@@ -636,10 +653,13 @@ namespace PokretArena.Arcade
             return left <= 0f;
         }
 
+        /// <summary>Clearly above the head: a guard beside the face or a racket held high must not pause the game.</summary>
+        static bool HighAbove(BodySpace body) => body.BothHandsUp && Mathf.Min(body.Hand(0).y, body.Hand(1).y) > body.Head.y + 0.22f;
+
         /// <summary>True once both hands have been held above the head for <paramref name="seconds"/>; shows a filling ring meanwhile.</summary>
         bool HoldHandsUp(float seconds, string label, float showAfter)
         {
-            bool up = Body.BothHandsUp || (Current == Phase.Play && PlayerCount > 1 && Body2.BothHandsUp);
+            bool up = Current == Phase.Play ? HighAbove(Body) || (PlayerCount > 1 && HighAbove(Body2)) : Body.BothHandsUp;
             if (!up) _needHandsDown = false;
             if (!up || _needHandsDown)
             {
@@ -795,8 +815,8 @@ namespace PokretArena.Arcade
         {
             _score.text = Score.ToString();
             for (int p = 0; p < 2; p++) if (_playerScoreTexts[p] != null) _playerScoreTexts[p].text = PlayerScores[p].ToString();
-            _timer.text = Mathf.CeilToInt(Mathf.Max(TimeLeft, 0f)).ToString();
-            _timer.color = TimeLeft < 10f ? Look.Orange : Color.white;
+            _timer.text = Mathf.CeilToInt(Mathf.Max(ClockShown, 0f)).ToString();
+            _timer.color = ClockShown < 10f ? Look.Orange : Color.white;
             _combo.text = PlayerCount < 2 && Combo > 1 ? $"NIZ x{Combo}" : "";
         }
 

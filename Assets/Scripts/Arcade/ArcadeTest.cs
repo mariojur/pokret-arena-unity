@@ -73,7 +73,7 @@ namespace PokretArena.Arcade
             }
             ArcadeGame.AutoStart = !twoPlayers;
             // Sprint runs three races (two heats and a final), each with its start: it needs longer.
-            float round = scene == "Sprint" ? 90f : scene == "Skok" ? 50f : scene == "Izbjegni" ? 100f : scene == "Lava" ? 60f : scene == "SkokVis" ? 60f : scene == "Prepone" ? 40f : scene == "Nogomet" ? 150f
+            float round = scene == "Boks" ? 76f : scene == "Tenis" ? 150f : scene == "Sprint" ? 90f : scene == "Skok" ? 50f : scene == "Izbjegni" ? 100f : scene == "Lava" ? 60f : scene == "SkokVis" ? 60f : scene == "Prepone" ? 40f : scene == "Nogomet" ? 150f
                 : scene == "Refleksi" ? 60f : scene == "Staza" ? 60f : scene == "Rijeka" ? 60f : scene == "Gadanje" ? 40f : scene == "StolniTenis" ? 40f : Round;
             ArcadeGame.RoundOverride = round;
             // A file with 0, 1 or 2 in it runs the test on that graphics level.
