@@ -58,9 +58,9 @@ namespace PokretArena.Arcade
             view.backgroundColor = new Color(0.05f, 0.055f, 0.08f);
             RenderSettings.skybox = null;
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.42f, 0.44f, 0.52f);
-            RenderSettings.ambientEquatorColor = new Color(0.34f, 0.33f, 0.36f);
-            RenderSettings.ambientGroundColor = new Color(0.2f, 0.19f, 0.2f);
+            RenderSettings.ambientSkyColor = new Color(0.27f, 0.29f, 0.35f);
+            RenderSettings.ambientEquatorColor = new Color(0.27f, 0.27f, 0.3f);
+            RenderSettings.ambientGroundColor = new Color(0.22f, 0.24f, 0.28f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = new Color(0.06f, 0.065f, 0.09f);
@@ -72,16 +72,16 @@ namespace PokretArena.Arcade
             key.transform.SetParent(transform, false);
             key.type = LightType.Directional;
             key.color = new Color(1f, 0.96f, 0.88f);
-            key.intensity = 1.6f;
+            key.intensity = 1.1f;
             key.shadows = LightShadows.Soft;
-            key.shadowStrength = 0.7f;
+            key.shadowStrength = 0.8f;
             key.transform.rotation = Quaternion.Euler(72f, -20f, 0f);
             RenderSettings.sun = key;
             var fill = new GameObject("Fill").AddComponent<Light>();
             fill.transform.SetParent(transform, false);
             fill.type = LightType.Directional;
             fill.color = new Color(0.7f, 0.8f, 1f);
-            fill.intensity = 0.45f;
+            fill.intensity = 0.55f;
             fill.shadows = LightShadows.None;
             fill.transform.rotation = Quaternion.Euler(25f, 150f, 0f);
             // Two spotlights on the ring canvas, for the bright pool of light under the truss.
@@ -91,7 +91,7 @@ namespace PokretArena.Arcade
                 spot.transform.SetParent(transform, false);
                 spot.type = LightType.Spot;
                 spot.color = new Color(1f, 0.93f, 0.82f);
-                spot.intensity = 9f;
+                spot.intensity = 60f;
                 spot.range = 14f;
                 spot.spotAngle = 60f;
                 spot.shadows = LightShadows.None;
@@ -116,23 +116,14 @@ namespace PokretArena.Arcade
 
         // ---------- The crowd ----------
 
-        static readonly Color[] Shirts =
-        {
-            new Color(0.85f, 0.2f, 0.2f), new Color(0.2f, 0.45f, 0.9f), new Color(0.95f, 0.95f, 0.95f),
-            new Color(0.15f, 0.15f, 0.18f), new Color(0.95f, 0.7f, 0.15f), new Color(0.2f, 0.65f, 0.45f),
-        };
-        static readonly Color[] Skins = { new Color(0.93f, 0.76f, 0.62f), new Color(0.72f, 0.52f, 0.38f), new Color(0.45f, 0.3f, 0.22f) };
-
         void Stands()
         {
             var random = new System.Random(11);
             var concrete = Outdoor.Paint(new Color(0.16f, 0.16f, 0.19f), 0.2f);
             var seat = Outdoor.Paint(new Color(0.2f, 0.08f, 0.1f), 0.35f);
-            // Per colour: the bodies and the heads of everyone in it, as one mesh each.
-            var bodies = new List<CombineInstance>[Shirts.Length];
-            var heads = new List<CombineInstance>[Skins.Length];
-            for (int i = 0; i < bodies.Length; i++) bodies[i] = new List<CombineInstance>();
-            for (int i = 0; i < heads.Length; i++) heads[i] = new List<CombineInstance>();
+            // Six groups, each one mesh that bounces on its own beat.
+            var crowds = new Crowd[6];
+            for (int i = 0; i < crowds.Length; i++) crowds[i] = new Crowd(20 + i);
             var seats = new List<CombineInstance>();
 
             // Three blocks of seats: left, right and behind the ring (none behind the camera).
@@ -155,15 +146,7 @@ namespace PokretArena.Arcade
                         seats.Add(new CombineInstance { mesh = Neon.Cube, transform = Matrix4x4.TRS(at + Vector3.up * 0.45f - facing * 0.22f, turn, new Vector3(0.48f, 0.45f, 0.06f)) });
                         // Most seats are taken.
                         if (random.NextDouble() < 0.18) continue;
-                        float height = 0.95f + (float)random.NextDouble() * 0.2f;
-                        Vector3 sit = at + Vector3.up * 0.25f + facing * 0.05f;
-                        int shirt = random.Next(Shirts.Length), skin = random.Next(Skins.Length);
-                        // A slim body with round shoulders, a neck and a head: a person, not a bottle.
-                        float body = height * 0.5f;
-                        bodies[shirt].Add(new CombineInstance { mesh = Neon.Cylinder, transform = Matrix4x4.TRS(sit + Vector3.up * body * 0.5f, turn, new Vector3(0.3f, body * 0.5f, 0.2f)) });
-                        bodies[shirt].Add(new CombineInstance { mesh = LowSphere, transform = Matrix4x4.TRS(sit + Vector3.up * body, turn, new Vector3(0.42f, 0.16f, 0.22f)) });
-                        heads[skin].Add(new CombineInstance { mesh = Neon.Cylinder, transform = Matrix4x4.TRS(sit + Vector3.up * (body + 0.08f), turn, new Vector3(0.08f, 0.05f, 0.08f)) });
-                        heads[skin].Add(new CombineInstance { mesh = LowSphere, transform = Matrix4x4.TRS(sit + Vector3.up * (body + 0.2f), turn, new Vector3(0.18f, 0.22f, 0.2f)) });
+                        crowds[random.Next(crowds.Length)].Add(at + Vector3.up * 0.27f + facing * 0.03f, turn, row > 3 || GraphicsLevel.Level == 0);
                     }
                 }
             }
@@ -171,12 +154,15 @@ namespace PokretArena.Arcade
             Block(new Vector3(6.5f, 0.1f, 8.8f), Vector3.back, Vector3.right * 1.05f, 18, 7);
             Block(new Vector3(6f, 0.1f, 8.5f), Vector3.left, Vector3.forward * 1.05f, 20, 7);
 
-            Group("Seats", seats, seat, false);
-            for (int i = 0; i < bodies.Length; i++) Group("Crowd", bodies[i], Outdoor.Paint(Shirts[i], 0.25f), true);
-            for (int i = 0; i < heads.Length; i++) Group("Heads", heads[i], Outdoor.Paint(Skins[i], 0.3f), true, i);
+            Group("Seats", seats, seat);
+            for (int i = 0; i < crowds.Length; i++)
+            {
+                _groups.Add(crowds[i].Make(transform));
+                _phase.Add(i * 0.9f);
+            }
         }
 
-        void Group(string name, List<CombineInstance> parts, Material material, bool bounce, int headOf = -1)
+        void Group(string name, List<CombineInstance> parts, Material material)
         {
             if (parts.Count == 0) return;
             var mesh = new Mesh { name = name, indexFormat = IndexFormat.UInt32 };
@@ -188,45 +174,6 @@ namespace PokretArena.Arcade
             var renderer = group.gameObject.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
-            if (!bounce) return;
-            _groups.Add(group);
-            // Heads bounce with their bodies' groups only roughly; nobody looks close enough to tell.
-            _phase.Add(headOf >= 0 ? headOf * 1.3f : _groups.Count * 0.9f);
-        }
-
-        static Mesh _lowSphere;
-
-        /// <summary>A small round mesh (8 x 6), enough for a head in the crowd.</summary>
-        static Mesh LowSphere => _lowSphere != null ? _lowSphere : _lowSphere = MakeLowSphere(8, 6);
-
-        static Mesh MakeLowSphere(int around, int up)
-        {
-            var vertices = new List<Vector3>();
-            var normals = new List<Vector3>();
-            var triangles = new List<int>();
-            for (int j = 0; j <= up; j++)
-            {
-                float v = Mathf.PI * j / up;
-                for (int i = 0; i <= around; i++)
-                {
-                    float u = Mathf.PI * 2f * i / around;
-                    var n = new Vector3(Mathf.Sin(v) * Mathf.Cos(u), Mathf.Cos(v), Mathf.Sin(v) * Mathf.Sin(u));
-                    vertices.Add(n * 0.5f);
-                    normals.Add(n);
-                }
-            }
-            for (int j = 0; j < up; j++)
-                for (int i = 0; i < around; i++)
-                {
-                    int a = j * (around + 1) + i, b = a + around + 1;
-                    triangles.AddRange(new[] { a, a + 1, b, a + 1, b + 1, b });
-                }
-            var mesh = new Mesh { name = "Low Sphere" };
-            mesh.SetVertices(vertices);
-            mesh.SetNormals(normals);
-            mesh.SetTriangles(triangles, 0);
-            mesh.RecalculateBounds();
-            return mesh;
         }
 
         // ---------- Lights over the ring and banners ----------
@@ -277,7 +224,7 @@ namespace PokretArena.Arcade
         }
 
         /// <summary>Text on a banner (a quad facing -z, towards the camera).</summary>
-        static void Label(Transform banner, string text, Font font, float size, Color color)
+        internal static void Label(Transform banner, string text, Font font, float size, Color color)
         {
             var go = new GameObject("Text");
             go.transform.SetParent(banner, false);

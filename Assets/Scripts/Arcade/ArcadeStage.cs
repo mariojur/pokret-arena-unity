@@ -36,7 +36,7 @@ namespace PokretArena.Arcade
             View.clearFlags = CameraClearFlags.SolidColor;
             View.fieldOfView = 52f;
             View.nearClipPlane = 0.05f;
-            View.farClipPlane = 120f;
+            View.farClipPlane = 900f;
             View.transform.position = new Vector3(0f, 1.45f, -3.3f);
             View.transform.rotation = Quaternion.LookRotation(new Vector3(0f, 1.25f, 1f) - View.transform.position);
             var data = View.GetUniversalAdditionalCameraData();
@@ -55,14 +55,14 @@ namespace PokretArena.Arcade
             volume.isGlobal = true;
             volume.priority = 10f;
             var profile = ScriptableObject.CreateInstance<VolumeProfile>();
-            profile.Add<Tonemapping>(true).mode.Override(TonemappingMode.Neutral);
+            profile.Add<Tonemapping>(true).mode.Override(TonemappingMode.ACES);
             var vignette = profile.Add<Vignette>(true);
             vignette.intensity.Override(0.16f);
             vignette.smoothness.Override(0.5f);
             var colour = profile.Add<ColorAdjustments>(true);
-            colour.saturation.Override(6f);
-            colour.contrast.Override(8f);
-            colour.postExposure.Override(0.1f);
+            colour.saturation.Override(4f);
+            colour.contrast.Override(4f);
+            colour.postExposure.Override(0.3f);
             var white = profile.Add<WhiteBalance>(true);
             white.temperature.Override(3f);
             volume.sharedProfile = profile;

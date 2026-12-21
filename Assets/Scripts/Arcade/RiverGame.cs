@@ -63,24 +63,24 @@ namespace PokretArena.Arcade
         protected override void Build()
         {
             _world = Stage.transform;
-            _waterMaterial = Outdoor.Glass(new Color(0.2f, 0.55f, 0.7f), 0.85f, 0.85f);
-            _rock = Outdoor.Paint(new Color(0.45f, 0.44f, 0.42f), 0.2f);
+            _waterMaterial = Scenery.Water(new Color(0.13f, 0.3f, 0.27f), new Color(0.05f, 0.2f, 0.2f), new Vector2(0f, 60f), new Vector2(0.03f, 0.6f), 0.42f, 0.05f);
+            _rock = Scenery.StoneMaterial;
             _wood = Outdoor.Paint(new Color(0.5f, 0.34f, 0.2f), 0.25f);
             _star = Outdoor.Paint(new Color(1f, 0.82f, 0.2f), 0.7f, true);
             _buoy = Outdoor.Paint(new Color(0.95f, 0.35f, 0.25f), 0.5f);
             // The river: water strips following the bends between grassy banks.
-            var bank = Outdoor.Paint(new Color(0.38f, 0.62f, 0.3f), 0.1f);
             var mud = Outdoor.Paint(new Color(0.55f, 0.45f, 0.32f), 0.1f);
             _water = new GameObject("River").transform;
             _water.SetParent(_world, false);
-            for (float z = -10f; z < Length + 30f; z += 6f)
+            float half = Width * 0.5f, end = Length + 30f;
+            Outdoor.Solid("Water", Scenery.Ribbon(Bend, -10f, end, 1.5f, -half - 0.15f, half + 0.15f, 0.03f, 0.03f), _waterMaterial, _water, Vector3.zero, Vector3.one, null, false);
+            Outdoor.Solid("Bank", Scenery.Ribbon(Bend, -10f, end, 0.75f, -half - 0.9f, -half, 0.16f, 0.02f), mud, _water, Vector3.zero, Vector3.one, null, false);
+            Outdoor.Solid("Bank", Scenery.Ribbon(Bend, -10f, end, 0.75f, half, half + 0.9f, 0.02f, 0.16f), mud, _water, Vector3.zero, Vector3.one, null, false);
+            for (int i = 0; i < 90; i++)
             {
-                float x = Bend(z + 3f);
-                Outdoor.Solid("Water", Neon.Cube, _waterMaterial, _water, new Vector3(x, 0.02f, z + 3f), new Vector3(Width, 0.04f, 6.4f), null, false);
-                foreach (float side in new[] { -1f, 1f })
-                {
-                    Outdoor.Solid("Bank", Neon.Cube, mud, _water, new Vector3(x + side * (Width * 0.5f + 0.3f), 0.05f, z + 3f), new Vector3(0.6f, 0.3f, 6.4f), null, false);
-                }
+                // Stones along the edge of the water.
+                float z = i * end / 90f + Random.Range(0f, 2f), side = i % 2 == 0 ? -1f : 1f, size = Random.Range(0.25f, 0.75f);
+                Outdoor.Solid("Stone", Scenery.Stone(i), _rock, _water, new Vector3(Bend(z) + side * (half + Random.Range(0.25f, 0.8f)), 0.06f, z), Vector3.one * size, Quaternion.Euler(0f, i * 77f, 0f), false);
             }
             for (int p = 0; p < 2; p++)
             {
@@ -128,7 +128,7 @@ namespace PokretArena.Arcade
             {
                 case Kind.Rock:
                     thing.radius = 0.55f;
-                    Outdoor.Solid("Rock", Neon.Sphere, _rock, thing.t, new Vector3(0f, 0.1f, 0f), new Vector3(1f, 0.7f, 0.9f), Quaternion.Euler(0f, Random.Range(0f, 360f), 10f));
+                    Outdoor.Solid("Rock", Scenery.Stone(_things.Count), _rock, thing.t, new Vector3(0f, 0.1f, 0f), new Vector3(1.25f, 0.95f, 1.15f), Quaternion.Euler(0f, Random.Range(0f, 360f), 10f));
                     break;
                 case Kind.Log:
                     thing.radius = 0.5f;
@@ -250,7 +250,8 @@ namespace PokretArena.Arcade
                     AddScore(p, -20, at, Look.Coral, thing.kind == Kind.Rock ? "STIJENA! -20" : "BALVAN! -20");
                     ArcadeSfx.Play(ArcadeSfx.Thud, 0.9f, 0.8f);
                     Shake(0.05f);
-                    Sparks.Burst(thing.t.position + Vector3.up * 0.2f, new Color(0.8f, 0.9f, 1f), 30, 2.5f, 0.05f);
+                    Sparks.Drops(thing.t.position + Vector3.up * 0.15f, new Color(0.75f, 0.85f, 0.88f), 60, 3.6f, 0.05f);
+                    Sparks.Dust(thing.t.position + Vector3.up * 0.1f, new Color(0.88f, 0.93f, 0.94f), 1.1f);
                 }
                 FileLog.Write($"[River] P{p + 1} {thing.kind} at {thing.at.z:0} m, raft x {r.x:0.00} vs {thing.at.x:0.00}, steer {r.steer:0.00}");
             }
@@ -277,6 +278,8 @@ namespace PokretArena.Arcade
             // The world moves under the rafts and also sideways, so the river stays in the middle of the picture.
             float bend = Bend(_follow + 3f);
             _world.position = new Vector3(-bend, 0f, -_follow);
+            // The waves move along with the river, not with the camera.
+            if (_waterMaterial.HasProperty("_Offset")) _waterMaterial.SetVector("_Offset", new Vector4(-bend, -_follow, 0f, 0f));
             for (int p = 0; p < PlayerCount; p++)
             {
                 var r = _rafts[p];

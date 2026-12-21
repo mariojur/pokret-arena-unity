@@ -83,19 +83,13 @@ namespace PokretArena.EditorTools
             var library = AssetDatabase.LoadAllAssetsAtPath(LookTestSetup.Models + "/Animations/UAL1_Standard.fbx").OfType<AnimationClip>().ToDictionary(clip => clip.name);
             var root = new GameObject("Menu People").transform;
 
-            var female = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Female_FullBody.fbx");
-            var dancer = LookTestSetup.BuildPlayer("Menu Dancer", female, "Female", "T_Superhero_Female_Light_BaseColor", "Hair_Buns", new Color(0.35f, 0.2f, 0.1f), "None",
-                new Color(0.12f, 0.42f, 0.36f), Color.white, new Color(0.95f, 0.45f, 0.3f));
-            Shirt(dancer, new Color(1f, 0.55f, 0.35f));
+            var dancer = Person("Menu Dancer", true, 0, 3, 2, 1, 0, 2);
             dancer.runtimeAnimatorController = LookTestSetup.BuildController("MenuDancer", new Dictionary<string, AnimationClip> { ["Dance"] = library["Dance_Loop"] });
             dancer.transform.SetParent(root, false);
             dancer.transform.localPosition = new Vector3(-4.5f, 0f, 2.6f);
             dancer.transform.localRotation = Quaternion.Euler(0f, -25f, 0f);
 
-            var male = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Male_FullBody.fbx");
-            var boxer = LookTestSetup.BuildPlayer("Menu Boxer", male, "MaleDark", "T_Superhero_Male_Dark", "Hair_Buzzed", new Color(0.07f, 0.05f, 0.04f), "None",
-                new Color(0.15f, 0.2f, 0.3f), Color.white, new Color(0.2f, 0.7f, 0.55f));
-            Shirt(boxer, new Color(0.2f, 0.65f, 0.55f));
+            var boxer = Person("Menu Boxer", false, 4, 1, 0, 0, 2, 0);
             // Jab, cross, a moment of rest, and again.
             var controller = LookTestSetup.BuildController("MenuBoxer", new Dictionary<string, AnimationClip>
             {
@@ -121,14 +115,23 @@ namespace PokretArena.EditorTools
             boxer.transform.localRotation = Quaternion.Euler(0f, 25f, 0f);
         }
 
-        /// <summary>A plain coloured shirt instead of the football jersey picture.</summary>
         /// <summary>
-        /// The real 3D players the pose moves (<see cref="PoseCharacter"/>): dressed Quaternius characters standing
+        /// The real 3D players the pose moves (<see cref="PoseCharacter"/>): realistic people (<see cref="HumanBuilder"/>) standing
         /// in an idle loop, named "Player Character" and "Player Character 2"; the game takes them over.
         /// </summary>
         static AnimatorController _idle;
 
-        static readonly string[] HairFiles = { "Hair_Buzzed", "Hair_SimpleParted", "Hair_Buns", "Hair_Beard" };
+        /// <summary>A realistic person in the scene. With a look given they put it on themselves; a player gets theirs from the profile.</summary>
+        static Animator Person(string name, bool female, int skin = -1, int hair = 0, int hairColor = 0, int shirt = 0, int shorts = 0, int shoes = 0)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Models/People/{(female ? "Female" : "Male")}.prefab");
+            var person = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            person.name = name;
+            var look = person.GetComponent<PersonSkins>();
+            look.dressed = skin >= 0;
+            (look.skin, look.hair, look.hairColor, look.shirt, look.shorts, look.shoes) = (Mathf.Max(0, skin), hair, hairColor, shirt, shorts, shoes);
+            return person.GetComponent<Animator>();
+        }
 
         /// <summary>
         /// Per player two bodies, a man and a woman ("Player Character" and "Player Character Alt"; player 2's main one
@@ -138,35 +141,17 @@ namespace PokretArena.EditorTools
         static void PlayerCharacters(int count, Vector3 origin = default)
         {
             var library = AssetDatabase.LoadAllAssetsAtPath(LookTestSetup.Models + "/Animations/UAL1_Standard.fbx").OfType<AnimationClip>().ToDictionary(clip => clip.name);
-            var maleModel = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Male_FullBody.fbx");
-            var femaleModel = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Female_FullBody.fbx");
             for (int i = 0; i < count; i++)
                 foreach (bool alternative in new[] { false, true })
                 {
                     bool female = (i == 1) != alternative;
                     string name = (i == 0 ? "Player Character" : "Player Character 2") + (alternative ? " Alt" : "");
-                    string hair = female ? "Hair_Buns" : "Hair_Buzzed";
-                    var person = female
-                        ? LookTestSetup.BuildPlayer(name, femaleModel, "Female", "T_Superhero_Female_Light_BaseColor", hair, new Color(0.35f, 0.2f, 0.1f), "None",
-                            new Color(0.15f, 0.2f, 0.3f), Color.white, new Color(0.95f, 0.95f, 0.95f), "Kit Female")
-                        : LookTestSetup.BuildPlayer(name, maleModel, "Male", "T_Superhero_Male_Ligh", hair, new Color(0.3f, 0.2f, 0.12f), "None",
-                            new Color(0.15f, 0.2f, 0.3f), Color.white, new Color(0.95f, 0.95f, 0.95f), "Kit Male");
-                    AllHair(person.gameObject, name, hair);
-                    Shirt(person, i == 0 ? new Color(0.25f, 0.6f, 0.95f) : new Color(1f, 0.5f, 0.4f));
+                    var person = Person(name, female);
                     // One controller for all: building it again would delete the one the characters before hold.
                     if (_idle == null) _idle = LookTestSetup.BuildController("PlayerIdle", new Dictionary<string, AnimationClip> { ["Idle"] = library["Idle_Loop"] });
                     person.runtimeAnimatorController = _idle;
                     person.transform.position = origin + new Vector3(i * 3f + (alternative ? 1.5f : 0f), 0f, alternative ? -30f : 0f);
                 }
-        }
-
-        /// <summary>Adds the hair styles the character does not have yet; all are named "Hair:file" and switched by the profile.</summary>
-        static void AllHair(GameObject person, string name, string first)
-        {
-            var current = person.GetComponentsInChildren<SkinnedMeshRenderer>().First(r => r.sharedMaterial != null && r.sharedMaterial.name == "Hair " + name && r.name != "Eyebrows");
-            current.name = "Hair:" + first;
-            foreach (string file in HairFiles)
-                if (file != first) KitBuilder.AddHair(person, $"{LookTestSetup.Models}/Hair/{file}.fbx", current.sharedMaterial).name = "Hair:" + file;
         }
 
         /// <summary>
@@ -176,8 +161,6 @@ namespace PokretArena.EditorTools
         static void Opponents(string scene)
         {
             var library = AssetDatabase.LoadAllAssetsAtPath(LookTestSetup.Models + "/Animations/UAL1_Standard.fbx").OfType<AnimationClip>().ToDictionary(clip => clip.name);
-            var male = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Male_FullBody.fbx");
-            var female = AssetDatabase.LoadAssetAtPath<GameObject>(LookTestSetup.Models + "/Characters/Superhero_Female_FullBody.fbx");
             string Clip(params string[] names) { foreach (var n in names) if (library.ContainsKey(n)) return n; return "Idle_Loop"; }
             var clips = scene switch
             {
@@ -192,28 +175,13 @@ namespace PokretArena.EditorTools
             for (int i = 0; i < clips.Length; i++)
             {
                 bool woman = i % 2 == (scene is "Odbojka" or "Ritam" or "Tenis" ? 0 : 1);
-                var person = woman
-                    ? LookTestSetup.BuildPlayer($"{scene} Opponent {i + 1}", female, "Female", "T_Superhero_Female_Light_BaseColor", "Hair_Buns", new Color(0.1f, 0.07f, 0.05f), "None",
-                        new Color(0.2f, 0.2f, 0.25f), Color.white, new Color(0.95f, 0.45f, 0.3f), "Kit Female")
-                    : LookTestSetup.BuildPlayer($"{scene} Opponent {i + 1}", male, "MaleDark", "T_Superhero_Male_Dark", "Hair_Buzzed", new Color(0.07f, 0.05f, 0.04f), "None",
-                        new Color(0.2f, 0.2f, 0.25f), Color.white, new Color(0.95f, 0.45f, 0.3f), "Kit Male");
-                Shirt(person, scene == "Sprint" ? new Color(0.95f, 0.75f, 0.2f) : new Color(0.95f, 0.45f, 0.3f));
+                // Not all alike: skin, hair and its colour go round; the shirt says which side they are on.
+                int look = i + scene.Length;
+                var person = Person("Opponent " + (i + 1), woman, new[] { 1, 4, 0, 3, 2 }[look % 5], woman ? 3 + look % 3 : 1 + look % 2, new[] { 1, 0, 3, 0, 2 }[look % 5],
+                    scene == "Sprint" ? 5 : 1, 4, look % 3);
                 person.runtimeAnimatorController = LookTestSetup.BuildController($"{scene}Opponent{i}", new Dictionary<string, AnimationClip> { ["Move"] = library[clips[i]] });
-                person.name = "Opponent " + (i + 1);
                 person.transform.position = new Vector3(-3f - i * 2f, 0f, 8f);
             }
-        }
-
-        static void Shirt(Animator person, Color color)
-        {
-            foreach (var part in person.GetComponentsInChildren<SkinnedMeshRenderer>())
-                if (part.name == "Jersey")
-                {
-                    var material = part.sharedMaterial;
-                    material.SetTexture("_BaseMap", null);
-                    material.SetColor("_BaseColor", color);
-                    EditorUtility.SetDirty(material);
-                }
         }
 
         static void MakeMaterials()
@@ -294,6 +262,9 @@ namespace PokretArena.EditorTools
         [MenuItem("Pokret Arena/Test: arkada Boks (simulirani igrač)")]
         static void TestBox() => StartTest("Boks");
 
+        [MenuItem("Pokret Arena/Test: arkada BoksMiran (simulirani igrač)")]
+        static void TestBoxIdle() => StartTest("Boks", false, true);
+
         [MenuItem("Pokret Arena/Test: arkada Zid (simulirani igrač)")]
         static void TestWall() => StartTest("Zid");
 
@@ -314,6 +285,9 @@ namespace PokretArena.EditorTools
 
         [MenuItem("Pokret Arena/Test: arkada Sprint (simulirani igrač)")]
         static void TestSprint() => StartTest("Sprint");
+
+        [MenuItem("Pokret Arena/Test: arkada SprintMiran (simulirani igrač)")]
+        static void TestSprintIdle() => StartTest("Sprint", false, true);
 
         [MenuItem("Pokret Arena/Test: arkada Skok (simulirani igrač)")]
         static void TestJump() => StartTest("Skok");

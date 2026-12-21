@@ -70,15 +70,28 @@ namespace PokretArena.Arcade
             {
                 var hand = new GameObject(side == 0 ? "Left Hand" : "Right Hand").transform;
                 hand.SetParent(transform, false);
-                // A short wrist with a sweatband; the camera is behind the player, so a whole forearm would float.
+                hand.localScale = Vector3.one * 1.45f; // a little larger than life, so they read well on the TV
+                _hands[side] = hand;
+                // A real hand with a sweatband round the wrist; the camera is behind the player, so a whole forearm would float.
+                bool holds = (gear == Gear.Racket || gear == Gear.Paddle) && side == 1;
+                var profile = Profiles.Active(source != null && source == BodySpace.Second ? 1 : 0);
+                if (gear != Gear.Gloves && RealHands.Make(hand, side, holds, profile) != null)
+                {
+                    Part("Band", Neon.Cylinder, Outdoor.Paint(shirtColor, 0.2f), hand, new Vector3(0f, -0.065f, 0f), new Vector3(0.078f, 0.028f, 0.068f));
+                    if (holds)
+                    {
+                        Racket(hand);
+                        // In the palm, under the curled fingers.
+                        _racket.localPosition += new Vector3(0f, 0.03f, 0.036f);
+                    }
+                    continue;
+                }
                 Part("Wrist", Neon.Capsule, Skin, hand, new Vector3(0f, -0.05f, 0f), new Vector3(0.058f, 0.05f, 0.052f));
                 if (gear != Gear.Gloves)
                     Part("Band", Neon.Cylinder, Outdoor.Paint(shirtColor, 0.2f), hand, new Vector3(0f, -0.07f, 0f), new Vector3(0.068f, 0.025f, 0.062f));
                 if (gear == Gear.Gloves) Glove(hand, side);
-                else if ((gear == Gear.Racket || gear == Gear.Paddle) && side == 1) Fist(hand, side, true);
+                else if (holds) Fist(hand);
                 else OpenHand(hand, side);
-                hand.localScale = Vector3.one * 1.45f; // a little larger than life, so they read well on the TV
-                _hands[side] = hand;
             }
         }
 
@@ -112,12 +125,16 @@ namespace PokretArena.Arcade
         }
 
         /// <summary>A closed fist around a racket handle.</summary>
-        void Fist(Transform hand, int side, bool racket)
+        void Fist(Transform hand)
         {
             Part("Fist", Neon.Sphere, Skin, hand, new Vector3(0f, 0.04f, 0f), new Vector3(0.09f, 0.1f, 0.075f));
             for (int f = 0; f < 4; f++)
                 Part("Knuckle", Neon.Capsule, Skin, hand, new Vector3(0f, 0.012f + f * 0.02f, -0.035f), new Vector3(0.085f, 0.012f, 0.022f), Quaternion.Euler(0f, 0f, 90f));
-            if (!racket) return;
+            Racket(hand);
+        }
+
+        void Racket(Transform hand)
+        {
             if (gear == Gear.Paddle)
             {
                 // A table tennis bat: a wooden handle and a round blade with red and black rubber.

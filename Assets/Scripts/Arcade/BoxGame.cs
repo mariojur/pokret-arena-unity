@@ -292,7 +292,7 @@ namespace PokretArena.Arcade
         {
             var ring = new GameObject("Ring").transform;
             ring.SetParent(transform, false);
-            Outdoor.Solid("Mat", Neon.Cube, Outdoor.Paint(new Color(0.2f, 0.45f, 0.8f), 0.2f), ring, new Vector3(0f, 0.05f, 2.2f), new Vector3(7f, 0.1f, 7f), null, false);
+            Outdoor.Solid("Mat", Neon.Cube, Outdoor.Painted(CanvasTexture(), Color.white, 0.12f), ring, new Vector3(0f, 0.05f, 2.2f), new Vector3(7f, 0.1f, 7f), null, false);
             Outdoor.Solid("Apron", Neon.Cube, Outdoor.Paint(Color.white, 0.2f), ring, new Vector3(0f, 0.02f, 2.2f), new Vector3(7.6f, 0.04f, 7.6f), null, false);
             var corners = new[] { new Vector3(-3.4f, 0f, -1.3f), new Vector3(3.4f, 0f, -1.3f), new Vector3(-3.4f, 0f, 5.7f), new Vector3(3.4f, 0f, 5.7f) };
             var red = Outdoor.Paint(new Color(0.9f, 0.2f, 0.2f), 0.4f);
@@ -302,17 +302,43 @@ namespace PokretArena.Arcade
                 Outdoor.Solid("Post", Neon.Cylinder, Outdoor.Paint(new Color(0.85f, 0.87f, 0.9f), 0.6f), ring, corners[i] + Vector3.up * 0.8f, new Vector3(0.12f, 0.8f, 0.12f));
                 Outdoor.Solid("Corner Pad", Neon.Cube, i % 3 == 0 ? red : blue, ring, corners[i] + Vector3.up * 1.0f, new Vector3(0.22f, 1.2f, 0.22f));
             }
-            var rope = Outdoor.Paint(Color.white, 0.5f);
+            var ropes = new[] { Outdoor.Paint(new Color(0.62f, 0.08f, 0.08f), 0.4f), Outdoor.Paint(new Color(0.8f, 0.8f, 0.78f), 0.4f), Outdoor.Paint(new Color(0.08f, 0.16f, 0.42f), 0.4f) };
+            var steel = Outdoor.Paint(new Color(0.55f, 0.57f, 0.6f), 0.7f);
             foreach (float height in new[] { 0.55f, 0.95f, 1.35f })
                 for (int i = 0; i < 4; i++)
                 {
                     // Ropes on the far side and the two sides; none in front of the camera.
                     if (i == 0) continue;
                     Vector3 a = corners[i == 1 ? 0 : i == 2 ? 1 : 2], b = corners[i == 1 ? 2 : i == 2 ? 3 : 3];
-                    Vector3 mid = (a + b) * 0.5f + Vector3.up * height;
-                    Vector3 d = b - a;
-                    Outdoor.Solid("Rope", Neon.Cylinder, rope, ring, mid, new Vector3(0.04f, d.magnitude * 0.5f, 0.04f), Quaternion.FromToRotation(Vector3.up, d.normalized), false);
+                    var rope = ropes[height < 0.6f ? 2 : height < 1f ? 1 : 0];
+                    // A rope sags a little between the posts: eight short pieces, and a steel turnbuckle at each end.
+                    const int pieces = 8;
+                    Vector3 On(float t) => Vector3.Lerp(a, b, t) + Vector3.up * (height - Mathf.Sin(t * Mathf.PI) * 0.035f);
+                    for (int k = 0; k < pieces; k++)
+                    {
+                        Vector3 from = On(k / (float)pieces), to = On((k + 1f) / pieces), d = to - from;
+                        Outdoor.Solid("Rope", Neon.Cylinder, rope, ring, (from + to) * 0.5f, new Vector3(0.045f, d.magnitude * 0.505f, 0.045f), Quaternion.FromToRotation(Vector3.up, d.normalized), false);
+                    }
+                    foreach (float t in new[] { 0.03f, 0.97f })
+                        Outdoor.Solid("Turnbuckle", Neon.Cylinder, steel, ring, On(t), new Vector3(0.06f, 0.09f, 0.06f), Quaternion.FromToRotation(Vector3.up, (b - a).normalized), false);
                 }
+        }
+
+        /// <summary>A worn blue-grey canvas: weave, scuffs, darker seams and our own name in the middle ring.</summary>
+        static Texture2D CanvasTexture()
+        {
+            return Scenery.Texture("Canvas", 1024, 1024, (u, v) =>
+            {
+                float wear = Mathf.PerlinNoise(u * 5f + 3f, v * 5f) * 0.6f + Mathf.PerlinNoise(u * 19f, v * 17f + 9f) * 0.4f;
+                float weave = Mathf.PerlinNoise(u * 420f, v * 420f);
+                float scuff = Mathf.PerlinNoise(u * 60f + v * 25f, v * 6f + 40f);
+                Color c = Color.Lerp(new Color(0.2f, 0.3f, 0.42f), new Color(0.32f, 0.42f, 0.53f), wear) * Mathf.Lerp(0.88f, 1.08f, weave);
+                if (scuff > 0.72f) c = Color.Lerp(c, new Color(0.17f, 0.2f, 0.25f), (scuff - 0.72f) * 2.5f);
+                float r = Vector2.Distance(new Vector2(u, v), new Vector2(0.5f, 0.5f));
+                if (Mathf.Abs(r - 0.24f) < 0.008f || Mathf.Abs(r - 0.265f) < 0.002f) c = Color.Lerp(c, new Color(0.8f, 0.8f, 0.78f), 0.6f + wear * 0.3f);
+                if (Mathf.Abs(u - 0.33f) < 0.0012f || Mathf.Abs(u - 0.67f) < 0.0012f) c *= 0.7f;
+                return c;
+            });
         }
 
         /// <summary>A see-through coral figure that bobs, follows the player a little and throws the pads.</summary>

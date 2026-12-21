@@ -1,0 +1,63 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &5322261415944627953
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 7613783289286736867}
+  - component: {fileID: 5228607955990715125}
+  m_Layer: 0
+  m_Name: Hands
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &7613783289286736867
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5322261415944627953}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &5228607955990715125
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5322261415944627953}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 46e09171b0662a74980e38ec649b9c1a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PokretArena.Arcade.RealHands
+  open:
+  - {fileID: 4300000, guid: 8280eced0214dbf4989840d99f3326a1, type: 2}
+  - {fileID: 4300000, guid: f5e7149dafae4984d9bacd6680365f7b, type: 2}
+  - {fileID: 4300000, guid: 08d321d6367bb774aba5ae6f45802280, type: 2}
+  - {fileID: 4300000, guid: 6ba8314f1c00387439324500ec801582, type: 2}
+  fist:
+  - {fileID: 4300000, guid: 043657336492ce440b5cfff676452f40, type: 2}
+  - {fileID: 4300000, guid: 1ed5b4f2a1c9da543820f549146f4b14, type: 2}
+  - {fileID: 4300000, guid: 43770ca9de965464287d0767363f5467, type: 2}
+  - {fileID: 4300000, guid: 2ab28572cb827f041820c3316036fa03, type: 2}
+  light:
+  - {fileID: 2800000, guid: 086b94d8b7542ca44ab14e00fd7242f3, type: 3}
+  - {fileID: 2800000, guid: 022715f309190de4ca392b88ebe87d8f, type: 3}
+  dark:
+  - {fileID: 2800000, guid: 50498f802c83ac140a68db1051937852, type: 3}
+  - {fileID: 2800000, guid: 87b3ab811d2274f4dbe7d9306076ebb1, type: 3}
+  skin: {fileID: 2100000, guid: 0c160e6e0a1c0d94b9671f1865308f8a, type: 2}

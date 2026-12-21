@@ -400,7 +400,7 @@ namespace PokretArena.Arcade
             _flight = Flight.Down;
             _time = 0f;
             _marker.gameObject.SetActive(false);
-            Sparks.Burst(new Vector3(_ball.position.x, 0.1f, _ball.position.z), new Color(0.95f, 0.85f, 0.6f), 30, 2f, 0.06f);
+            Sparks.Dust(new Vector3(_ball.position.x, 0.08f, _ball.position.z), new Color(0.76f, 0.63f, 0.43f));
             if (ours)
             {
                 Ours++;

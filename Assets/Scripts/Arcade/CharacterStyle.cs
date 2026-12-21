@@ -32,11 +32,11 @@ namespace PokretArena.Arcade
         public static readonly (string name, string[] parts, int level)[] Hairs =
         {
             ("BEZ KOSE", new string[0], 2),
-            ("KRATKA", new[] { "Hair_Buzzed" }, 1),
-            ("RAZDJELJAK", new[] { "Hair_SimpleParted" }, 1),
-            ("PUNĐE", new[] { "Hair_Buns" }, 1),
-            ("KRATKA I BRADA", new[] { "Hair_Buzzed", "Hair_Beard" }, 3),
-            ("RAZDJELJAK I BRADA", new[] { "Hair_SimpleParted", "Hair_Beard" }, 4),
+            ("KRATKA", new[] { "short04" }, 1),
+            ("GUSTA KRATKA", new[] { "short02" }, 1),
+            ("REP", new[] { "ponytail01" }, 1),
+            ("PAŽ", new[] { "bob01" }, 3),
+            ("AFRO", new[] { "afro01" }, 4),
         };
 
         public static readonly Option[] HairColors =
@@ -85,6 +85,13 @@ namespace PokretArena.Arcade
             ("ZNOJNICA I NARUKVICE", 6),
         };
 
+        /// <summary>From this skin tone on, the realistic people wear the picture of dark skin.</summary>
+        public const int FirstDarkSkin = 3;
+
+        /// <summary>The colour over the skin picture; the dark picture is only lightened a little for the brown tone.</summary>
+        public static Color SkinTint(int tone) => tone < FirstDarkSkin ? Skins[Mathf.Max(0, tone)].color
+            : tone == FirstDarkSkin ? new Color(1.5f, 1.62f, 1.6f) : new Color(1.05f, 1.05f, 1.05f);
+
         public static bool Open(int level, Profiles.Profile profile) => profile.Level >= level;
 
         static MaterialPropertyBlock _block;
@@ -122,6 +129,9 @@ namespace PokretArena.Arcade
             if (character == null || profile == null) return;
             var hairParts = Hairs[Mathf.Clamp(profile.hair, 0, Hairs.Length - 1)].parts;
             Color skin = Skins[Mathf.Clamp(profile.skin, 0, Skins.Length - 1)].color;
+            var pictures = character.GetComponent<PersonSkins>();
+            Texture2D skinPicture = pictures == null ? null : profile.skin >= FirstDarkSkin ? pictures.dark : pictures.light;
+            if (skinPicture != null) skin = SkinTint(profile.skin);
             Color hair = HairColors[Mathf.Clamp(profile.hairColor, 0, HairColors.Length - 1)].color * 2.2f;
             Color top = shirt ?? Cloth[Mathf.Clamp(profile.shirt, 0, Cloth.Length - 1)].color;
             Color bottom = Cloth[Mathf.Clamp(profile.shorts, 0, Cloth.Length - 1)].color;
@@ -139,7 +149,14 @@ namespace PokretArena.Arcade
                 else if (n == "Shorts") Paint(part, bottom);
                 else if (n == "Boots") Paint(part, feet);
                 else if (n == "Socks") Paint(part, Color.Lerp(feet, Color.white, 0.6f));
-                else if (n != "Eyes") Paint(part, skin);
+                else if (n != "Eyes" && n != "Lashes")
+                {
+                    Paint(part, skin);
+                    if (skinPicture == null) continue;
+                    part.GetPropertyBlock(_block);
+                    _block.SetTexture("_BaseMap", skinPicture);
+                    part.SetPropertyBlock(_block);
+                }
             }
             DressGear(character, profile.gear, top);
         }

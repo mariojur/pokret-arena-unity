@@ -141,6 +141,8 @@ namespace PokretArena.Arcade
         {
             var tracker = PoseTracker.Instance;
             _two = tracker != null && tracker.HasSecond && BodySpace.Second != null && BodySpace.Second.Visible;
+            // Player 1 is the person on the left, as in the other games.
+            if (_two) tracker.People.PutInOrder();
             SetSplit(_two);
             _order.Clear();
             _shapeIndex = -1;

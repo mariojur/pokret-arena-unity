@@ -44,7 +44,7 @@ namespace PokretArena.Arcade
             string backup = PlayerPrefs.GetString("profiles.v1", "");
             Profiles.ResetAll();
             Profiles.Create();
-            // Player 1 a woman with a cap and side parting, player 2 a man with a beard and wristbands.
+            // Player 1 a woman with a cap and thick short hair, player 2 a man with longer hair and wristbands.
             var ana = Profiles.All[0];
             ana.name = "ANA"; ana.female = true; ana.hair = 2; ana.hairColor = 3; ana.skin = 3; ana.shirt = 7; ana.gear = 3;
             var marko = Profiles.All[1];
@@ -64,20 +64,20 @@ namespace PokretArena.Arcade
                 foreach (var r in p1.GetComponentsInChildren<SkinnedMeshRenderer>())
                 {
                     if (r.sharedMesh != null && r.sharedMesh.name.Contains("Female")) female = true;
-                    if (r.name == "Hair:Hair_SimpleParted" && r.gameObject.activeInHierarchy) hair = true;
+                    if (r.name == "Hair:short02" && r.gameObject.activeInHierarchy) hair = true;
                 }
                 cap = System.Array.Exists(p1.GetComponentsInChildren<Transform>(true), t => t.name == "Cap");
             }
-            Check("player 1's character from the profile", female && hair && cap, $"woman {female}, side parting {hair}, cap {cap}");
+            Check("player 1's character from the profile", female && hair && cap, $"woman {female}, short hair {hair}, cap {cap}");
             var p2 = GameObject.Find("Player Character 2");
-            bool beard = false, male = false;
+            bool longHair = false, male = false;
             if (p2 != null)
                 foreach (var r in p2.GetComponentsInChildren<SkinnedMeshRenderer>())
                 {
                     if (r.sharedMesh != null && r.sharedMesh.name.Contains("Male") && !r.sharedMesh.name.Contains("Female")) male = true;
-                    if (r.name == "Hair:Hair_Beard" && r.gameObject.activeInHierarchy) beard = true;
+                    if (r.name == "Hair:bob01" && r.gameObject.activeInHierarchy) longHair = true;
                 }
-            Check("player 2's character from the profile", male && beard, $"man {male}, beard {beard}");
+            Check("player 2's character from the profile", male && longHair, $"man {male}, longer hair {longHair}");
             string lines = Game != null ? Game.ResultLines : "";
             Check("1 na 1: winner by name, stars for both", (lines.Contains("ANA") || lines.Contains("MARKO")) && Profiles.All[0].stars > 0 && Profiles.All[1].stars > 0,
                 $"{lines}; stars {Profiles.All[0].stars}/{Profiles.All[1].stars}; crown {FindAnyObjectByType<Crown>() != null}");

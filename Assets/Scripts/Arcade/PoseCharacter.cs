@@ -48,6 +48,11 @@ namespace PokretArena.Arcade
         readonly Quaternion[] _lastLimb = new Quaternion[8];
         /// <summary>For the tests: the most any limb bone turned in the last frame, in degrees (a jerk shows as a big number).</summary>
         public float BoneStep { get; private set; }
+        /// <summary>For the tests: the bone behind <see cref="BoneStep"/>, and how far it wanted to turn before the speed limit.</summary>
+        public string BoneStepName { get; private set; }
+        public float BoneWanted { get; private set; }
+        /// <summary>The fastest a limb turns, in degrees a second: over a quick punch, under a flip of the tracking.</summary>
+        const float FastestTurn = 1700f;
         /// <summary>For the tests: how far the lower foot is from the floor after the last frame, in metres (negative: in it).</summary>
         public float FloorGap { get; private set; }
         Renderer[] _renderers;
@@ -276,12 +281,14 @@ namespace PokretArena.Arcade
             Vector3 neckRest = _neck.parent.TransformDirection(_neckRestDirection);
             _neck.rotation = Quaternion.Slerp(_neck.rotation, Quaternion.FromToRotation(neckRest, Vector3.Slerp(neckRest, head.normalized, 0.5f)) * _neck.rotation, weight);
 
+            float step = 0f, wanted = 0f;
+            string stepName = "";
             for (int l = 0; l < _limbs.Length; l++)
             {
                 var s = _limbs[l];
                 Vector3 direction = J(s.to) - J(s.from);
                 float limbWeight = weight * _limbWeight[l];
-                if (direction.sqrMagnitude < 1e-6f || limbWeight <= 0.001f) continue;
+                if (direction.sqrMagnitude < 1e-6f || limbWeight <= 0.001f) { KeepSmooth(l, ref step, ref wanted, ref stepName); continue; }
                 var animated = s.bone.rotation;
                 s.bone.localRotation = s.restLocal;
                 Vector3 restWorld = s.bone.parent.TransformDirection(s.restDirection);
@@ -298,15 +305,33 @@ namespace PokretArena.Arcade
                 else swing = Quaternion.FromToRotation(restWorld, goal);
                 var posed = swing * s.bone.rotation;
                 s.bone.rotation = Quaternion.Slerp(animated, posed, limbWeight);
-            }
-            float step = 0f;
-            for (int l = 0; l < _limbs.Length; l++)
-            {
-                var local = Quaternion.Inverse(transform.rotation) * _limbs[l].bone.rotation;
-                if (_lastLimb[l].w != 0f || _lastLimb[l].x != 0f) step = Mathf.Max(step, Quaternion.Angle(_lastLimb[l], local));
-                _lastLimb[l] = local;
+                KeepSmooth(l, ref step, ref wanted, ref stepName);
             }
             BoneStep = step;
+            BoneWanted = wanted;
+            BoneStepName = stepName;
+        }
+
+        /// <summary>A limb never turns faster than a person can: when the tracking jumps, it swings there in a few frames.</summary>
+        void KeepSmooth(int l, ref float step, ref float wanted, ref string name)
+        {
+            var bone = _limbs[l].bone;
+            var local = Quaternion.Inverse(transform.rotation) * bone.rotation;
+            var last = _lastLimb[l];
+            if (last.x != 0f || last.y != 0f || last.z != 0f || last.w != 0f)
+            {
+                float turn = Quaternion.Angle(last, local);
+                // Slow frames count as normal ones, so a hitch does not let a jump through.
+                float most = FastestTurn * Mathf.Min(Time.deltaTime, 1f / 30f);
+                if (turn > most)
+                {
+                    local = Quaternion.RotateTowards(last, local, most);
+                    bone.rotation = transform.rotation * local;
+                }
+                if (turn > wanted) { wanted = turn; name = bone.name; }
+                step = Mathf.Max(step, Mathf.Min(turn, most));
+            }
+            _lastLimb[l] = local;
         }
 
         void UpdateTint()

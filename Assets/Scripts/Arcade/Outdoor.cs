@@ -82,7 +82,7 @@ namespace PokretArena.Arcade
         {
             // The boxing arena is indoors: its own hall, lights and crowd.
             if (place == Place.Arena) { Arcade.Arena.Build(root, view); return; }
-            if (lights) Lights(root, view);
+            if (lights) Lights(root, view, place);
             else if (RenderSettings.skybox != null) view.clearFlags = CameraClearFlags.Skybox;
             var random = new System.Random(7);
             switch (place)
@@ -94,11 +94,15 @@ namespace PokretArena.Arcade
             }
         }
 
-        static void Lights(Transform root, Camera view)
+        static void Lights(Transform root, Camera view, Place place)
         {
             var sky = Resources.Load<Material>("Arcade/Sky");
             if (sky != null)
             {
+                // The picture of the sky is dark at the horizon: lit up to match the sun.
+                sky = new Material(sky);
+                sky.SetFloat("_Exposure", 1.75f);
+                sky.SetColor("_Tint", new Color(0.52f, 0.5f, 0.47f));
                 RenderSettings.skybox = sky;
                 view.clearFlags = CameraClearFlags.Skybox;
             }
@@ -108,29 +112,29 @@ namespace PokretArena.Arcade
                 view.backgroundColor = new Color(0.55f, 0.78f, 0.95f);
             }
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.68f, 0.8f, 0.95f);
-            RenderSettings.ambientEquatorColor = new Color(0.66f, 0.68f, 0.66f);
-            RenderSettings.ambientGroundColor = new Color(0.45f, 0.42f, 0.34f);
+            RenderSettings.ambientSkyColor = new Color(0.5f, 0.62f, 0.8f);
+            RenderSettings.ambientEquatorColor = new Color(0.5f, 0.52f, 0.52f);
+            RenderSettings.ambientGroundColor = place == Place.Beach ? new Color(0.46f, 0.4f, 0.3f) : place == Place.Track ? new Color(0.34f, 0.27f, 0.22f) : new Color(0.27f, 0.31f, 0.18f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.74f, 0.86f, 0.96f);
+            RenderSettings.fogColor = new Color(0.7f, 0.79f, 0.88f);
             RenderSettings.fogStartDistance = 60f;
             RenderSettings.fogEndDistance = 420f;
 
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.transform.SetParent(root, false);
             sun.type = LightType.Directional;
-            sun.color = new Color(1f, 0.95f, 0.84f);
-            sun.intensity = 1.9f;
+            sun.color = new Color(1f, 0.93f, 0.8f);
+            sun.intensity = 2.7f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.6f;
-            sun.transform.rotation = Quaternion.Euler(48f, -30f, 0f);
+            sun.shadowStrength = 0.85f;
+            sun.transform.rotation = Quaternion.Euler(42f, -38f, 0f);
             RenderSettings.sun = sun;
             var fill = new GameObject("Fill").AddComponent<Light>();
             fill.transform.SetParent(root, false);
             fill.type = LightType.Directional;
             fill.color = new Color(0.8f, 0.9f, 1f);
-            fill.intensity = 0.55f;
+            fill.intensity = 0.35f;
             fill.shadows = LightShadows.None;
             fill.transform.rotation = Quaternion.Euler(20f, 160f, 0f);
         }
@@ -143,15 +147,16 @@ namespace PokretArena.Arcade
                 ?? Painted(Noise(new Color(0.96f, 0.87f, 0.68f), new Color(0.9f, 0.78f, 0.58f), 0.5f), Color.white, 0.05f, 14f);
             Solid("Sand", Neon.Quad, sand, root, new Vector3(0f, 0f, 12f), new Vector3(90f, 60f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
             // The sea starts behind the play area and reaches the horizon; it is smooth, so the sun shines in it.
-            var sea = Paint(new Color(0.1f, 0.6f, 0.75f), 0.92f);
-            Solid("Sea", Neon.Quad, sea, root, new Vector3(0f, -0.05f, 240f), new Vector3(900f, 440f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
-            Solid("Shallow", Neon.Quad, Paint(new Color(0.35f, 0.82f, 0.82f), 0.85f), root, new Vector3(0f, -0.02f, 44f), new Vector3(140f, 6f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
-            Solid("Foam", Neon.Quad, Paint(new Color(1f, 1f, 1f), 0.4f), root, new Vector3(0f, 0.005f, 41.2f), new Vector3(140f, 0.6f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            var sea = Scenery.Water(new Color(0.3f, 0.62f, 0.6f), new Color(0.02f, 0.2f, 0.3f), new Vector2(41f, 26f), new Vector2(0.04f, 0.22f), 1.6f);
+            Solid("Sea", Neon.Quad, sea, root, new Vector3(0f, -0.03f, 340f), new Vector3(1400f, 600f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            // Wet sand, then foam that washes up and back.
+            Solid("Wet Sand", Neon.Quad, Paint(new Color(0.42f, 0.35f, 0.25f), 0.75f), root, new Vector3(0f, 0.004f, 40.6f), new Vector3(140f, 1.8f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            root.gameObject.AddComponent<Surf>().Build(root, 41.4f);
 
             // Islands on the horizon.
-            var hill = Paint(new Color(0.35f, 0.6f, 0.4f));
-            Solid("Island", Neon.Sphere, hill, root, new Vector3(-70f, -8f, 260f), new Vector3(120f, 30f, 60f), null, false);
-            Solid("Island", Neon.Sphere, Paint(new Color(0.42f, 0.66f, 0.48f)), root, new Vector3(90f, -10f, 300f), new Vector3(160f, 34f, 70f), null, false);
+            Scenery.Ridge(root, 330f, 190f, 26f, 3f, Forest, Rock, island: true).transform.localPosition = new Vector3(-120f, -9f, 330f);
+            Scenery.Ridge(root, 390f, 260f, 34f, 8f, Forest, Rock, island: true).transform.localPosition = new Vector3(150f, -13f, 390f);
+            Stones(root, random, 16, 7f, 17f, 3f, 39f);
 
             // Palms on both sides and behind, leaning out of the way of the play area.
             float[] xs = { -7.5f, -10f, -6f, 8f, 10.5f, 6.5f, -14f, 14f };
@@ -166,9 +171,23 @@ namespace PokretArena.Arcade
             Umbrella(root, new Vector3(5.6f, 0f, 16f), new Color(1f, 0.8f, 0.25f));
         }
 
+        static readonly Color Forest = new Color(0.17f, 0.25f, 0.12f), Rock = new Color(0.4f, 0.38f, 0.35f);
+
+        /// <summary>Stones lying about on both sides of the play area, half sunk in the ground.</summary>
+        static void Stones(Transform root, System.Random random, int count, float near, float far, float zMin, float zMax)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                float side = i % 2 == 0 ? -1f : 1f, size = 0.25f + Mathf.Pow((float)random.NextDouble(), 3f) * 1.3f;
+                Solid("Stone", Scenery.Stone(i), Scenery.StoneMaterial, root,
+                    new Vector3(side * (near + (float)random.NextDouble() * (far - near)), size * 0.12f, zMin + (float)random.NextDouble() * (zMax - zMin)),
+                    new Vector3(size, size * 0.75f, size), Quaternion.Euler(0f, (float)random.NextDouble() * 360f, 0f));
+            }
+        }
+
         static void Garden(Transform root, System.Random random)
         {
-            var grass = Props.Ground("leafy_grass", new Vector2(120f, 100f), 2.5f, new Color(0.72f, 1f, 0.55f))
+            var grass = Props.Ground("leafy_grass", new Vector2(120f, 100f), 2.5f, new Color(0.62f, 0.86f, 0.5f))
                 ?? Painted(Noise(new Color(0.52f, 0.72f, 0.38f), new Color(0.42f, 0.62f, 0.31f), 0.9f), Color.white, 0.05f, 20f);
             Solid("Grass", Neon.Quad, grass, root, new Vector3(0f, 0f, 30f), new Vector3(120f, 100f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
             Solid("Path", Neon.Quad, Paint(new Color(0.88f, 0.8f, 0.66f)), root, new Vector3(0f, 0.01f, 6f), new Vector3(4.5f, 16f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
@@ -201,7 +220,7 @@ namespace PokretArena.Arcade
         /// </summary>
         static void Park(Transform root, System.Random random)
         {
-            var grass = Props.Ground("leafy_grass", new Vector2(160f, 380f), 2.5f, new Color(0.72f, 1f, 0.55f))
+            var grass = Props.Ground("leafy_grass", new Vector2(160f, 380f), 2.5f, new Color(0.62f, 0.86f, 0.5f))
                 ?? Painted(Noise(new Color(0.5f, 0.72f, 0.36f), new Color(0.42f, 0.64f, 0.31f), 0.9f), Color.white, 0.05f, 40f);
             Solid("Meadow", Neon.Quad, grass, root, new Vector3(0f, -0.01f, 160f), new Vector3(160f, 380f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
             Bushes(root, random, 44, 9f, 18f, -4f, 300f);
@@ -210,14 +229,13 @@ namespace PokretArena.Arcade
                 float side = i % 2 == 0 ? -1f : 1f;
                 Palm(root, new Vector3(side * (10f + (float)random.NextDouble() * 5f), 0f, 8f + i * 23f), 5f + (float)random.NextDouble() * 2f, side * 10f, i * 47f);
             }
-            Hills(root, random);
-            foreach (Transform hill in root)
-                if (hill.name == "Hill") hill.localPosition += Vector3.forward * 140f;
+            Stones(root, random, 40, 7f, 20f, 0f, 300f);
+            Hills(root, random, 140f);
         }
 
         static void Track(Transform root, System.Random random)
         {
-            var grass = Props.Ground("leafy_grass", new Vector2(200f, 240f), 2.5f, new Color(0.72f, 1f, 0.55f))
+            var grass = Props.Ground("leafy_grass", new Vector2(200f, 240f), 2.5f, new Color(0.62f, 0.86f, 0.5f))
                 ?? Painted(Noise(new Color(0.42f, 0.7f, 0.32f), new Color(0.36f, 0.62f, 0.28f), 0.9f), Color.white, 0.05f, 30f);
             Solid("Field", Neon.Quad, grass, root, new Vector3(0f, -0.01f, 60f), new Vector3(200f, 240f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
             // The running track: red lanes with white lines, going straight ahead into the distance.
@@ -241,26 +259,46 @@ namespace PokretArena.Arcade
                     var row = step % 3 == 2 ? white : seat;
                     Solid("Seats", SeatRow, row, root, new Vector3(x, 0.6f + step * 1.2f, 60f), Vector3.one, side > 0f ? Quaternion.Euler(0f, 180f, 0f) : null, false);
                 }
-                Solid("Roof", Neon.Cube, Paint(new Color(0.15f, 0.45f, 0.4f)), root, new Vector3(side * 13f, 8.5f, 60f), new Vector3(8f, 0.3f, 160f), Quaternion.Euler(0f, 0f, side * -8f), false);
+                // A light steel roof on slim columns, a rail at the front, and people in the seats.
+                Solid("Roof", Neon.Cube, Paint(new Color(0.62f, 0.65f, 0.68f), 0.4f), root, new Vector3(side * 14f, 10.6f, 60f), new Vector3(7f, 0.18f, 160f), Quaternion.Euler(0f, 0f, side * 6f), false);
+                for (int k = 0; k < 11; k++)
+                    Solid("Column", Neon.Cylinder, Paint(new Color(0.5f, 0.52f, 0.55f), 0.5f), root, new Vector3(side * 15.6f, 5.3f, -18f + k * 15.5f), new Vector3(0.22f, 5.3f, 0.22f), null, false);
+                Solid("Rail", Neon.Cube, Paint(new Color(0.75f, 0.77f, 0.8f), 0.6f), root, new Vector3(side * 8.35f, 1.15f, 60f), new Vector3(0.05f, 0.05f, 160f), null, false);
+                var crowd = new Crowd(side > 0f ? 5 : 9);
+                float full = GraphicsLevel.Level == 0 ? 0.12f : GraphicsLevel.Level == 1 ? 0.28f : 0.5f;
+                var facing = Quaternion.Euler(0f, side * -90f, 0f);
+                for (int step = 0; step < 6; step++)
+                    for (int k = 0; k < 320; k++)
+                    {
+                        // Full near the player and thinner far away, where nobody can count them.
+                        float z = -20f + k * 0.5f;
+                        if (random.NextDouble() > full * (z < 45f ? 1.3f : 0.6f)) continue;
+                        crowd.Add(new Vector3(side * (9f + step * 1.1f), 0.85f + step * 1.2f, z), facing, z > 22f || GraphicsLevel.Level == 0);
+                    }
+                crowd.Make(root);
             }
-            // Mountains far away, with snow on top.
-            for (int i = 0; i < 7; i++)
-            {
-                float x = -240f + i * 80f + (float)random.NextDouble() * 30f, h = 60f + (float)random.NextDouble() * 60f;
-                var mountain = Solid("Mountain", Cone, Paint(new Color(0.45f, 0.58f, 0.62f)), root, new Vector3(x, 0f, 380f), new Vector3(110f, h, 90f), null, false);
-                Solid("Snow", Cone, Paint(new Color(0.96f, 0.97f, 1f)), mountain.transform, new Vector3(0f, 0.72f, 0f), new Vector3(0.3f, 0.28f, 0.3f), null, false);
-            }
+            Scoreboard(root);
             Hills(root, random);
         }
 
-        static void Hills(Transform root, System.Random random)
+        /// <summary>The scoreboard over the far end of the stadium, with our own name.</summary>
+        static void Scoreboard(Transform root)
         {
-            for (int i = 0; i < 6; i++)
-            {
-                float x = -160f + i * 64f + (float)random.NextDouble() * 20f;
-                Solid("Hill", Neon.Sphere, Paint(Color.Lerp(new Color(0.4f, 0.64f, 0.4f), new Color(0.5f, 0.7f, 0.45f), (float)random.NextDouble())), root,
-                    new Vector3(x, -14f, 200f + (float)random.NextDouble() * 40f), new Vector3(90f, 50f, 60f), null, false);
-            }
+            var steel = Paint(new Color(0.4f, 0.42f, 0.45f), 0.5f);
+            foreach (float x in new[] { -5f, 5f }) Solid("Leg", Neon.Cube, steel, root, new Vector3(x, 5f, 142f), new Vector3(0.5f, 10f, 0.5f), null, false);
+            Solid("Frame", Neon.Cube, steel, root, new Vector3(0f, 12.2f, 142f), new Vector3(17f, 6.4f, 0.8f), null, false);
+            var screen = Solid("Screen", Neon.Quad, Paint(new Color(0.02f, 0.03f, 0.05f), 0.6f), root, new Vector3(0f, 12.2f, 141.5f), new Vector3(16.2f, 5.6f, 1f), null, false);
+            Arcade.Arena.Label(screen.transform, "POKRET ARENA", UI.Look.Heavy, 0.17f, new Color(1f, 0.82f, 0.35f));
+        }
+
+        /// <summary>Wooded hills behind the place, and snowy mountains behind them.</summary>
+        static void Hills(Transform root, System.Random random, float further = 0f)
+        {
+            float seed = (float)random.NextDouble() * 20f;
+            // Fields as far as the hills, so the ground never ends in the air.
+            Solid("Fields", Neon.Quad, Paint(new Color(0.24f, 0.31f, 0.13f), 0.02f), root, new Vector3(0f, -0.06f, 250f + further), new Vector3(1400f, 760f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            Scenery.Ridge(root, 210f + further, 620f, 26f, seed, Forest, Forest * 1.25f);
+            Scenery.Ridge(root, 400f + further, 1100f, 120f, seed + 4f, Forest, Rock, 0.62f);
         }
 
         static Mesh _seatRow;
@@ -313,45 +351,8 @@ namespace PokretArena.Arcade
 
         // ---------- Things ----------
 
-        /// <summary>A palm: a curved trunk of rings and a crown of drooping fronds.</summary>
-        public static Transform Palm(Transform root, Vector3 at, float height, float lean, float turn)
-        {
-            var palm = new GameObject("Palm").transform;
-            palm.SetParent(root, false);
-            palm.localPosition = at;
-            palm.localRotation = Quaternion.Euler(0f, turn, 0f);
-            var bark = Paint(new Color(0.62f, 0.47f, 0.32f), 0.1f);
-            var barkDark = Paint(new Color(0.52f, 0.38f, 0.26f), 0.1f);
-            const int segments = 9;
-            Vector3 point = Vector3.zero;
-            Vector3 up = Vector3.up;
-            float step = height / segments;
-            for (int i = 0; i < segments; i++)
-            {
-                // The trunk bends more towards the top.
-                float bend = lean * (i + 1f) / segments;
-                Vector3 direction = Quaternion.Euler(0f, 0f, -bend) * Vector3.up;
-                Vector3 next = point + direction * step;
-                float width = Mathf.Lerp(0.36f, 0.22f, i / (float)segments);
-                var piece = Solid("Trunk", Neon.Cylinder, i % 2 == 0 ? bark : barkDark, palm, (point + next) * 0.5f, new Vector3(width, step * 0.55f, width), Quaternion.FromToRotation(Vector3.up, direction));
-                point = next;
-                up = direction;
-            }
-            var crown = new GameObject("Crown").transform;
-            crown.SetParent(palm, false);
-            crown.localPosition = point;
-            var frond = Paint(new Color(0.26f, 0.6f, 0.3f), 0.25f, true);
-            var frondLight = Paint(new Color(0.38f, 0.7f, 0.34f), 0.25f, true);
-            for (int i = 0; i < 9; i++)
-            {
-                var leaf = Solid("Frond", Frond, i % 2 == 0 ? frond : frondLight, crown, Vector3.zero, Vector3.one * (2.3f + (i % 3) * 0.3f),
-                    Quaternion.Euler(0f, i * 40f + (i % 2) * 12f, -8f + (i % 3) * 10f));
-            }
-            var nut = Paint(new Color(0.45f, 0.32f, 0.18f), 0.3f);
-            for (int i = 0; i < 3; i++)
-                Solid("Coconut", Neon.Sphere, nut, crown, Quaternion.Euler(0f, i * 120f, 0f) * new Vector3(0.16f, -0.2f, 0f), Vector3.one * 0.24f);
-            return palm;
-        }
+        /// <summary>A palm that leans away from the play area.</summary>
+        public static Transform Palm(Transform root, Vector3 at, float height, float lean, float turn) => Scenery.Palm(root, at, height, lean, turn);
 
         static void Umbrella(Transform root, Vector3 at, Color color)
         {

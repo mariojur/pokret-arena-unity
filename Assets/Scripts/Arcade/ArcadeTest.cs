@@ -24,6 +24,7 @@ namespace PokretArena.Arcade
         public bool idle;
         int _errors;
         string _firstError;
+        int _draws, _passes, _triangles;
         float _frames, _seconds;
 
         void Awake()
@@ -75,6 +76,8 @@ namespace PokretArena.Arcade
             float round = scene == "Sprint" ? 90f : scene == "Skok" ? 50f : scene == "Izbjegni" ? 100f : scene == "Lava" ? 60f : scene == "SkokVis" ? 60f : scene == "Prepone" ? 40f : scene == "Nogomet" ? 150f
                 : scene == "Refleksi" ? 60f : scene == "Staza" ? 60f : scene == "Rijeka" ? 60f : scene == "Gadanje" ? 40f : scene == "StolniTenis" ? 40f : Round;
             ArcadeGame.RoundOverride = round;
+            // A file with 0, 1 or 2 in it runs the test on that graphics level.
+            GraphicsLevel.Force(File.Exists("Temp/graphics-level.txt") && int.TryParse(File.ReadAllText("Temp/graphics-level.txt").Trim(), out int level) ? level : -1);
             SceneManager.LoadScene(scene);
             yield return null;
             yield return null;
@@ -93,6 +96,7 @@ namespace PokretArena.Arcade
             string shown = "";
             PoseCharacter[] characters = null;
             int characterFrames = 0, jerks = 0, offFloor = 0;
+            var jumps = new Dictionary<string, int>();
             float biggestStep = 0f, lowestGap = 0f, highestGap = 0f;
             bool roundSeen = false;
             int shownCount = 0;
@@ -103,6 +107,14 @@ namespace PokretArena.Arcade
                 else if (game is IMultiBot multi) multi.Drive(simulators);
                 else Drive(simulator, bot);
                 _frames++;
+#if UNITY_EDITOR
+                if (game.Playing)
+                {
+                    _draws = Mathf.Max(_draws, UnityEditor.UnityStats.drawCalls);
+                    _passes = Mathf.Max(_passes, UnityEditor.UnityStats.setPassCalls);
+                    _triangles = Mathf.Max(_triangles, UnityEditor.UnityStats.triangles);
+                }
+#endif
                 _seconds += Time.unscaledDeltaTime;
                 // Each simulated person must stay the same player: the first one (on the left) player 1.
                 if (twoPlayers && tracker.HasPose && tracker.HasSecond && game.Playing)
@@ -124,6 +136,12 @@ namespace PokretArena.Arcade
                         characterFrames++;
                         biggestStep = Mathf.Max(biggestStep, character.BoneStep);
                         if (character.BoneStep > 60f) jerks++;
+                        // What the pose itself jumped, before the character's speed limit: shows where it comes from.
+                        if (character.BoneWanted > 60f)
+                        {
+                            jumps.TryGetValue(character.BoneStepName, out int seenJumps);
+                            jumps[character.BoneStepName] = seenJumps + 1;
+                        }
                         if (Mathf.Abs(character.FloorGap) > 0.08f) offFloor++;
                         lowestGap = Mathf.Min(lowestGap, character.FloorGap);
                         highestGap = Mathf.Max(highestGap, character.FloorGap);
@@ -170,10 +188,12 @@ namespace PokretArena.Arcade
             }
             if (characterFrames > 0)
                 Check("characters move smoothly", jerks <= characterFrames / 200 && offFloor <= characterFrames / 10,
-                    $"biggest bone turn in one frame {biggestStep:0}°, jerks over 60° {jerks}, feet off the floor in {offFloor} of {characterFrames} frames (gap {lowestGap:0.00} to {highestGap:0.00} m)");
+                    $"biggest bone turn in one frame {biggestStep:0}°, jerks over 60° {jerks}, feet off the floor in {offFloor} of {characterFrames} frames (gap {lowestGap:0.00} to {highestGap:0.00} m); jumps smoothed: {(jumps.Count == 0 ? "none" : string.Join(", ", System.Linq.Enumerable.Select(jumps, j => $"{j.Key} {j.Value}")))}");
             Check("people have their bodies", !shown.Contains("MISSING"), shown.Length > 0 ? shown : "no people in the scene");
             Check("no errors", _errors == 0, _errors == 0 ? "none" : $"{_errors}: {_firstError}");
             float fps = _frames / Mathf.Max(_seconds, 0.01f);
+            Check("drawing cost", true, $"level {GraphicsLevel.Name(GraphicsLevel.Level)}: at most {_draws} draw calls, {_passes} material changes, {_triangles / 1000} thousand triangles, textures {Texture.currentTextureMemory / 1048576} MB");
+            GraphicsLevel.Force(-1);
             Check("frame rate in the editor", fps > 30f, $"{fps:0} FPS");
             report.AppendLine($"{passed} / {total} OK");
             File.WriteAllText(ResultPath, report.ToString());

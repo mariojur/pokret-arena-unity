@@ -14,9 +14,13 @@ namespace PokretArena.Arcade
     {
         public static int Level
         {
-            get => Mathf.Clamp(PlayerPrefs.GetInt("set.graphics", Application.isMobilePlatform ? 1 : 2), 0, 2);
+            get => _forced >= 0 ? _forced : Mathf.Clamp(PlayerPrefs.GetInt("set.graphics", Application.isMobilePlatform ? 1 : 2), 0, 2);
             set { PlayerPrefs.SetInt("set.graphics", Mathf.Clamp(value, 0, 2)); PlayerPrefs.Save(); Apply(); }
         }
+
+        static int _forced = -1;
+        /// <summary>For the tests: a level for this run only, without touching the player's setting; -1 for none.</summary>
+        public static void Force(int level) => _forced = level;
 
         public static string Name(int level) => level == 0 ? "NISKA" : level == 2 ? "VISOKA" : "SREDNJA";
 
@@ -32,7 +36,9 @@ namespace PokretArena.Arcade
                 pipeline.shadowDistance = level == 0 ? 0f : level == 1 ? 22f : 40f;
                 pipeline.msaaSampleCount = level == 2 ? 4 : level == 1 ? 2 : 1;
             }
-            QualitySettings.skinWeights = level == 2 ? SkinWeights.FourBones : SkinWeights.TwoBones;
+            // Contact shading in corners costs a full-screen pass: only on high.
+            foreach (var feature in Resources.FindObjectsOfTypeAll<ScreenSpaceAmbientOcclusion>()) feature.SetActive(level == 2);
+            QualitySettings.skinWeights = level >= 1 ? SkinWeights.FourBones : SkinWeights.TwoBones;
             int off = 0;
             foreach (var light in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
                 if (light.type == LightType.Directional && light.shadows != LightShadows.None || light.name == "Sun")

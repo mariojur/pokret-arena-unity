@@ -363,8 +363,8 @@ namespace PokretArena.Arcade
             if (other != null) other.SetActive(false);
             if (body == null) return;
             body.SetActive(true);
-            // On the left of the screen, facing the camera, in front of the beach.
-            body.transform.position = new Vector3(-2.3f, 0f, -1.2f);
+            // On the left of the screen, close enough to see the face, in front of the beach.
+            body.transform.position = new Vector3(-1.35f, 0f, -1.2f);
             CharacterStyle.Apply(body, p);
         }
 
@@ -379,7 +379,8 @@ namespace PokretArena.Arcade
                 {
                     Vector3 toCamera = view != null ? view.transform.position - body.transform.position : Vector3.back;
                     toCamera.y = 0f;
-                    body.transform.rotation = Quaternion.LookRotation(toCamera) * Quaternion.Euler(0f, Mathf.Sin(_previewTurn * 0.6f) * 35f, 0f);
+                    // The animations look towards -z.
+                    body.transform.rotation = Quaternion.LookRotation(-toCamera) * Quaternion.Euler(0f, Mathf.Sin(_previewTurn * 0.6f) * 35f, 0f);
                 }
         }
 

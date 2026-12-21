@@ -303,7 +303,7 @@ namespace PokretArena.Arcade
             AddScore(p, points, at, PlayerCount > 1 ? PlayersView.Colors[p] : Look.Yellow, $"{j.jump:0.00} m");
             if (best && j.attempt > 0) ShowBanner(PlayerCount > 1 ? $"{NameOf(p)}: NAJBOLJI SKOK!" : "NAJBOLJI SKOK!", Look.Orange, 1.4f);
             if (PlayerCount > 1 && j.jump >= _jumpers[1 - p].best && _jumpers[1 - p].best > 0f) ArcadeSfx.Play(ArcadeSfx.Cheer, 0.5f);
-            Sparks.Burst(new Vector3(PitX(p), 0.15f, 0.2f), new Color(0.93f, 0.8f, 0.55f), 50, 2.2f, 0.07f);
+            Sparks.Dust(new Vector3(PitX(p), 0.1f, 0.2f), new Color(0.76f, 0.63f, 0.43f), 1.5f);
             ArcadeSfx.Play(ArcadeSfx.Thud, 0.9f);
             j.mark.localPosition = new Vector3(0f, 0f, Board + j.jump);
             j.mark.gameObject.SetActive(true);

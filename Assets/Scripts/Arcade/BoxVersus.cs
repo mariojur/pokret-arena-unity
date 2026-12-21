@@ -220,6 +220,9 @@ namespace PokretArena.Arcade
                 {
                     _knockOut = p;
                     AddScore(p, 100, at + Vector3.up * 0.4f, Look.Yellow, "K.O.! +100");
+                    SlowMotion.Play();
+                    Shake(0.1f);
+                    Sparks.Drops(at, new Color(0.85f, 0.9f, 0.95f, 0.8f), 40, 3f, 0.02f);
                     ShowBanner($"K.O.! POBJEDNIK: {NameOf(p)}", PlayersView.Colors[p], 2.5f);
                     ArcadeSfx.Play(ArcadeSfx.Sting, 0.8f);
                     ArcadeSfx.Play(ArcadeSfx.Cheer, 1f);

@@ -54,10 +54,10 @@ namespace PokretArena.Arcade
             _field.SetParent(transform, false);
             var transformRoot = _field;
             // The pitch: stripes of mown grass, the box lines, the spot, a goal with a net.
-            var light = Outdoor.Paint(new Color(0.36f, 0.68f, 0.3f), 0.1f);
-            var dark = Outdoor.Paint(new Color(0.3f, 0.6f, 0.26f), 0.1f);
+            var light = Props.Ground("leafy_grass", new Vector2(14f, 2f), 1.6f, new Color(0.62f, 0.98f, 0.5f)) ?? Outdoor.Paint(new Color(0.36f, 0.68f, 0.3f), 0.1f);
+            var dark = Props.Ground("leafy_grass", new Vector2(14f, 2f), 1.6f, new Color(0.46f, 0.78f, 0.38f)) ?? Outdoor.Paint(new Color(0.3f, 0.6f, 0.26f), 0.1f);
             for (int i = 0; i < 8; i++)
-                Outdoor.Solid("Stripe", Neon.Cube, i % 2 == 0 ? light : dark, transformRoot, new Vector3(0f, 0.004f, -3f + i * 2f), new Vector3(14f, 0.008f, 2f), null, false);
+                Outdoor.Solid("Stripe", Neon.Quad, i % 2 == 0 ? light : dark, transformRoot, new Vector3(0f, 0.006f, -3f + i * 2f), new Vector3(14f, 2f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
             Outdoor.Solid("Box Line", Neon.Cube, white, transformRoot, new Vector3(0f, 0.01f, GoalZ - 4f), new Vector3(9f, 0.01f, 0.08f), null, false);
             Outdoor.Solid("Goal Line", Neon.Cube, white, transformRoot, new Vector3(0f, 0.01f, GoalZ), new Vector3(12f, 0.01f, 0.08f), null, false);
             Outdoor.Solid("Spot", Neon.Cylinder, white, transformRoot, new Vector3(0f, 0.012f, SpotZ), new Vector3(0.22f, 0.005f, 0.22f), null, false);
