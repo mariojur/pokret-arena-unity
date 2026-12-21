@@ -62,6 +62,7 @@ namespace PokretArena.Arcade
             tracker.AllowReorder = false;
             int reorders = tracker.People.Reorders;
             float t = 0f;
+            bool doubted = false;
             while (t < 3f)
             {
                 t += Time.unscaledDeltaTime;
@@ -70,12 +71,15 @@ namespace PokretArena.Arcade
                 b.BodyX = Mathf.Lerp(-0.7f, 0.7f, k);
                 // Close together, MediaPipe finds only one of them.
                 b.enabled = Mathf.Abs(a.BodyX - b.BodyX) > 0.25f;
+                doubted |= tracker.People.Ambiguous;
                 yield return null;
             }
             b.enabled = true;
             yield return new WaitForSecondsRealtime(0.8f);
             Check("slots kept while crossing", X(people[0]) < X(people[1]) && tracker.People.Reorders == reorders,
                 $"player 1 now at {X(people[0]):0.00}, player 2 at {X(people[1]):0.00}, reorders {tracker.People.Reorders - reorders}");
+
+            Check("not sure while crossing, sure again after", doubted && !tracker.People.Ambiguous, $"doubted {doubted}, now {tracker.People.Ambiguous}");
 
             // After the round: put back in order, player 1 on the left.
             tracker.AllowReorder = true;

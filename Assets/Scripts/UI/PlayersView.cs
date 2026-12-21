@@ -18,6 +18,10 @@ namespace PokretArena.UI
             (11, 12), (11, 13), (13, 15), (12, 14), (14, 16), (11, 23), (12, 24), (23, 24), (23, 25), (25, 27), (24, 26), (26, 28), (27, 31), (28, 32),
         };
 
+        /// <summary>For the tracking check: joints coloured by how sure the tracking is, also the unsure ones, and a box around each player.</summary>
+        public bool detailed;
+        readonly Image[][] _box = new Image[2][];
+
         RawImage _picture;
         RectTransform _area;
         Text _empty;
@@ -74,6 +78,15 @@ namespace PokretArena.UI
                     joint.raycastTarget = false;
                     _joints[p][i] = joint;
                 }
+                _box[p] = new Image[4];
+                for (int i = 0; i < 4; i++)
+                {
+                    var side = Look.Image(_area, "Box", null, Colors[p]);
+                    side.rectTransform.anchorMin = side.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                    side.raycastTarget = false;
+                    side.enabled = false;
+                    _box[p][i] = side;
+                }
                 var label = Look.HudPill(_area, "Label", 22f);
                 label.color = new Color(Colors[p].r * 0.55f, Colors[p].g * 0.55f, Colors[p].b * 0.55f, 0.92f);
                 label.raycastTarget = false;
@@ -85,6 +98,28 @@ namespace PokretArena.UI
                 UiKit.Place(_names[p].rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -4f), new Vector2(220f, 36f));
                 _states[p] = Look.Text(label.transform, "", 20, Color.white, TextAnchor.MiddleCenter, false);
                 UiKit.Place(_states[p].rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 6f), new Vector2(220f, 30f));
+            }
+        }
+
+        void Box(int p, bool show, float[] seen, System.Func<int, Vector2> point)
+        {
+            Vector2 min = Vector2.one * 9999f, max = -min;
+            for (int i = 0; show && i < PoseTracker.LandmarkCount; i++)
+            {
+                if (seen[i] < 0.4f) continue;
+                min = Vector2.Min(min, point(i));
+                max = Vector2.Max(max, point(i));
+            }
+            show &= max.x > min.x;
+            for (int i = 0; i < 4; i++)
+            {
+                var side = _box[p][i];
+                side.enabled = show;
+                if (!show) continue;
+                Vector2 from = min - Vector2.one * 14f, to = max + Vector2.one * 14f, middle = (from + to) * 0.5f;
+                bool across = i < 2;
+                side.rectTransform.anchoredPosition = across ? new Vector2(middle.x, i == 0 ? from.y : to.y) : new Vector2(i == 2 ? from.x : to.x, middle.y);
+                side.rectTransform.sizeDelta = across ? new Vector2(to.x - from.x, 4f) : new Vector2(4f, to.y - from.y);
             }
         }
 
@@ -135,10 +170,15 @@ namespace PokretArena.UI
                 }
                 for (int i = 0; i < _joints[p].Length; i++)
                 {
-                    bool show = has && (i == 0 || (i >= 11 && i < 29)) && seen[i] > 0.4f;
+                    bool show = has && (i == 0 || (i >= 11 && i < 29)) && (seen[i] > 0.4f || detailed);
                     _joints[p][i].enabled = show;
-                    if (show) _joints[p][i].rectTransform.anchoredPosition = Point(i);
+                    if (!show) continue;
+                    _joints[p][i].rectTransform.anchoredPosition = Point(i);
+                    if (!detailed) continue;
+                    _joints[p][i].color = seen[i] > 0.7f ? Look.Green : seen[i] > 0.4f ? Look.Yellow : Look.Hex(0xE5383B);
+                    _joints[p][i].rectTransform.sizeDelta = new Vector2(16f, 16f);
                 }
+                Box(p, has && detailed, seen, Point);
                 _labels[p].gameObject.SetActive(has);
                 if (!has) continue;
                 // Over the head, kept inside the picture.

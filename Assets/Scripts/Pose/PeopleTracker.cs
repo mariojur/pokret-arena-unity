@@ -185,8 +185,38 @@ namespace PokretArena.Pose
                 }
                 if (wasActive != person.Active) Changed?.Invoke(s, person.Active);
             }
+            Doubt(step, time);
             if (AllowReorder) Reorder(step, time);
             else _wrongOrderFor = _promoteFor = 0f;
+        }
+
+        /// <summary>Hips this close (in picture heights) could be either person; this far apart again they are two for sure.</summary>
+        const float DoubtNear = 0.1f, DoubtHidden = 0.2f, DoubtClear = 0.17f, ClearSeconds = 0.35f;
+        float _clearFor;
+        /// <summary>
+        /// The two are over each other, or one is hidden by the other, so who is who is a guess. The games stop taking
+        /// moves and show a "?" until the two stand apart again, instead of silently exchanging the players.
+        /// </summary>
+        public bool Ambiguous { get; private set; }
+
+        void Doubt(float step, float time)
+        {
+            Person a = People[0], b = People[1];
+            bool both = a.Active && b.Active;
+            float gap = both ? Distance(a.Predicted(time), b.Predicted(time)) : 9f;
+            bool hidden = both && a.Present != b.Present && Distance(a.Hips, b.Hips) < DoubtHidden;
+            if (!Ambiguous)
+            {
+                if (!both || (gap > DoubtNear && !hidden)) return;
+                Ambiguous = true;
+                _clearFor = 0f;
+                FileLog.Write($"[People] Who is who is not sure (hips {gap:0.00} apart{(hidden ? ", one hidden" : "")}): moves are not taken");
+                return;
+            }
+            _clearFor = !both || (gap > DoubtClear && !hidden) ? _clearFor + step : 0f;
+            if (_clearFor < ClearSeconds) return;
+            Ambiguous = false;
+            FileLog.Write($"[People] The players are apart again (player 1 at {a.Hips.x:0.00}, player 2 at {b.Hips.x:0.00})");
         }
 
         Vector2 HipsOf(int candidate)

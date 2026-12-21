@@ -248,6 +248,7 @@ namespace PokretArena.Arcade
             }
             Show(dt);
             Cameras(dt);
+            _scoreText.transform.parent.gameObject.SetActive(play);
             for (int p = 0; p < 2; p++) if (Time.time > _callUntil[p] && _calls[p].text != "") _calls[p].text = "";
         }
 

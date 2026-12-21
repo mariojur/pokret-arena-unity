@@ -524,6 +524,18 @@ namespace PokretArena.Arcade
                     if (_leftPause && _visibleFor > 0.6f) _leftPause = false;
                     _pause.text = !_leftPause ? "" : PlayerCount < 2 ? "Vrati se ispred kamere"
                         : !Body.Visible && !Body2.Visible ? "Vratite se ispred kamere" : $"IGRAČ {(Body.Visible ? 2 : 1)}: vrati se ispred kamere";
+                    if (PlayerCount > 1 && Body.Doubtful)
+                    {
+                        _pause.text = "?  Razmaknite se: ne znam tko je tko";
+                        if (Time.time > _doubtMarkAt)
+                        {
+                            // A question mark over each player's character.
+                            _doubtMarkAt = Time.time + 0.7f;
+                            for (int p = 0; p < 2; p++)
+                                if (AvatarOf(p) != null && AvatarOf(p).character != null && AvatarOf(p).character.isActiveAndEnabled)
+                                    Popup("?", AvatarOf(p).character.transform.position + Vector3.up * 2f, Look.Yellow, 110, 0.7f);
+                        }
+                    }
                     // Both hands above the head, held, open the pause menu.
                     if (HandsUpWanted) _needHandsDown = true;
                     if (HoldHandsUp(PauseHold, HandsUpIsAMove ? "Drži za pauzu…" : "Pauza…", 0.6f)) OpenPauseMenu();
@@ -774,6 +786,7 @@ namespace PokretArena.Arcade
             FileLog.Write($"[Arcade] {GetType().Name} round finished: {(PlayerCount > 1 ? $"player 1 {PlayerScores[0]}, player 2 {PlayerScores[1]}, winner {Winner() + 1}" : $"score {Score}")}, best combo {BestCombo}");
         }
 
+        float _doubtMarkAt;
         int _faults;
 
         /// <summary>

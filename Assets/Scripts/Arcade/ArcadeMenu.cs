@@ -14,7 +14,7 @@ namespace PokretArena.Arcade
     /// </summary>
     public sealed partial class ArcadeMenu : MonoBehaviour
     {
-        public enum Page { Home, Modes, Games, Settings, Help, Profile, Creator, Tournament, Party, Challenges }
+        public enum Page { Home, Modes, Games, Settings, Help, Profile, Creator, Tournament, Party, Challenges, Tracking }
 
         public static ArcadeMenu Instance { get; private set; }
         /// <summary>The page to open with; a game sets it before going back to the menu.</summary>
@@ -49,6 +49,7 @@ namespace PokretArena.Arcade
             BuildModes(NewPage(Page.Modes));
             BuildGames(NewPage(Page.Games));
             BuildSettings(NewPage(Page.Settings));
+            BuildTracking(NewPage(Page.Tracking));
             BuildHelp(NewPage(Page.Help));
             BuildProfiles(NewPage(Page.Profile));
             BuildCreator(NewPage(Page.Creator));
@@ -465,8 +466,20 @@ namespace PokretArena.Arcade
             // MediaPipe (two people) or Apple's body tracking (one person, iPhone only): MediaPipe is the default.
             _engineButton = Look.Pill(area, "PRAĆENJE", Color.white, ToggleEngine, 24);
             Look.PlacePill(_engineButton, new Vector2(0f, 0f), new Vector2(630f, 0f), new Vector2(280f, 90f));
-            var info = Look.Pill(area, "INFO", Color.white, () => { DebugOverlay.Enabled = !DebugOverlay.Enabled; RefreshSettings(); }, 26, Look.Icon("info"));
+            var info = Look.Pill(area, "PROVJERA", Color.white, () => Show(Page.Tracking), 24);
             Look.PlacePill(info, new Vector2(0f, 0f), new Vector2(925f, 0f), new Vector2(160f, 90f));
+        }
+
+        /// <summary>The tracking check: skeletons, speeds, recognised moves and the guided calibration.</summary>
+        void BuildTracking(RectTransform page)
+        {
+            var title = Look.Text(page, "PROVJERA PRAĆENJA", 60, Look.Teal);
+            UiKit.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -110f), new Vector2(1000f, 80f));
+            title.gameObject.AddComponent<Outline>().effectColor = new Color(1f, 1f, 1f, 0.9f);
+            Back(page);
+            var panel = Look.Glass(page, "Tracking", 36f, 0.9f);
+            var area = Look.PlaceGlass(panel, new Vector2(0.5f, 0.5f), new Vector2(0f, -70f), new Vector2(1640f, 760f));
+            page.gameObject.AddComponent<TrackingPage>().Build(area);
         }
 
         void PlayersSection(RectTransform area)

@@ -280,7 +280,7 @@ namespace PokretArena.Arcade
                     }
                 crowd.Make(root);
             }
-            Scoreboard(root);
+            if (detailedRows == 6) Scoreboard(root);
             Hills(root, random);
         }
 

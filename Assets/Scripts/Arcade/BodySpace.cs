@@ -43,6 +43,8 @@ namespace PokretArena.Arcade
 
         /// <summary>True while the player is seen.</summary>
         public bool Visible { get; private set; }
+        /// <summary>The two players are over each other: this could be the other one, so nothing they do counts now.</summary>
+        public bool Doubtful { get; private set; }
         /// <summary>0..1, fades in and out with <see cref="Visible"/>, for drawing.</summary>
         public float Weight => _visibleWeight;
         /// <summary>Counts every new tracking result; games read hand movement once per result.</summary>
@@ -119,7 +121,9 @@ namespace PokretArena.Arcade
             bool seen = has && Mathf.Min(visibility[LeftShoulder], visibility[RightShoulder]) > 0.4f;
             Visible = seen;
             _visibleWeight = Mathf.MoveTowards(_visibleWeight, seen ? 1f : 0f, Time.deltaTime * 4f);
-            if (seen && tracker.ResultId != _lastResult) Read(tracker);
+            // During a round for two, a body that could be the other player's is not read: it stays as it was.
+            Doubtful = seen && tracker.People.Ambiguous && !tracker.AllowReorder;
+            if (seen && !Doubtful && tracker.ResultId != _lastResult) Read(tracker);
             Glide();
         }
 
