@@ -41,6 +41,9 @@ namespace PokretArena.UI
                 case "football": Football(area); break;
                 case "pingpong": PingPong(area); break;
                 case "targets": Targets(area); break;
+                case "bowling": Bowling(area); break;
+                case "jetski": Jetski(area); break;
+                case "climb": Climb(area); break;
                 case "lights": Lights(area); break;
                 case "course": Course(area); break;
                 case "river": River(area); break;
@@ -219,6 +222,41 @@ namespace PokretArena.UI
             Shape(area, "pp-net", p => Look.Box(p, 0.03f, 0.01f, 0.5f), new Color(0.95f, 0.95f, 0.95f), new Vector2(0.5f, 0.45f), 0.18f);
             Shape(area, "pp-paddle", p => Mathf.Min(p.magnitude - 0.6f, Look.Box(p - new Vector2(0f, -0.8f), 0.12f, 0.05f, 0.3f)), new Color(0.85f, 0.2f, 0.2f), new Vector2(0.25f, 0.66f), 0.3f, 25f);
             Shape(area, "pp-ball", p => p.magnitude - 0.9f, Color.white, new Vector2(0.62f, 0.7f), 0.08f);
+        }
+
+        static void Climb(RectTransform area)
+        {
+            Shape(area, "climb-wall", p => Look.Box(p, 0.62f, 0.98f, 0.05f), new Color(0.84f, 0.85f, 0.88f), new Vector2(0.5f, 0.5f), 0.5f);
+            var colours = new[] { new Color(0.2f, 0.55f, 0.85f), new Color(1f, 0.78f, 0.18f), new Color(0.95f, 0.4f, 0.3f) };
+            for (int i = 0; i < 9; i++)
+                Shape(area, "climb-hold", p => Look.Ellipse(p, 0.9f, 0.7f), colours[i % 3], new Vector2(0.34f + (i % 3) * 0.16f + (i / 3 % 2) * 0.05f, 0.18f + (i / 3) * 0.28f + (i % 3) * 0.05f), 0.07f);
+            Figure(area, "climb-person", new[] { (0f, 0.55f), (0f, 0.05f) }, new[] { ((0f, 0.4f), (-0.3f, 0.6f), (-0.35f, 0.95f)), ((0f, 0.4f), (0.3f, 0.3f), (0.45f, 0.5f)),
+                ((0f, 0.05f), (-0.3f, -0.2f), (-0.35f, -0.55f)), ((0f, 0.05f), (0.3f, -0.35f), (0.3f, -0.7f)) }, Ink, new Vector2(0.52f, 0.5f), 0.36f);
+            Shape(area, "climb-bell", p => Mathf.Max(Look.Ellipse(p, 0.8f, 0.9f), -p.y - 0.4f), new Color(1f, 0.78f, 0.18f), new Vector2(0.5f, 0.9f), 0.1f);
+        }
+
+        static void Jetski(RectTransform area)
+        {
+            Ground(area, new Color(0.2f, 0.6f, 0.68f), 0.5f);
+            Shape(area, "jetski-wake", p => Mathf.Abs(p.y + p.x * 0.25f) - 0.12f - Mathf.Max(0f, -p.x) * 0.25f, new Color(0.92f, 0.98f, 1f), new Vector2(0.35f, 0.3f), 0.5f);
+            Shape(area, "jetski-hull", p => Look.Ellipse(p, 0.95f, 0.28f), Color.white, new Vector2(0.58f, 0.34f), 0.42f);
+            Shape(area, "jetski-top", p => Look.Ellipse(p - new Vector2(0.25f, 0.2f), 0.55f, 0.22f), new Color(0.98f, 0.55f, 0.15f), new Vector2(0.58f, 0.34f), 0.42f);
+            Figure(area, "jetski-rider", new[] { (0.02f, 0.62f), (-0.08f, 0.1f) }, new[] { ((0f, 0.42f), (0.35f, 0.3f), (0.55f, 0.32f)), ((0f, 0.42f), (0.3f, 0.2f), (0.55f, 0.28f)),
+                ((-0.08f, 0.1f), (0.15f, -0.25f), (0f, -0.6f)), ((-0.08f, 0.1f), (-0.25f, -0.3f), (-0.3f, -0.6f)) }, Ink, new Vector2(0.52f, 0.62f), 0.36f);
+            Shape(area, "jetski-buoy", p => p.magnitude - 0.9f, new Color(0.95f, 0.3f, 0.22f), new Vector2(0.86f, 0.42f), 0.12f);
+        }
+
+        static void Bowling(RectTransform area)
+        {
+            Ground(area, new Color(0.9f, 0.72f, 0.46f), 0.4f);
+            float Pin(Vector2 p) => Mathf.Min(Look.Ellipse(p - new Vector2(0f, -0.35f), 0.36f, 0.55f), Mathf.Min(Look.Box(p - new Vector2(0f, 0.25f), 0.13f, 0.3f, 0.1f), Look.Ellipse(p - new Vector2(0f, 0.62f), 0.2f, 0.24f)));
+            foreach (var (x, y) in new[] { (0.5f, 0.66f), (0.66f, 0.66f), (0.82f, 0.66f), (0.58f, 0.6f), (0.74f, 0.6f), (0.66f, 0.54f) })
+            {
+                Shape(area, "bowling-pin", Pin, new Color(0.98f, 0.97f, 0.93f), new Vector2(x, y), 0.34f);
+                Shape(area, "bowling-stripe", p => Look.Box(p - new Vector2(0f, 0.3f), 0.16f, 0.045f, 0.03f), new Color(0.88f, 0.2f, 0.18f), new Vector2(x, y), 0.34f);
+            }
+            Shape(area, "bowling-ball", p => p.magnitude - 0.92f, new Color(0.18f, 0.42f, 0.8f), new Vector2(0.28f, 0.3f), 0.34f);
+            Shape(area, "bowling-holes", p => Mathf.Min((p - new Vector2(-0.1f, 0.35f)).magnitude, Mathf.Min((p - new Vector2(0.2f, 0.4f)).magnitude, (p - new Vector2(0.08f, 0.08f)).magnitude)) - 0.1f, new Color(0.06f, 0.14f, 0.3f), new Vector2(0.28f, 0.3f), 0.34f);
         }
 
         static void Targets(RectTransform area)

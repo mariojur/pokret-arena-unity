@@ -11,7 +11,7 @@ namespace PokretArena.Arcade
     /// </summary>
     public static class Outdoor
     {
-        public enum Place { Beach, Garden, Track, Arena, Park, Court }
+        public enum Place { Beach, Garden, Track, Arena, Park, Court, Alley, Bay, Cliff }
 
         static readonly Dictionary<(Color, float, bool), Material> Matte = new Dictionary<(Color, float, bool), Material>();
         static Material _lit;
@@ -82,6 +82,7 @@ namespace PokretArena.Arcade
         {
             // The boxing arena is indoors: its own hall, lights and crowd.
             if (place == Place.Arena) { Arcade.Arena.Build(root, view); return; }
+            if (place == Place.Alley) { BowlingHall.Build(root, view); return; }
             if (lights) Lights(root, view, place);
             else if (RenderSettings.skybox != null) view.clearFlags = CameraClearFlags.Skybox;
             var random = new System.Random(7);
@@ -93,6 +94,12 @@ namespace PokretArena.Arcade
                 // The same stadium with people only along a tennis court.
                 case Place.Court: Track(root, random, 34f, 2); break;
                 case Place.Park: Park(root, random); break;
+                case Place.Bay: Bay(root); break;
+                // The park, with rocky mountains close behind the climbing walls.
+                case Place.Cliff:
+                    Park(root, random);
+                    Scenery.Ridge(root, 90f, 420f, 60f, 6f, Forest, Rock, 0.55f);
+                    break;
             }
         }
 
@@ -171,6 +178,23 @@ namespace PokretArena.Arcade
             Bushes(root, random, 10, 6f, 13f, 2f, 26f);
             Umbrella(root, new Vector3(-5.2f, 0f, 9f), new Color(1f, 0.45f, 0.3f));
             Umbrella(root, new Vector3(5.6f, 0f, 16f), new Color(1f, 0.8f, 0.25f));
+        }
+
+        /// <summary>Open water from the near shore to the horizon, mountains round the bay; the race builds the rest.</summary>
+        static void Bay(Transform root)
+        {
+            var sea = Scenery.Water(new Color(0.18f, 0.55f, 0.55f), new Color(0.03f, 0.25f, 0.33f), new Vector2(-300f, -260f), new Vector2(0.05f, 0.18f), 1.2f, 0.1f);
+            Solid("Sea", Neon.Quad, sea, root, new Vector3(60f, -0.02f, 60f), new Vector3(1600f, 1600f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            Scenery.Ridge(root, 420f, 1100f, 70f, 2f, Forest, Rock, 0.7f);
+            var west = Scenery.Ridge(root, 0f, 700f, 46f, 5f, Forest, Rock, island: true).transform;
+            west.localPosition = new Vector3(-330f, -6f, 60f);
+            west.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            var east = Scenery.Ridge(root, 0f, 700f, 54f, 9f, Forest, Rock, island: true).transform;
+            east.localPosition = new Vector3(450f, -6f, 60f);
+            east.localRotation = Quaternion.Euler(0f, -90f, 0f);
+            var south = Scenery.Ridge(root, 0f, 900f, 40f, 13f, Forest, Rock, island: true).transform;
+            south.localPosition = new Vector3(60f, -6f, -330f);
+            south.localRotation = Quaternion.Euler(0f, 180f, 0f);
         }
 
         static readonly Color Forest = new Color(0.17f, 0.25f, 0.12f), Rock = new Color(0.4f, 0.38f, 0.35f);

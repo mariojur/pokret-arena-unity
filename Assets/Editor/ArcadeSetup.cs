@@ -41,6 +41,9 @@ namespace PokretArena.EditorTools
             ("Refleksi", typeof(LightsGame)),
             ("Staza", typeof(CourseGame)),
             ("Rijeka", typeof(RiverGame)),
+            ("Kuglanje", typeof(BowlingGame)),
+            ("Jetski", typeof(RaceGame)),
+            ("Penjanje", typeof(ClimbGame)),
         };
 
         [MenuItem("Pokret Arena/Složi igre (izbornik i arkade)")]
@@ -65,8 +68,8 @@ namespace PokretArena.EditorTools
                 if (Scenes[i].scene == "MainMenu") { MenuPeople(); PlayerCharacters(1, new Vector3(40f, 0f, 0f)); }
                 // Two real players where two can play with characters: the wall, the sprint lanes and the boxing match.
                 if (Scenes[i].scene is "Zid" or "Ritam" or "Sprint" or "Skok" or "Boks" or "Izbjegni" or "Lava"
-                    or "SkokVis" or "Prepone" or "Nogomet" or "Refleksi" or "Staza" or "Rijeka" or "Tenis") PlayerCharacters(2);
-                if (Scenes[i].scene is "Sprint" or "Odbojka" or "Boks" or "Ritam" or "Tenis" or "Prepone" or "Nogomet" or "StolniTenis") Opponents(Scenes[i].scene);
+                    or "SkokVis" or "Prepone" or "Nogomet" or "Refleksi" or "Staza" or "Rijeka" or "Tenis" or "Kuglanje" or "Jetski" or "Penjanje") PlayerCharacters(2);
+                if (Scenes[i].scene is "Sprint" or "Odbojka" or "Boks" or "Ritam" or "Tenis" or "Prepone" or "Nogomet" or "StolniTenis" or "Kuglanje" or "Jetski" or "Penjanje" or "Gadanje") Opponents(Scenes[i].scene);
                 EditorSceneManager.SaveScene(scene, path);
                 // Only the menu and the games it shows go into the build (GameCatalog.Games); the hidden ones stay out.
                 if (Scenes[i].scene == "MainMenu" || GameCatalog.Find(Scenes[i].scene) >= 0) list.Add(new EditorBuildSettingsScene(path, true));
@@ -170,6 +173,10 @@ namespace PokretArena.EditorTools
                 "Odbojka" => new[] { Clip("Idle_Loop"), Clip("Idle_Loop") },
                 "Boks" => new[] { Clip("Idle_Loop") },
                 "Tenis" => new[] { Clip("Idle_Loop") },
+                "Gadanje" => new[] { Clip("Idle_Loop") },
+                "Penjanje" => new[] { Clip("Idle_Loop"), Clip("Idle_Loop"), Clip("Idle_Loop") },
+                "Jetski" => new[] { Clip("Idle_Loop"), Clip("Idle_Loop"), Clip("Idle_Loop") },
+                "Kuglanje" => new[] { Clip("Idle_Loop"), Clip("Idle_Loop"), Clip("Idle_Loop") },
                 _ => new[] { Clip("Idle_Loop"), Clip("Idle_Loop"), Clip("Idle_Loop"), Clip("Idle_Loop"), Clip("Idle_Loop") },
             };
             for (int i = 0; i < clips.Length; i++)
@@ -414,6 +421,57 @@ namespace PokretArena.EditorTools
 
         [MenuItem("Pokret Arena/Test: arkada RijekaMiran (simulirani igrač)")]
         static void TestRijekaIdle() => StartTest("Rijeka", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Penjanje (simulirani igrač)")]
+        static void TestClimb() => StartTest("Penjanje");
+
+        [MenuItem("Pokret Arena/Test: arkada Penjanje2 (dva simulirana igrača)")]
+        static void TestClimbTwo() => StartTest("Penjanje", true);
+
+        [MenuItem("Pokret Arena/Test: arkada PenjanjeMiran (simulirani igrač)")]
+        static void TestClimbIdle() => StartTest("Penjanje", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Jetski (simulirani igrač)")]
+        static void TestRace() => StartTest("Jetski");
+
+        [MenuItem("Pokret Arena/Test: arkada Jetski2 (dva simulirana igrača)")]
+        static void TestRaceTwo() => StartTest("Jetski", true);
+
+        [MenuItem("Pokret Arena/Test: arkada JetskiMiran (simulirani igrač)")]
+        static void TestRaceIdle() => StartTest("Jetski", false, true);
+
+        [MenuItem("Pokret Arena/Test: arkada Kuglanje (simulirani igrač)")]
+        static void TestBowling() => StartTest("Kuglanje");
+
+        [MenuItem("Pokret Arena/Test: arkada Kuglanje2 (dva simulirana igrača)")]
+        static void TestBowlingTwo() => StartTest("Kuglanje", true);
+
+        [MenuItem("Pokret Arena/Test: arkada KuglanjeMiran (simulirani igrač)")]
+        static void TestBowlingIdle() => StartTest("Kuglanje", false, true);
+
+        /// <summary>How many pins fall for each place the ball comes in, to check the pins against real bowling.</summary>
+        [MenuItem("Pokret Arena/Test: čunjevi (tablica)")]
+        static void PinTable()
+        {
+            var text = new System.Text.StringBuilder("[Pins] place: average, strikes\n");
+            for (float x = 0f; x < 0.56f; x += 0.04f)
+                foreach (float speed in new[] { 6f, 8.5f })
+                {
+                    int sum = 0, strikes = 0;
+                    for (int i = 0; i < 200; i++)
+                    {
+                        var deck = new PinDeck(i * 7 + 1);
+                        deck.Throw(x + (i % 10 - 4.5f) * 0.004f, -0.25f, speed);
+                        deck.Run(2f);
+                        int fell = 10 - deck.Standing;
+                        sum += fell;
+                        if (fell == 10) strikes++;
+                    }
+                    text.AppendLine($"{x:0.00} m at {speed:0.0} m/s: {sum / 200f:0.0}, {strikes / 2}%");
+                }
+            File.WriteAllText("Temp/pins.txt", text.ToString());
+            Debug.Log(text);
+        }
 
         [MenuItem("Pokret Arena/Test: arkada Sprint2 (dva simulirana igrača)")]
         static void TestSprintTwo() => StartTest("Sprint", true);

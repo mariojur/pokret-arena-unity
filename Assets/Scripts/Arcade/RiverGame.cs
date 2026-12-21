@@ -37,6 +37,7 @@ namespace PokretArena.Arcade
             public readonly float[] ready = new float[2];
         }
 
+        protected override bool ScoreRival => true;
         protected override string Title => "RIJEKA";
         protected override bool TwoPlayers => true;
         protected override bool HandsUpIsAMove => true;

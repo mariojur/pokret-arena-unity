@@ -37,6 +37,7 @@ namespace PokretArena.Arcade
             public float verdictAge = 9f;
         }
 
+        protected override bool ScoreRival => true;
         protected override string Title => "ZID IDE";
         protected override bool HandsUpIsAMove => true;
         protected override bool HandsUpWanted

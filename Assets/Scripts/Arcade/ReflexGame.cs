@@ -46,6 +46,7 @@ namespace PokretArena.Arcade
             public float tintTime;
         }
 
+        protected override bool ScoreRival => true;
         protected override string Title => "BRZI REFLEKSI";
         protected override bool TwoPlayers => true;
         protected override string HowTo =>

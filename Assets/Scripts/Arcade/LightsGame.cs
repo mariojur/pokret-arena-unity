@@ -42,6 +42,7 @@ namespace PokretArena.Arcade
             public readonly bool[] done = new bool[2];
         }
 
+        protected override bool ScoreRival => true;
         protected override string Title => "REFLEKSI";
         protected override bool TwoPlayers => true;
         protected override bool HandsUpIsAMove => true;

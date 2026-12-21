@@ -37,6 +37,7 @@ namespace PokretArena.Arcade
             public readonly HashSet<Obstacle> taken = new HashSet<Obstacle>();
         }
 
+        protected override bool ScoreRival => true;
         protected override string Title => "STAZA S PREPREKAMA";
         protected override bool TwoPlayers => true;
         protected override bool HandsUpIsAMove => true;

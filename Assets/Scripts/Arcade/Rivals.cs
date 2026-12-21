@@ -20,6 +20,9 @@ namespace PokretArena.Arcade
         public static int Index(string scene) => Mathf.Clamp(PlayerPrefs.GetInt(Key(scene), 0), 0, Count - 1);
         public static string Name(string scene, bool woman) => (woman ? Women : Men)[Index(scene)];
 
+        /// <summary>Someone else at the same event: <paramref name="step"/> names further on; 0 is the main rival.</summary>
+        public static string Other(string scene, int step, bool woman) => (woman ? Women : Men)[(Index(scene) + step) % Count];
+
         /// <summary>0 a beginner, 1 the hardest there is: LAKO 0.05–0.45, NORMALNO 0.3–0.78, TEŠKO 0.62–1.</summary>
         public static float Skill(string scene)
         {

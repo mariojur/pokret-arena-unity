@@ -56,6 +56,7 @@ namespace PokretArena.Arcade
             public float origin;
         }
 
+        protected override bool ScoreRival => true;
         protected override string Title => "POD JE LAVA";
         protected override bool TwoPlayers => true;
         protected override string HowTo =>

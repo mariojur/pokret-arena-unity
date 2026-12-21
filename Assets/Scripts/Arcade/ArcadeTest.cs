@@ -73,7 +73,7 @@ namespace PokretArena.Arcade
             }
             ArcadeGame.AutoStart = !twoPlayers;
             // Sprint runs three races (two heats and a final), each with its start: it needs longer.
-            float round = scene == "Boks" ? 76f : scene == "Tenis" ? 150f : scene == "Sprint" ? 90f : scene == "Skok" ? 50f : scene == "Izbjegni" ? 100f : scene == "Lava" ? 60f : scene == "SkokVis" ? 60f : scene == "Prepone" ? 40f : scene == "Nogomet" ? 150f
+            float round = scene == "Boks" ? 76f : scene == "Tenis" ? 150f : scene == "Kuglanje" ? 150f : scene == "Jetski" ? 150f : scene == "Penjanje" ? 120f : scene == "Sprint" ? 90f : scene == "Skok" ? 50f : scene == "Izbjegni" ? 100f : scene == "Lava" ? 60f : scene == "SkokVis" ? 60f : scene == "Prepone" ? 40f : scene == "Nogomet" ? 150f
                 : scene == "Refleksi" ? 60f : scene == "Staza" ? 60f : scene == "Rijeka" ? 60f : scene == "Gadanje" ? 40f : scene == "StolniTenis" ? 40f : Round;
             ArcadeGame.RoundOverride = round;
             // A file with 0, 1 or 2 in it runs the test on that graphics level.
@@ -227,7 +227,15 @@ namespace PokretArena.Arcade
                     if (r.sharedMesh == null) missing++;
                     else if (r.enabled && r.isVisible && r.sharedMesh.vertexCount > 3000) drawn++;
                 }
-                bool inView = on && drawn > 0 && missing == 0 && screen.z > 0f && screen.x > 0f && screen.x < 1f && screen.y > 0f && screen.y < 1f;
+                // Split screen: any camera that draws the scene counts.
+                bool seenBy = screen.z > 0f && screen.x > 0f && screen.x < 1f && screen.y > 0f && screen.y < 1f;
+                foreach (var other in Camera.allCameras)
+                {
+                    if (seenBy || other == view || other.cullingMask == 0 || other.rect.width < 0.4f) continue;
+                    Vector3 s = other.WorldToViewportPoint(at + Vector3.up);
+                    seenBy = s.z > 0f && s.x > 0f && s.x < 1f && s.y > 0f && s.y < 1f;
+                }
+                bool inView = on && drawn > 0 && missing == 0 && seenBy;
                 string state = inView ? "in view" : !on ? "" : missing > 0 ? $"{missing} of {total} meshes MISSING" : "NOT DRAWN";
                 parts.Add($"{character.name} {(on ? "on" : "off")} at ({at.x:0.00}, {at.z:0.00}) {state}");
                 // Only the players count: rivals, dancers and keepers may be in view too.

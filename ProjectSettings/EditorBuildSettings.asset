@@ -62,6 +62,15 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Rijeka.unity
     guid: d95eb13a8acaad84284c634ac9211e36
+  - enabled: 1
+    path: Assets/Scenes/Kuglanje.unity
+    guid: 169d9fee2addb0548a9b947205e547b7
+  - enabled: 1
+    path: Assets/Scenes/Jetski.unity
+    guid: 4a5af8ffc4a39f349ab4a17288c5ea49
+  - enabled: 1
+    path: Assets/Scenes/Penjanje.unity
+    guid: 15104f49038adbe4eb75882474c91bb9
   m_configObjects:
     UnityEditor.XR.ARKit.ARKitSettings: {fileID: 11400000, guid: 4103fc9ea2c79674f9890b6153f78296, type: 2}
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: d9a6c1ab7d0a11247b571bd78b885cc3, type: 2}

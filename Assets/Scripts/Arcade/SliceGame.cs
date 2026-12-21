@@ -49,6 +49,7 @@ namespace PokretArena.Arcade
             public float age;
         }
 
+        protected override bool ScoreRival => true;
         protected override string Title => "VOĆNI REZ";
         protected override string HowTo =>
             "Brzim zamahom ruke sijeci voće koje leti.\nNE DIRAJ bodljikave kaktuse! Veliku lubenicu presijeci dvaput.\nNiz rezova podiže množitelj, a kraj je ZAVRŠNICA.\nDvoje: svatko reže na svojoj strani, sredina je za oboje.";

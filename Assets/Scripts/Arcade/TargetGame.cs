@@ -11,6 +11,8 @@ namespace PokretArena.Arcade
     /// While the hand is up a ring shows where the ball will go; where the hand is against the shoulder aims it.
     /// Round targets with rings (the gold middle is the most), targets that slide, stacks of cans to knock over and
     /// balloons that float up. For two: shared targets, each player's balls in their colour.
+    /// Alone, a rival shooter stands at the next stand and throws at the same targets: who hits a target first
+    /// takes it, and the one with more points wins. Better rivals throw faster and miss less; targets get smaller.
     /// </summary>
     public sealed class TargetGame : ArcadeGame, IBotGame, IMultiBot
     {
@@ -45,6 +47,19 @@ namespace PokretArena.Arcade
         protected override PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Hands;
         protected override Color[] HandColors => new[] { new Color(1f, 0.8f, 0.55f), new Color(1f, 0.8f, 0.55f) };
         protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Park);
+        protected override string RivalLine => $"{Rivals.Name("Gadanje", false)}  ·  {Rivals.Line("Gadanje")}";
+
+        /// <summary>The rival is "player" 2 for balls and hits.</summary>
+        const int RivalSide = 2;
+        static readonly Vector3 RivalAt = new Vector3(2.15f, 0f, 0.4f);
+        PoseCharacter _rivalPerson;
+        readonly Puppet _puppet = new Puppet();
+        float _rivalNext, _rivalSwing = -1f, _skill;
+        int _rivalScore;
+        Target _rivalTarget;
+        Text _rivalText;
+        string _rivalNote = "";
+        bool Rival => PlayerCount < 2;
 
         readonly List<Target> _targets = new List<Target>();
         readonly List<Ball> _balls = new List<Ball>();
@@ -52,9 +67,9 @@ namespace PokretArena.Arcade
         readonly float[,] _ready = new float[2, 2];
         readonly bool[,] _raised = new bool[2, 2];
         readonly Vector3[,] _aimed = new Vector3[2, 2];
-        readonly int[] _throws = new int[2], _hitsBy = new int[2];
+        readonly int[] _throws = new int[3], _hitsBy = new int[3];
         Material _red, _white, _gold, _can, _wood;
-        readonly Material[] _ballMaterials = new Material[2];
+        readonly Material[] _ballMaterials = new Material[3];
         float _spawn;
 
         public int Hits => _hitsBy[0] + _hitsBy[1];
@@ -75,6 +90,15 @@ namespace PokretArena.Arcade
                 aim.gameObject.SetActive(false);
                 _aims[p] = aim;
             }
+            _ballMaterials[RivalSide] = Outdoor.Paint(new Color(0.35f, 0.65f, 0.35f), 0.5f);
+            _rivalPerson = TakeCharacter("Opponent 1");
+            // The rival's stand: a counter with a bucket of balls.
+            Outdoor.Solid("Counter", Neon.Cube, _wood, transform, RivalAt + new Vector3(0f, 0.5f, 0.55f), new Vector3(1.1f, 1f, 0.3f));
+            Outdoor.Solid("Bucket", Neon.Cylinder, _ballMaterials[RivalSide], transform, RivalAt + new Vector3(-0.35f, 1.1f, 0.55f), new Vector3(0.22f, 0.1f, 0.22f));
+            var pill = Look.HudPill(ScreenRoot, "Rival", 24f);
+            UiKit.Place(pill.rectTransform, new Vector2(1f, 1f), new Vector2(-40f, -150f), new Vector2(360f, 96f));
+            _rivalText = Look.Text(pill.transform, "", 30, Color.white, TextAnchor.MiddleCenter);
+            UiKit.Fill(_rivalText.rectTransform);
             // A low wooden fence and a shelf for the cans.
             Outdoor.Solid("Fence", Neon.Cube, _wood, transform, new Vector3(0f, 0.4f, Plane + 1.5f), new Vector3(8f, 0.8f, 0.1f));
             Outdoor.Solid("Shelf", Neon.Cube, _wood, transform, new Vector3(0f, 0.9f, Plane + 0.3f), new Vector3(7f, 0.06f, 0.5f));
@@ -87,8 +111,14 @@ namespace PokretArena.Arcade
             _targets.Clear();
             foreach (var b in _balls) Destroy(b.t.gameObject);
             _balls.Clear();
-            _throws[0] = _throws[1] = _hitsBy[0] = _hitsBy[1] = 0;
+            _throws[0] = _throws[1] = _hitsBy[0] = _hitsBy[1] = _throws[RivalSide] = _hitsBy[RivalSide] = 0;
             _spawn = 0.5f;
+            _skill = Rivals.Skill("Gadanje");
+            _rivalScore = 0;
+            _rivalNext = 2f;
+            _rivalTarget = null;
+            _rivalNote = "";
+            if (Rival) FileLog.Write($"[Targets] Against {Rivals.Name("Gadanje", false)}, skill {_skill:0.00}");
         }
 
         float Progress => Mathf.Clamp01(PlayTime / RoundLength);
@@ -104,6 +134,7 @@ namespace PokretArena.Arcade
             }
             for (int i = _targets.Count - 1; i >= 0; i--) MoveTarget(_targets[i], i, dt);
             for (int p = 0; p < PlayerCount; p++) Hands(p, dt);
+            if (Rival) RivalThrows(dt);
             for (int i = _balls.Count - 1; i >= 0; i--) MoveBall(_balls[i], i, dt);
         }
 
@@ -121,7 +152,7 @@ namespace PokretArena.Arcade
                 case Kind.Board:
                 case Kind.Slider:
                     // Rings of red and white with a gold middle, on a post.
-                    target.radius = kind == Kind.Slider ? 0.4f : 0.5f;
+                    target.radius = (kind == Kind.Slider ? 0.4f : 0.5f) * Mathf.Lerp(1.1f, 0.8f, Rival ? _skill : 0.5f);
                     for (int ring = 0; ring < 4; ring++)
                     {
                         var m = ring == 3 ? _gold : ring % 2 == 0 ? _red : _white;
@@ -130,7 +161,7 @@ namespace PokretArena.Arcade
                     }
                     Outdoor.Solid("Post", Neon.Cylinder, _wood, target.t, new Vector3(0f, -1f, 0.05f), new Vector3(0.06f, 1f, 0.06f));
                     target.home = new Vector3(Random.Range(-2.4f, 2.4f), Random.Range(1.2f, 2.4f), Plane);
-                    target.speed = kind == Kind.Slider ? Random.Range(0.8f, 1.4f) * (Random.value < 0.5f ? -1f : 1f) : 0f;
+                    target.speed = kind == Kind.Slider ? Random.Range(0.8f, 1.4f) * Mathf.Lerp(0.9f, 1.4f, Rival ? _skill : 0.5f) * (Random.value < 0.5f ? -1f : 1f) : 0f;
                     target.life = kind == Kind.Slider ? 7f : 9f;
                     break;
                 case Kind.Cans:
@@ -275,9 +306,10 @@ namespace PokretArena.Arcade
                     bestDistance = d;
                 }
             }
-            var color = PlayerCount > 1 ? PlayersView.Colors[ball.player] : Look.Yellow;
+            var color = ball.player == RivalSide ? new Color(0.35f, 0.75f, 0.35f) : PlayerCount > 1 ? PlayersView.Colors[ball.player] : Look.Yellow;
             if (best == null)
             {
+                if (ball.player == RivalSide) { Sparks.Burst(ball.to, new Color(0.9f, 0.9f, 0.85f), 6, 1f, 0.04f); return; }
                 string near = "none";
                 float nearest = float.MaxValue;
                 foreach (var target in _targets)
@@ -292,6 +324,16 @@ namespace PokretArena.Arcade
             }
             best.hit = true;
             _hitsBy[ball.player]++;
+            if (ball.player == RivalSide)
+            {
+                // The rival takes it: their points, in their colour.
+                int got = best.kind == Kind.Cans ? 60 : best.kind == Kind.Balloon ? 40 : bestDistance / best.radius < 0.28f ? 100 : bestDistance / best.radius < 0.55f ? 50 : 25;
+                _rivalScore += got;
+                Popup($"{Rivals.Name("Gadanje", false)} +{got}", best.t.localPosition + Vector3.up * 0.6f, color, 52, 0.9f);
+                Sparks.Burst(best.t.localPosition, color, 20, 2.2f, 0.05f);
+                ArcadeSfx.Play(ArcadeSfx.Thud, 0.5f, 1.1f);
+                return;
+            }
             AddCombo(ball.player);
             int points;
             string call;
@@ -317,10 +359,91 @@ namespace PokretArena.Arcade
         protected override void OnRoundEnd()
         {
             foreach (var aim in _aims) aim.gameObject.SetActive(false);
+            if (!Rival) return;
+            bool won = PlayerScores[0] > _rivalScore;
+            if (won) AddPoints(0, 300);
+            _rivalNote = Rivals.Book("Gadanje", won, false);
+            FileLog.Write($"[Targets] Over: player {PlayerScores[0]}, rival {_rivalScore} ({_hitsBy[RivalSide]}/{_throws[RivalSide]})");
+        }
+
+        // ---------- The rival at the next stand ----------
+
+        void RivalThrows(float dt)
+        {
+            _rivalNext -= dt;
+            if (_rivalTarget != null && (_rivalTarget.hit || !_targets.Contains(_rivalTarget))) _rivalTarget = null;
+            if (_rivalNext > 0.5f || _rivalSwing >= 0f) return;
+            if (_rivalTarget == null)
+            {
+                // The best target still free; a good rival goes for the ones worth more.
+                float best = float.MinValue;
+                foreach (var t in _targets)
+                {
+                    if (t.hit || t.t.localScale.x < 0.9f || t.life < 1f) continue;
+                    float worth = (t.kind == Kind.Cans ? 60f : t.kind == Kind.Balloon ? 40f : 60f) * Mathf.Lerp(0.5f, 1f, _skill) - Mathf.Abs(t.t.localPosition.x - RivalAt.x) * 8f + Random.Range(0f, 30f);
+                    if (worth > best) { best = worth; _rivalTarget = t; }
+                }
+                if (_rivalTarget == null) return;
+            }
+            if (_rivalNext > 0f) return;
+            _rivalSwing = 0f;
+        }
+
+        void RivalRelease()
+        {
+            var target = _rivalTarget;
+            _rivalNext = Mathf.Lerp(1.9f, 0.95f, _skill) * Random.Range(0.85f, 1.2f) / Mathf.Sqrt(Prefs.Pace);
+            if (target == null || target.hit) return;
+            Vector3 goal = target.t.localPosition + (target.kind == Kind.Slider ? new Vector3(target.speed * BallTime, 0f, 0f) : target.kind == Kind.Balloon ? new Vector3(0f, target.speed * BallTime, 0f) : Vector3.zero);
+            goal += (Vector3)(Random.insideUnitCircle * Mathf.Lerp(0.55f, 0.16f, _skill));
+            goal.z = Plane;
+            _throws[RivalSide]++;
+            var ball = new Ball { player = RivalSide, from = RivalAt + new Vector3(0.2f, 1.85f, 0.4f), to = goal };
+            ball.t = Outdoor.Solid("Ball", Neon.Sphere, _ballMaterials[RivalSide], transform, ball.from, Vector3.one * 0.14f).transform;
+            _balls.Add(ball);
+            ArcadeSfx.Play(ArcadeSfx.Whoosh, 0.3f, 1.2f);
+            _rivalTarget = null;
+        }
+
+        protected override void OnAnyFrame(float dt)
+        {
+            bool shown = Rival && Current is Phase.Play or Phase.Countdown or Phase.Ready;
+            _rivalText.transform.parent.gameObject.SetActive(Rival && Current is Phase.Play or Phase.Countdown);
+            if (_rivalPerson != null) _rivalPerson.gameObject.SetActive(Rival);
+            if (!Rival || _rivalPerson == null) return;
+            bool ahead = PlayerScores[0] >= _rivalScore;
+            _rivalText.supportRichText = true;
+            _rivalText.text = $"{Rivals.Name("Gadanje", false)}  <b><color=#{(ahead ? "FFFFFF" : "FF8A70")}>{_rivalScore}</color></b>";
+            // The rival's arm: aims with the ball up by the ear, then throws through.
+            var q = _puppet;
+            Vector3 aim = new Vector3(0.22f, 1.75f, -0.05f), through = new Vector3(0.1f, 1.45f, 0.55f), rest = new Vector3(0.2f, 1.05f, 0.15f);
+            Vector3 right = rest;
+            if (_rivalSwing >= 0f)
+            {
+                _rivalSwing += dt;
+                right = _rivalSwing < 0.35f ? aim : through;
+                if (_rivalSwing >= 0.35f && _rivalSwing - dt < 0.35f) RivalRelease();
+                if (_rivalSwing > 0.65f) _rivalSwing = -1f;
+            }
+            else if (_rivalTarget != null && Current == Phase.Play) right = aim;
+            float k = 1f - Mathf.Exp(-dt / (_rivalSwing >= 0.35f ? 0.04f : 0.1f));
+            q.right = Vector3.Lerp(q.right, right, k);
+            q.left = Vector3.Lerp(q.left, _rivalSwing is >= 0f and < 0.35f || (_rivalTarget != null && Current == Phase.Play) ? new Vector3(-0.15f, 1.5f, 0.4f) : new Vector3(-0.2f, 1.05f, 0.1f), k);
+            q.dip = 0.03f;
+            q.bend = _rivalSwing >= 0.35f ? 0.12f : 0f;
+            q.lean = 0f;
+            q.stanceWidth = 0.28f;
+            q.stanceDepth = 0.18f;
+            q.position = RivalAt;
+            q.yaw = -12f;
+            q.stride = Vector3.zero;
+            q.Solve(dt);
+            _rivalPerson.pose = q.joints;
+            _rivalPerson.source = null;
         }
 
         protected override string ResultText(bool record, int best) =>
-            $"{FinalScore}|pogodaka {_hitsBy[0]} od {_throws[0]} bacanja" + (record ? "  ·  NOVI REKORD!" : $"  ·  Rekord: {best}");
+            $"{(PlayerScores[0] > _rivalScore ? "POBJEDA" : "PORAZ")} {PlayerScores[0]} : {_rivalScore}|protiv {Rivals.Name("Gadanje", false)}  ·  pogodaka {_hitsBy[0]} od {_throws[0]} bacanja" + (record ? "  ·  NOVI REKORD!" : $"  ·  Rekord: {best}") + (_rivalNote != "" ? $"\n{_rivalNote}" : "");
 
         protected override string TwoPlayerResult()
         {
@@ -394,9 +517,10 @@ namespace PokretArena.Arcade
 
         public bool TestPassed(out string summary)
         {
-            summary = $"players {PlayerCount}: throws {_throws[0]}/{_throws[1]}, hits {_hitsBy[0]}/{_hitsBy[1]}";
+            summary = $"players {PlayerCount}: throws {_throws[0]}/{_throws[1]}, hits {_hitsBy[0]}/{_hitsBy[1]}" + (Rival ? $", rival {_skill:0.00} {_hitsBy[RivalSide]}/{_throws[RivalSide]} for {_rivalScore}" : "");
             bool ok = true;
-            for (int p = 0; p < PlayerCount; p++) ok &= _throws[p] >= 6 && _hitsBy[p] >= _throws[p] * 0.4f;
+            for (int p = 0; p < PlayerCount; p++) ok &= _throws[p] >= 6 && _hitsBy[p] >= _throws[p] * 0.3f;
+            if (Rival) ok &= _throws[RivalSide] >= 5;
             return ok;
         }
     }

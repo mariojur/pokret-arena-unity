@@ -30,6 +30,22 @@ namespace PokretArena.Arcade
         protected bool CountingDown => Current == Phase.Countdown;
         /// <summary>A line about the rival for the start card; null for none.</summary>
         protected virtual string RivalLine => null;
+
+        /// <summary>
+        /// Alone, the round is a duel with a rival from the ladder in `Rivals` who plays the same round at the next
+        /// station: their score rises as they play (shown live under the player's), and the higher score wins. Games
+        /// with a rival of their own leave this off.
+        /// </summary>
+        protected virtual bool ScoreRival => false;
+        string RivalScene => SceneManager.GetActiveScene().name;
+        bool RivalWoman => RivalScene.Length % 2 == 0;
+        bool Dueling => ScoreRival && PlayerCount < 2 && Session.Current != Session.Mode.Coop;
+        int _duelScore, _duelTotal;
+        float _duelNext;
+        Text _duelText;
+        GameObject _duelPanel;
+        /// <summary>The rival's score in a duel (for tests and results).</summary>
+        public int RivalScore => _duelScore;
         protected virtual ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Beach);
         /// <summary>How the player is drawn: a painted figure, or only gloves for games seen through the player's eyes.</summary>
         protected virtual PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Character;
@@ -210,6 +226,14 @@ namespace PokretArena.Arcade
             UiKit.Place(scoreTitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(300f, 30f));
             _score = Look.Text(scorePanel.transform, "0", 70, Color.white);
             UiKit.Place(_score.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 4f), new Vector2(300f, 84f));
+            // Under it: the rival's score in a duel.
+            var duel = Look.HudPill(_hud, "Duel", 24f);
+            _duelPanel = duel.gameObject;
+            UiKit.Place(duel.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(380f, 64f));
+            _duelText = Look.Text(duel.transform, "", 30, Color.white);
+            UiKit.Fill(_duelText.rectTransform);
+            _duelText.supportRichText = true;
+            _duelPanel.SetActive(false);
             _combo = Look.Text(_hud, "", 40, Look.Orange);
             UiKit.Place(_combo.rectTransform, new Vector2(1f, 1f), new Vector2(-170f, -290f), new Vector2(340f, 56f));
             Outlined(_combo, Color.white, 4f);
@@ -383,7 +407,8 @@ namespace PokretArena.Arcade
             foreach (var crown in FindObjectsByType<Crown>(FindObjectsSortMode.None)) Destroy(crown.gameObject);
             for (int p = 0; p < 2; p++)
                 if (AvatarOf(p) != null && AvatarOf(p).character != null) AvatarOf(p).character.tint = Color.clear;
-            if (_modeLine != null) _modeLine.text = ModeLine() + (RivalLine != null && !Session.NeedsTwo ? $"  ·  {RivalLine}" : "");
+            string rival = RivalLine ?? (ScoreRival ? $"{Rivals.Name(RivalScene, RivalWoman)}  ·  {Rivals.Line(RivalScene)}" : null);
+            if (_modeLine != null) _modeLine.text = ModeLine() + (rival != null && !Session.NeedsTwo ? $"  ·  {rival}" : "");
             _readySince = Time.unscaledTime;
             _joined[0] = _joined[1] = false;
             _upFor[0] = _upFor[1] = 0f;
@@ -416,6 +441,13 @@ namespace PokretArena.Arcade
             _needHandsDown = true;
             RefreshHud();
             SetCursor(false);
+            _duelScore = 0;
+            _duelNext = 2f;
+            var entry = GameCatalog.Get(RivalScene);
+            // What the rival will make by the end: about the game's target score, more for better rivals.
+            _duelTotal = Mathf.RoundToInt((entry.HasValue && entry.Value.target > 0 ? entry.Value.target : 1000) * Mathf.Lerp(0.6f, 1.45f, Rivals.Skill(RivalScene)) * RoundLength / Mathf.Max(1f, RoundSeconds) / 5f) * 5;
+            _duelPanel.SetActive(Dueling);
+            if (Dueling) FileLog.Write($"[Arcade] Duel against {Rivals.Name(RivalScene, RivalWoman)}, skill {Rivals.Skill(RivalScene):0.00}, aiming at {_duelTotal}");
             Guard(OnRoundStart, "OnRoundStart");
             if (Session.Challenge != null && Session.Challenge.game == SceneManager.GetActiveScene().name)
                 ShowBanner($"CILJ: {Session.Challenge.target} BODOVA", Look.Orange, 2.6f);
@@ -546,6 +578,7 @@ namespace PokretArena.Arcade
                         TimeLeft -= dt;
                     }
                     Guard(() => OnPlay(dt), "OnPlay");
+                    if (Dueling) Duel(dt);
                     if (TimeLeft <= 0f) FinishRound();
                     RefreshHud();
                     break;
@@ -728,6 +761,18 @@ namespace PokretArena.Arcade
             TimeLeft = 0f;
             OnRoundEnd();
             if (PoseTracker.Instance != null) PoseTracker.Instance.AllowReorder = true;
+            string duelNote = null;
+            bool duelWon = false;
+            if (Dueling)
+            {
+                // The rival finishes their round too.
+                _duelScore = Mathf.Max(_duelScore, Mathf.RoundToInt(_duelTotal * Random.Range(0.92f, 1.08f) / 5f) * 5);
+                duelWon = Score > _duelScore;
+                if (duelWon) AddPoints(0, 300);
+                duelNote = Rivals.Book(RivalScene, duelWon, RivalWoman);
+                FileLog.Write($"[Arcade] Duel over: player {Score}, {Rivals.Name(RivalScene, RivalWoman)} {_duelScore}: {(duelWon ? "won" : "lost")}");
+            }
+            _duelPanel.SetActive(false);
             int best = PlayerPrefs.GetInt(BestKey, 0);
             // Records are kept for rounds for one.
             bool record = PlayerCount < 2 && Score > best;
@@ -757,8 +802,14 @@ namespace PokretArena.Arcade
                 _resultScore.fontSize = 110;
                 _resultBest.text = $"{NameOf(0)} {PlayerScores[0]}  +  {NameOf(1)} {PlayerScores[1]}\n{(team > teamBest ? "NOVI REKORD TIMA!" : $"Rekord tima: {teamBest}")}";
             }
+            if (duelNote != null)
+            {
+                _resultBest.text = $"{_resultScore.text}  ·  {_resultBest.text}\n{duelNote}".Replace("\n\n", "\n");
+                _resultScore.text = $"{(duelWon ? "POBJEDA" : "PORAZ")} {Score} : {_duelScore}";
+                _resultScore.fontSize = 96;
+            }
             int winner = PlayerCount > 1 && !coop ? Winner() : -1;
-            _trophy.color = winner >= 0 ? PlayersView.Colors[winner] : Look.Yellow;
+            _trophy.color = winner >= 0 ? PlayersView.Colors[winner] : duelNote != null && !duelWon ? new Color(0.6f, 0.65f, 0.7f) : Look.Yellow;
             if (winner >= 0) Celebrate(winner);
             var report = Session.Book(new Session.Outcome
             {
@@ -784,6 +835,21 @@ namespace PokretArena.Arcade
             ArcadeSfx.Play(record || winner >= 0 || coop ? ArcadeSfx.Fanfare : ArcadeSfx.End, 0.8f);
             Stage.Flash(1f);
             FileLog.Write($"[Arcade] {GetType().Name} round finished: {(PlayerCount > 1 ? $"player 1 {PlayerScores[0]}, player 2 {PlayerScores[1]}, winner {Winner() + 1}" : $"score {Score}")}, best combo {BestCombo}");
+        }
+
+        /// <summary>The rival's round: points come in bursts, a little ahead or behind the pace now and then.</summary>
+        void Duel(float dt)
+        {
+            _duelNext -= dt;
+            if (_duelNext <= 0f)
+            {
+                _duelNext = Random.Range(1.2f, 2.8f);
+                float left = Mathf.Max(1f, TimeLeft);
+                int gain = Mathf.RoundToInt((_duelTotal - _duelScore) * Mathf.Min(1f, _duelNext / left) * Random.Range(0.5f, 1.5f) / 5f) * 5;
+                if (gain > 0) _duelScore += gain;
+            }
+            bool ahead = Score >= _duelScore;
+            _duelText.text = $"{Rivals.Name(RivalScene, RivalWoman)}  <b><color=#{(ahead ? "FFFFFF" : "FF8A70")}>{_duelScore}</color></b>  {(ahead ? "· VODIŠ" : "· VODI")}";
         }
 
         float _doubtMarkAt;

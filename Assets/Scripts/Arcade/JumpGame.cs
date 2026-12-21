@@ -34,6 +34,7 @@ namespace PokretArena.Arcade
             public Text label;
         }
 
+        protected override bool ScoreRival => true;
         protected override string Title => "SKOK U DALJ";
         protected override bool TwoPlayers => true;
         // Players throw their arms up when they jump and when they land: no pause then.

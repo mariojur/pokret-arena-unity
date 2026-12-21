@@ -29,6 +29,7 @@ namespace PokretArena.Arcade
             public Text label;
         }
 
+        protected override bool ScoreRival => true;
         protected override string Title => "SKOK U VIS";
         protected override bool TwoPlayers => true;
         protected override bool HandsUpIsAMove => true;

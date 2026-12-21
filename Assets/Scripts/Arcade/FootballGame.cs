@@ -6,7 +6,9 @@ using UnityEngine.UI;
 namespace PokretArena.Arcade
 {
     /// <summary>
-    /// Nogometni izazov: penalties on a small goal. First the player KICKS: a real kick with either leg (the foot
+    /// Nogometni izazov: a penalty shootout against a rival team, five each and then sudden death, as in a real match.
+    /// Alone the player shoots and keeps in turn; two players shoot in turn against each other.
+    /// Penalties on a small goal. First the player KICKS: a real kick with either leg (the foot
     /// swings up fast); the side the foot swings to aims the shot, and a higher kick lifts it. A keeper guesses and
     /// dives. Then the player is the KEEPER: a shooter runs up and kicks, and the player steps and reaches with a hand
     /// (or a foot for a low ball) to where the ball comes. Goals and saves are points. For two the players take turns
@@ -25,9 +27,11 @@ namespace PokretArena.Arcade
         protected override bool HandsUpIsAMove => true;
         protected override bool HandsUpWanted => _keeping;
         protected override string HowTo =>
-            "Prvo pucaš: udari nogom prema TV-u, zamah u stranu bira kut.\nPotom si vratar: zakorači i ispruži ruku gdje lopta ide!\nGolovi i obrane su bodovi.";
+            "Raspucavanje: pet penala svaki, pa do prve razlike.\nPUCAŠ: udari nogom prema TV-u, zamah u stranu bira kut.\nBRANIŠ: zakorači i ispruži ruku gdje lopta ide!";
         protected override Color Accent => Look.Green;
-        protected override float RoundSeconds => 150f;
+        protected override float RoundSeconds => 600f;
+        protected override bool Timed => false;
+        protected override string RivalLine => $"{Rivals.Name("Nogomet", false)}  ·  {Rivals.Line("Nogomet")}";
         protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Park);
 
         Transform _ball, _shadow, _target, _field;
@@ -35,7 +39,12 @@ namespace PokretArena.Arcade
         Runner _keeper, _shooter;
         Ball _step;
         bool _keeping;
-        int _turn, _turns, _player;
+        int _turn, _turns = 10, _player;
+        /// <summary>The shootout: goals and penalties taken by side 0 (the player, or player 1) and side 1 (the rivals, or player 2).</summary>
+        readonly int[] _score = new int[2], _taken = new int[2];
+        readonly System.Collections.Generic.List<bool>[] _marks = { new System.Collections.Generic.List<bool>(), new System.Collections.Generic.List<bool>() };
+        float Skill => Rivals.Skill("Nogomet");
+        string Them => PlayerCount > 1 ? NameOf(1) : Rivals.Name("Nogomet", false);
         float _wait, _flight, _duration, _keeperX, _dive, _diveDir, _runUp;
         Vector3 _from, _to;
         bool _saved, _scored;
@@ -125,9 +134,12 @@ namespace PokretArena.Arcade
                     _standAnkle[p] = Mathf.Min(body.Joint(BodySpace.LeftAnkle).y, body.Joint(BodySpace.RightAnkle).y);
                 }
             }
-            _turns = PlayerCount > 1 ? 8 : 5;
             _turn = 0;
             _keeping = false;
+            _score[0] = _score[1] = _taken[0] = _taken[1] = 0;
+            _marks[0].Clear();
+            _marks[1].Clear();
+            FileLog.Write($"[Football] Shootout: {(PlayerCount > 1 ? "two players" : $"against {Them}, skill {Skill:0.00}")}");
             Cameras();
             NewTurn();
         }
@@ -135,6 +147,9 @@ namespace PokretArena.Arcade
         void NewTurn()
         {
             _player = PlayerCount > 1 ? _turn % 2 : 0;
+            // Alone: shoot, then keep against their shooter, in turn.
+            _keeping = PlayerCount < 2 && _turn % 2 == 1;
+            Cameras();
             _step = Ball.Ready;
             _wait = 7f;
             _saved = _scored = false;
@@ -146,7 +161,9 @@ namespace PokretArena.Arcade
             if (_keeping)
             {
                 // The shooter picks a spot; a ring shows it a moment before the kick, smaller as the game goes on.
-                _to = new Vector3(Random.Range(-HalfWidth + 0.3f, HalfWidth - 0.3f), Random.Range(0.25f, Height - 0.3f), 0.05f);
+                // Better shooters go for the corners.
+                float wide = Mathf.Lerp(Random.Range(0f, 1f), Random.Range(0.65f, 1f), Skill);
+                _to = new Vector3((Random.value < 0.5f ? -1f : 1f) * wide * (HalfWidth - 0.3f), Random.value < Skill * 0.6f ? Random.Range(Height - 0.7f, Height - 0.3f) : Random.Range(0.25f, Height - 0.3f), 0.05f);
                 _from = _ball.position;
                 _wait = Random.Range(1.6f, 2.6f);
             }
@@ -178,20 +195,33 @@ namespace PokretArena.Arcade
         void NextTurn()
         {
             _turn++;
-            if (_turn >= _turns)
+            if (Decided())
             {
-                if (_keeping)
-                {
-                    FinishRound();
-                    return;
-                }
-                // Now the other side: keeping.
-                _keeping = true;
-                _turn = 0;
-                Cameras();
-                ShowBanner("SAD SI VRATAR!", Look.Orange, 1.6f);
+                int won = _score[0] > _score[1] ? 0 : 1;
+                if (PlayerCount < 2) { _rivalNote = Rivals.Book("Nogomet", won == 0, false); if (won == 0) AddPoints(0, 300); }
+                FileLog.Write($"[Football] Shootout over: {_score[0]}:{_score[1]} after {_taken[0]}:{_taken[1]} penalties");
+                FinishRound();
+                return;
             }
+            if (_taken[0] == 5 && _taken[1] == 5 && _turn == 10) ShowBanner("PRODUŽECI: DO PRVE RAZLIKE", Look.Orange, 1.6f);
             NewTurn();
+        }
+
+        string _rivalNote = "";
+
+        /// <summary>Nobody can catch up any more; after five each, the first pair that differs ends it.</summary>
+        bool Decided()
+        {
+            int a = _taken[0], b = _taken[1];
+            if (a != b) return a <= 5 && b <= 5 && (_score[0] + 5 - a < _score[1] || _score[1] + 5 - b < _score[0]);
+            return (a >= 5 && _score[0] != _score[1]) || a >= 12 || (a < 5 && (_score[0] + 5 - a < _score[1] || _score[1] + 5 - b < _score[0]));
+        }
+
+        void Mark(int side, bool goal)
+        {
+            _taken[side]++;
+            if (goal) _score[side]++;
+            _marks[side].Add(goal);
         }
 
         // ---------- Kicking ----------
@@ -221,6 +251,7 @@ namespace PokretArena.Arcade
             {
                 Popup("PREKASNO!", new Vector3(0f, 1.8f, 3f), Look.Coral, 70, 1.1f);
                 _kicks[_player]++;
+                Mark(_player, false);
                 _step = Ball.After;
                 _wait = 1f;
             }
@@ -244,7 +275,7 @@ namespace PokretArena.Arcade
             _flight = 0f;
             _step = Ball.Flight;
             // The keeper guesses: right more often when the shot goes right, a little better as the game goes on.
-            bool reads = Random.value < Mathf.Lerp(0.3f, 0.5f, _turn / (float)_turns) * Mathf.Sqrt(Prefs.Pace);
+            bool reads = Random.value < Mathf.Lerp(0.22f, 0.62f, Skill);
             _diveDir = reads ? Mathf.Sign(x + 0.001f) : Random.value < 0.5f ? -1f : 1f;
             if (Mathf.Abs(x) < 0.5f && Random.value < 0.3f) _diveDir = 0f;
             ArcadeSfx.Play(ArcadeSfx.Kick, 1f, 1.1f);
@@ -258,13 +289,13 @@ namespace PokretArena.Arcade
             _wait -= dt;
             _runUp = Mathf.Clamp01(1f - _wait / 1.6f);
             // The ring shows where the ball will go from a second before the kick.
-            bool show = _wait < 1f + 0.4f / Prefs.Pace;
+            bool show = _wait < Mathf.Lerp(1.35f, 0.6f, Skill);
             _target.gameObject.SetActive(show);
             _target.position = new Vector3(_to.x, _to.y, 0.1f);
             _target.localScale = Vector3.one * Mathf.Lerp(0.8f, 0.45f, Mathf.Clamp01(1f - _wait));
             if (_wait > 0f) return;
             _from = _ball.position;
-            _duration = Mathf.Lerp(1.05f, 0.7f, _turn / (float)_turns) / Mathf.Sqrt(Prefs.Pace);
+            _duration = Mathf.Lerp(1.05f, 0.62f, Skill);
             _flight = 0f;
             _shots[_player]++;
             _step = Ball.Flight;
@@ -283,7 +314,7 @@ namespace PokretArena.Arcade
             if (!_keeping)
             {
                 // The keeper dives after a short reaction.
-                if (_flight > 0.15f) _dive = Mathf.MoveTowards(_dive, 1f, dt * 3.5f);
+                if (_flight > Mathf.Lerp(0.22f, 0.1f, Skill)) _dive = Mathf.MoveTowards(_dive, 1f, dt * Mathf.Lerp(2.6f, 4.6f, Skill));
                 if (k >= 1f) Judge(KeeperReaches(_to));
                 return;
             }
@@ -329,6 +360,7 @@ namespace PokretArena.Arcade
             if (!_keeping)
             {
                 bool inside = Mathf.Abs(_to.x) < HalfWidth && _to.y < Height;
+                Mark(_player, inside && !stopped);
                 if (!inside)
                 {
                     Popup(_to.y >= Height ? "PREKO GOLA" : "PORED GOLA", at, Look.Coral, 70, 1.1f);
@@ -354,6 +386,7 @@ namespace PokretArena.Arcade
             }
             else if (stopped)
             {
+                Mark(1, false);
                 _saves[_player]++;
                 AddScore(_player, 120, at, color, "OBRANA! +120");
                 ArcadeSfx.Play(ArcadeSfx.Cheer, 0.7f);
@@ -363,6 +396,7 @@ namespace PokretArena.Arcade
             }
             else
             {
+                Mark(1, true);
                 Popup("GOL ZA NJIH", at, Look.Coral, 70, 1.1f);
                 ArcadeSfx.Play(ArcadeSfx.Bad, 0.6f);
             }
@@ -406,19 +440,20 @@ namespace PokretArena.Arcade
 
         void Info()
         {
-            string Line(int p) => $"{(PlayerCount > 1 ? NameOf(p) + ": " : "")}golovi {_goals[p]}/{_kicks[p]} · obrane {_saves[p]}/{_shots[p]}";
-            string phase = _keeping ? "VRATAR" : "PUCANJE";
-            _info.text = PlayerCount > 1 ? $"{phase} · {Line(0)}   {Line(1)}" : $"{phase} {Mathf.Min(_turn + 1, _turns)}/{_turns} · {Line(0)}";
+            string Dots(int side) { var s = ""; for (int i = 0; i < Mathf.Max(5, _marks[side].Count); i++) s += i < _marks[side].Count ? _marks[side][i] ? "<color=#3DDC84>●</color>" : "<color=#FF6B5B>●</color>" : "○"; return s; }
+            _info.supportRichText = true;
+            _info.text = $"{NameOf(0)} {Dots(0)}  <b>{_score[0]} : {_score[1]}</b>  {Dots(1)} {Them}";
         }
 
         protected override string ResultText(bool record, int best) =>
-            $"{FinalScore}|golovi {_goals[0]}/{_kicks[0]} · obrane {_saves[0]}/{_shots[0]}" + (record ? "  ·  NOVI REKORD!" : $"  ·  Rekord: {best}");
+            $"{(_score[0] > _score[1] ? "POBJEDA" : "PORAZ")} {_score[0]}:{_score[1]}|na penale protiv {Them}  ·  golovi {_goals[0]}/{_kicks[0]}, obrane {_saves[0]}/{_shots[0]}{(_rivalNote != "" ? $"\n{_rivalNote}" : "")}";
+
+        protected override int Winner() => _score[0] > _score[1] ? 0 : _score[1] > _score[0] ? 1 : -1;
 
         protected override string TwoPlayerResult()
         {
             int winner = Winner();
-            string Line(int p) => $"{NameOf(p)}: {PlayerScores[p]} (golovi {_goals[p]}, obrane {_saves[p]})";
-            return (winner < 0 ? "NERIJEŠENO!" : $"POBJEDA: {NameOf(winner)}!") + $"|{Line(0)}\n{Line(1)}";
+            return $"POBJEDA: {NameOf(winner)}!|na penale {_score[0]} : {_score[1]}";
         }
 
         static Texture2D _ballTexture;
@@ -490,8 +525,8 @@ namespace PokretArena.Arcade
         {
             summary = $"players {PlayerCount}: " + string.Join("; ", System.Array.ConvertAll(new[] { 0, 1 }, p =>
                 p < PlayerCount ? $"P{p + 1} goals {_goals[p]}/{_kicks[p]}, saves {_saves[p]}/{_shots[p]}" : "")).TrimEnd(' ', ';');
-            bool ok = _keeping;
-            for (int p = 0; p < PlayerCount; p++) ok &= _kicks[p] >= 2 && _goals[p] >= 1 && _saves[p] >= 1 && _shots[p] >= 2;
+            bool ok = true;
+            for (int p = 0; p < PlayerCount; p++) ok &= _kicks[p] >= 2 && _goals[p] >= 1 && (PlayerCount > 1 || _saves[p] >= 1 && _shots[p] >= 2);
             return ok;
         }
     }
