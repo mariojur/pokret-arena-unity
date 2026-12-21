@@ -666,7 +666,7 @@ namespace PokretArena.Arcade
         }
 
         /// <summary>Clearly above the head: a guard beside the face or a racket held high must not pause the game.</summary>
-        static bool HighAbove(BodySpace body) => body.BothHandsUp && Mathf.Min(body.Hand(0).y, body.Hand(1).y) > body.Head.y + 0.22f;
+        static bool HighAbove(BodySpace body) => body.BothHandsUp && body.Rise > -0.1f && Mathf.Min(body.Hand(0).y, body.Hand(1).y) > body.Head.y + 0.22f;
 
         /// <summary>True once both hands have been held above the head for <paramref name="seconds"/>; shows a filling ring meanwhile.</summary>
         bool HoldHandsUp(float seconds, string label, float showAfter)

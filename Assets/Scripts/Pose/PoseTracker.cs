@@ -71,17 +71,21 @@ namespace PokretArena.Pose
         public static PoseTracker Instance { get; private set; }
 
         /// <summary>Which body tracking runs: Google's MediaPipe on the camera picture, or Apple's ARKit body tracking (iPhone only).</summary>
-        public enum Engine { MediaPipe, Apple }
+        public enum Engine { MediaPipe, Apple, Vision }
         // A new key: Apple's tracking was the iPhone default before and did not work for Mario, so everyone starts on MediaPipe.
         const string EngineKey = "pose.engine2";
         /// <summary>The tracking chosen in the settings. MediaPipe is the default everywhere; Apple's follows only one person.</summary>
         public Engine Preferred => (Engine)PlayerPrefs.GetInt(EngineKey, (int)Engine.MediaPipe);
         /// <summary>The tracking that runs now. MediaPipe also stands in where Apple's cannot: front camera, editor.</summary>
         public Engine Using { get; private set; } = Engine.MediaPipe;
-        public static string EngineLabel(Engine engine) => engine == Engine.Apple ? "APPLE" : "MEDIAPIPE";
+        public static string EngineLabel(Engine engine) => engine == Engine.Apple ? "APPLE" : engine == Engine.Vision ? "VISION" : "MEDIAPIPE";
         /// <summary>Set by the Apple tracking (iPhone build only): starts it and reports through <see cref="AppleResult"/>, and stops it.</summary>
         public static Func<PoseTracker, IEnumerator> AppleStart;
         public static Action AppleStop;
+        /// <summary>The same for our own camera with Apple Vision (see <see cref="VisionBodySource"/>); it also answers through <see cref="AppleResult"/>.</summary>
+        public static Func<PoseTracker, IEnumerator> VisionStart;
+        public static Action VisionStop;
+        bool _restartEngine;
         public bool AppleResult { get; set; }
         bool _appleFailed, _switching;
         float _feedAspect = 1f;
@@ -178,7 +182,7 @@ namespace PokretArena.Pose
         /// <summary>For replays: the width of the recorded picture over its height.</summary>
         public float? TestAspect { get; set; }
         /// <summary>Width over height of the picture the joints are measured in (the joints' x and y are shares of each).</summary>
-        public float PictureAspect => TestAspect ?? (Using == Engine.Apple ? _feedAspect : !Simulated && _preview != null && _preview.height > 0 ? _preview.width / (float)_preview.height : 1f);
+        public float PictureAspect => TestAspect ?? (Using != Engine.MediaPipe ? _feedAspect : !Simulated && _preview != null && _preview.height > 0 ? _preview.width / (float)_preview.height : 1f);
         /// <summary>The pose tracking runs on the graphics chip (faster on the iPhone) rather than the processor.</summary>
         public bool UsesGpu { get; private set; }
 
@@ -458,14 +462,17 @@ namespace PokretArena.Pose
             PlayerPrefs.Save();
             if (!Simulated && testImage == null && !_starting)
             {
-                if (Using == Engine.Apple || Wanted == Engine.Apple) StartCoroutine(ApplyEngine());
+                // Our own camera has to start again for another lens.
+                _restartEngine = Using == Engine.Vision;
+                if (Using != Engine.MediaPipe || Wanted != Engine.MediaPipe) StartCoroutine(ApplyEngine());
                 else StartCoroutine(StartCamera());
             }
         }
 
         /// <summary>The tracking that should run: Apple's when chosen and possible, otherwise MediaPipe.</summary>
-        Engine Wanted => Preferred == Engine.Apple && AppleStart != null && !_appleFailed && !Simulated && testImage == null
-            && Choice != CameraChoice.Front ? Engine.Apple : Engine.MediaPipe;
+        Engine Wanted => _appleFailed || Simulated || testImage != null ? Engine.MediaPipe
+            : Preferred == Engine.Apple && AppleStart != null && Choice != CameraChoice.Front ? Engine.Apple
+            : Preferred == Engine.Vision && VisionStart != null ? Engine.Vision : Engine.MediaPipe;
 
         /// <summary>Chooses the tracking in the settings; it changes at once.</summary>
         public void SetEngine(Engine engine)
@@ -481,12 +488,19 @@ namespace PokretArena.Pose
         IEnumerator ApplyEngine()
         {
             while (_switching || _starting) yield return null;
-            if (Wanted == Using) yield break;
+            if (Wanted == Using && !_restartEngine) yield break;
+            _restartEngine = false;
             _switching = true;
             try
             {
                 Lose();
-                if (Wanted == Engine.Apple)
+                if (Using != Engine.MediaPipe)
+                {
+                    (Using == Engine.Apple ? AppleStop : VisionStop)?.Invoke();
+                    yield return new WaitForSecondsRealtime(0.5f);
+                }
+                var wanted = Wanted;
+                if (wanted != Engine.MediaPipe)
                 {
                     if (_camera != null)
                     {
@@ -497,23 +511,18 @@ namespace PokretArena.Pose
                     }
                     PlayerPrefs.SetInt("pose.apple.trying", 1);
                     PlayerPrefs.Save();
-                    yield return AppleStart(this);
+                    yield return (wanted == Engine.Apple ? AppleStart : VisionStart)(this);
                     PlayerPrefs.DeleteKey("pose.apple.trying");
                     if (AppleResult)
                     {
-                        Using = Engine.Apple;
-                        PoseRecorder.Source = "apple";
-                        Status = "Tražim osobu… (Apple)";
-                        FileLog.Write("[PoseTracker] Using Apple body tracking");
+                        Using = wanted;
+                        PoseRecorder.Source = wanted == Engine.Apple ? "apple" : "vision";
+                        Status = $"Tražim osobu… ({EngineLabel(wanted)})";
+                        FileLog.Write($"[PoseTracker] Using {EngineLabel(wanted)} body tracking");
                         yield break;
                     }
                     _appleFailed = true;
-                    FileLog.Write("[PoseTracker] Apple body tracking did not start; MediaPipe instead");
-                }
-                else
-                {
-                    AppleStop?.Invoke();
-                    yield return new WaitForSecondsRealtime(0.5f);
+                    FileLog.Write($"[PoseTracker] {EngineLabel(wanted)} body tracking did not start; MediaPipe instead");
                 }
                 Using = Engine.MediaPipe;
                 PoseRecorder.Source = "mediapipe";
@@ -545,6 +554,22 @@ namespace PokretArena.Pose
             if (_lastResultMs > 0) TrackingFps = SmoothRate(TrackingFps, now - _lastResultMs);
             _lastResultMs = now;
             Status = HasPose ? "Pratim (Apple)" : "Tražim osobu… (Apple)";
+            PoseRecorder.Add(this);
+        }
+
+        /// <summary>Up to two people from our own camera (see <see cref="VisionBodySource"/>); who is who is decided here as for MediaPipe.</summary>
+        public void FeedPeople(int count, Vector3[][] body, Vector2[][] picture, float[][] visibility, float latencyMs, float inferenceMs, float aspect)
+        {
+            _feedAspect = aspect;
+            double now = _clock.Elapsed.TotalMilliseconds;
+            for (int i = 0; i < count; i++) Candidate(i, body[i], picture[i], visibility[i], false);
+            Publish(count);
+            LatencyMs = Smooth(LatencyMs, latencyMs);
+            InferenceMs = Smooth(InferenceMs, inferenceMs);
+            ResultId++;
+            if (_lastResultMs > 0) CameraFps = TrackingFps = SmoothRate(TrackingFps, now - _lastResultMs);
+            _lastResultMs = now;
+            Status = HasPose ? "Pratim (Vision)" : "Tražim osobu… (Vision)";
             PoseRecorder.Add(this);
         }
 
@@ -831,7 +856,7 @@ namespace PokretArena.Pose
 
         void Update()
         {
-            if (Using == Engine.Apple || _switching || _landmarker == null || _starting) return;
+            if (Using != Engine.MediaPipe || _switching || _landmarker == null || _starting) return;
 
             double now = _clock.Elapsed.TotalMilliseconds;
             if (_testVideo != null) testImage = _testVideo[(int)(TestVideoTime * _testVideoFps) % _testVideo.Length];

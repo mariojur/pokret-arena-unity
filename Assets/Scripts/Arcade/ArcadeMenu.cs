@@ -622,7 +622,7 @@ namespace PokretArena.Arcade
         void ToggleEngine()
         {
             var tracker = PoseTracker.Instance;
-            if (tracker != null) tracker.SetEngine(tracker.Preferred == PoseTracker.Engine.Apple ? PoseTracker.Engine.MediaPipe : PoseTracker.Engine.Apple);
+            if (tracker != null) tracker.SetEngine((PoseTracker.Engine)(((int)tracker.Preferred + 1) % 3));
             RefreshSettings();
         }
 
