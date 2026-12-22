@@ -648,7 +648,7 @@ namespace PokretArena.Arcade
                 if (!cell.solid || cell.warn >= 0f || cell.kind == Kind.Moving || cell.kind == Kind.Trap) continue;
                 if (!_depthOk && cell.row != 1) continue;
                 // Two players keep to their own side.
-                if (PlayerCount > 1 && (p == 0 ? cell.col > 2 : cell.col < 2)) continue;
+                if (PlayerCount > 1 && (p == 0 ? cell.col > 1 : cell.col < 3)) continue; // never the same tile: one would hide the other
                 float d = Mathf.Abs(cell.col - col) + Mathf.Abs(cell.row - row) * 1.2f + (cell.kind == Kind.Bonus ? -0.8f : 0f);
                 if (d < bestDistance) { bestDistance = d; best = cell; }
             }

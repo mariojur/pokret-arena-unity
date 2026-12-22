@@ -18,7 +18,7 @@ namespace PokretArena.Arcade
         {
             simulator.Exact = true;
             float dt = Time.deltaTime;
-            simulator.BodyX = Mathf.Clamp(Mathf.MoveTowards(simulator.BodyX, -x / SimulatedScale, dt * walk), -1.4f, 1.4f);
+            simulator.BodyX = Mathf.Clamp(Mathf.MoveTowards(simulator.BodyX, -x / SimulatedScale, dt * walk), -1.75f, 1.75f);
             simulator.Lift = Mathf.MoveTowards(simulator.Lift, lift, dt * 2.5f);
             for (int side = 0; side < 2; side++)
             {
@@ -63,7 +63,7 @@ namespace PokretArena.Arcade
             }
             if (!step.HasValue && !reaching && home.HasValue)
                 simulator.BodyX = Mathf.MoveTowards(simulator.BodyX, -home.Value / SimulatedScale, dt * 0.8f);
-            simulator.BodyX = Mathf.Clamp(simulator.BodyX, -1.4f, 1.4f);
+            simulator.BodyX = Mathf.Clamp(simulator.BodyX, -1.75f, 1.75f);
             if (leg != null)
             {
                 simulator.LeftLeg = leg(0);
