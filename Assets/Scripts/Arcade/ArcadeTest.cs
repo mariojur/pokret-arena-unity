@@ -74,7 +74,7 @@ namespace PokretArena.Arcade
             ArcadeGame.AutoStart = !twoPlayers;
             // Sprint runs three races (two heats and a final), each with its start: it needs longer.
             float round = scene == "Boks" ? 76f : scene == "Tenis" ? 150f : scene == "Kuglanje" ? 150f : scene == "Jetski" ? 150f : scene == "Penjanje" ? 120f : scene == "Sprint" ? 90f : scene == "Skok" ? 50f : scene == "Izbjegni" ? 100f : scene == "Lava" ? 60f : scene == "SkokVis" ? 60f : scene == "Prepone" ? 40f : scene == "Nogomet" ? 150f
-                : scene == "Refleksi" ? 60f : scene == "Staza" ? 60f : scene == "Rijeka" ? 60f : scene == "Gadanje" ? 40f : scene == "StolniTenis" ? 40f : Round;
+                : scene == "Refleksi" ? 60f : scene == "Staza" ? 60f : scene == "Rijeka" ? 60f : scene == "Gadanje" ? 40f : scene == "StolniTenis" ? 40f : scene == "Odbojka" ? 45f : Round;
             ArcadeGame.RoundOverride = round;
             // A file with 0, 1 or 2 in it runs the test on that graphics level.
             GraphicsLevel.Force(File.Exists("Temp/graphics-level.txt") && int.TryParse(File.ReadAllText("Temp/graphics-level.txt").Trim(), out int level) ? level : -1);

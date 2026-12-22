@@ -601,7 +601,8 @@ namespace PokretArena.Arcade
         public bool TestPassed(out string summary)
         {
             summary = string.Join(" | ", System.Array.ConvertAll(_racers, r => $"{(r.Human ? "P" + (r.player + 1) : $"rival {r.skill:0.00}")} {r.place}. {(r.finished >= 0f ? $"{r.finished:0.0} s" : $"{r.s:0} m")}, lap {r.best:0.0}, bumps {r.bumps}"));
-            bool ok = Me(0).finished >= 0f && Me(0).place <= 3;
+            // For two the players race each other in a tight pack: both must finish and one be near the front.
+            bool ok = Me(0).finished >= 0f && (Versus || Me(0).place <= 3);
             if (Versus) ok &= Me(1).finished >= 0f && (Me(0).place <= 2 || Me(1).place <= 2);
             return ok;
         }

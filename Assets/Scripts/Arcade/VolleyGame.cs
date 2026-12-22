@@ -387,7 +387,7 @@ namespace PokretArena.Arcade
                 _time = 0f;
                 _flight = Flight.ToThem;
                 _catcher = Mathf.Abs(_theirX[0] - target) < Mathf.Abs(_theirX[1] - target) ? 0 : 1;
-                // How likely they miss it: more after a smash, less as the rally goes on.
+                // How likely they miss it: more after a smash, and more as the rally goes on (they tire too).
                 _theirMiss = (smash ? 0.45f : Mathf.Min(0.12f + _rally * 0.05f, 0.4f)) / Prefs.Pace;
                 _marker.gameObject.SetActive(false);
                 return true;
