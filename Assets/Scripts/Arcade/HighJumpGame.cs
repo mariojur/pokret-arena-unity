@@ -89,7 +89,7 @@ namespace PokretArena.Arcade
                 _jumpers[p].station.gameObject.SetActive(p == 0 || two);
                 _jumpers[p].label.transform.parent.gameObject.SetActive(p == 0 || two);
             }
-            ((RectTransform)_jumpers[0].label.transform.parent).anchoredPosition = new Vector2(two ? -250f : 0f, -160f);
+            ((RectTransform)_jumpers[0].label.transform.parent).anchoredPosition = new Vector2(two ? -250f : 0f, two ? -160f : -232f);
             Cameras();
         }
 

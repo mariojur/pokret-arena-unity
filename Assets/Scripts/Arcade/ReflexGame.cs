@@ -77,7 +77,7 @@ namespace PokretArena.Arcade
             var outline = _call.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color(0.05f, 0.22f, 0.18f, 0.9f);
             outline.effectDistance = new Vector2(3f, -3f);
-            UiKit.Place(_call.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -170f), new Vector2(1200f, 90f));
+            UiKit.Place(_call.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -240f), new Vector2(1200f, 90f));
             Cameras();
         }
 

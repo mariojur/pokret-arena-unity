@@ -142,7 +142,7 @@ namespace PokretArena.Arcade
             }
             _jumpers[1].pit.gameObject.SetActive(two);
             var first = (RectTransform)_jumpers[0].label.transform.parent;
-            first.anchoredPosition = new Vector2(two ? -250f : 0f, -160f);
+            first.anchoredPosition = new Vector2(two ? -250f : 0f, two ? -160f : -232f);
             Cameras();
         }
 
