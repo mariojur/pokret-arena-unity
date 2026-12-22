@@ -363,6 +363,37 @@ namespace PokretArena.Arcade
             foreach (float z in new[] { 2.5f, 8.5f }) Solid("Beam", Neon.Cube, wood, root, new Vector3(0f, 3.55f, z), new Vector3(7.2f, 0.2f, 0.26f));
             for (int i = 0; i < 8; i++)
                 Solid("Slat", Neon.Cube, wood, root, new Vector3(0f, 3.72f, 2.2f + i * 0.9f), new Vector3(7.6f, 0.1f, 0.14f));
+            // A garden party: bunting along both beams and down the sides, planters full of flowers at the posts.
+            Color[] bright = { new Color(0.96f, 0.3f, 0.32f), new Color(1f, 0.78f, 0.2f), new Color(0.15f, 0.62f, 0.85f), new Color(0.3f, 0.78f, 0.45f), new Color(0.98f, 0.55f, 0.2f), new Color(0.85f, 0.4f, 0.75f) };
+            var flags = new Material[bright.Length];
+            for (int i = 0; i < bright.Length; i++) flags[i] = Paint(bright[i], 0.2f, true);
+            int n = 0;
+            foreach (float z in new[] { 2.5f, 8.5f })
+                for (int f = 0; f < 14; f++)
+                {
+                    float u = (f + 0.5f) / 14f, sag = Mathf.Sin(u * Mathf.PI) * 0.45f;
+                    Solid("Flag", Cone, flags[n++ % flags.Length], root, new Vector3(-3.2f + u * 6.4f, 3.3f - sag, z - 0.15f), new Vector3(0.2f, 0.28f, 0.02f), Quaternion.Euler(0f, 0f, 180f), false);
+                }
+            foreach (float x in new[] { -3.2f, 3.2f })
+                for (int f = 0; f < 10; f++)
+                {
+                    float u = (f + 0.5f) / 10f, sag = Mathf.Sin(u * Mathf.PI) * 0.4f;
+                    Solid("Flag", Cone, flags[n++ % flags.Length], root, new Vector3(x, 3.3f - sag, 2.5f + u * 6f), new Vector3(0.2f, 0.28f, 0.02f), Quaternion.Euler(0f, 90f, 180f), false);
+                }
+            var planter = Paint(new Color(0.92f, 0.9f, 0.86f), 0.3f);
+            var leaf = Paint(new Color(0.24f, 0.5f, 0.22f), 0.2f);
+            foreach (float x in new[] { -3.2f, 3.2f })
+                foreach (float z in new[] { 2.5f, 8.5f, 14f, 19.5f })
+                {
+                    Vector3 at = new Vector3(x + Mathf.Sign(x) * 0.55f, 0f, z);
+                    Solid("Planter", Neon.Cube, planter, root, at + Vector3.up * 0.25f, new Vector3(0.7f, 0.5f, 0.7f), null, false);
+                    Solid("Leaves", Neon.Sphere, leaf, root, at + Vector3.up * 0.6f, new Vector3(0.75f, 0.4f, 0.75f), null, false);
+                    for (int b = 0; b < 6; b++)
+                    {
+                        float a = b * 60f * Mathf.Deg2Rad + z;
+                        Solid("Flower", Neon.Sphere, flags[(b + (int)z) % flags.Length], root, at + new Vector3(Mathf.Cos(a) * 0.24f, 0.78f + (b % 2) * 0.06f, Mathf.Sin(a) * 0.24f), Vector3.one * 0.14f, null, false);
+                    }
+                }
             // Flowers along the sides; ferns and real shrubs where the models are there.
             for (int i = 0; i < 24; i++)
             {

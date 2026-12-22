@@ -287,7 +287,7 @@ namespace PokretArena.Arcade
                 bool first = PlayerCount > 1 && !_stations[1 - p].done[slot];
                 if (first) points += 15;
                 var color = PlayerCount > 1 ? PlayersView.Colors[p] : Look.Green;
-                AddScore(p, points, at + Vector3.up * 0.4f, color, $"{_litFor:0.00} s  +{points}");
+                AddScore(p, points, at + new Vector3((at.x >= 0f ? 1f : -1f) * 0.5f, -0.2f, 0f), color, $"{_litFor:0.00} s  +{points}");
                 Sparks.Burst(at, color, 18, 2f, 0.05f);
                 ArcadeSfx.Play(ArcadeSfx.Pop, 0.8f, 1.2f + 0.05f * Mathf.Min(ComboOf(p), 8));
                 Tint(s.pads[i], new Color(0.85f, 0.88f, 0.9f), false);
