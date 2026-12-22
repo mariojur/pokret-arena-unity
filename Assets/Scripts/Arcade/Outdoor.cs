@@ -103,7 +103,13 @@ namespace PokretArena.Arcade
                 case Place.Court: Track(root, random, 34f, 2); break;
                 case Place.Park: Park(root, random); break;
                 case Place.Pitch: Pitch(root, random); break;
-                case Place.Bay: Bay(root); break;
+                case Place.Bay:
+                    Bay(root);
+                    // The sky dome is the sky here: the sky picture would be drawn over it.
+                    RenderSettings.skybox = null;
+                    view.clearFlags = CameraClearFlags.SolidColor;
+                    view.backgroundColor = new Color(0.72f, 0.85f, 0.97f);
+                    break;
                 // The park, with rocky mountains close behind the climbing walls.
                 case Place.Cliff:
                     Park(root, random);
@@ -122,7 +128,7 @@ namespace PokretArena.Arcade
                 // The picture of the sky is dark at the horizon: lit up to match the sun.
                 sky = new Material(sky);
                 sky.SetFloat("_Exposure", 1.75f);
-                sky.SetColor("_Tint", new Color(0.52f, 0.5f, 0.47f));
+                sky.SetColor("_Tint", place == Place.Bay ? new Color(0.44f, 0.52f, 0.62f) : new Color(0.52f, 0.5f, 0.47f));
                 RenderSettings.skybox = sky;
                 view.clearFlags = CameraClearFlags.Skybox;
             }
@@ -140,6 +146,13 @@ namespace PokretArena.Arcade
             RenderSettings.fogColor = new Color(0.7f, 0.79f, 0.88f);
             RenderSettings.fogStartDistance = 60f;
             RenderSettings.fogEndDistance = 420f;
+            if (place == Place.Bay)
+            {
+                // Out on the open water the horizon is far and the air clear and blue, not a white haze.
+                RenderSettings.fogColor = new Color(0.6f, 0.78f, 0.94f);
+                RenderSettings.fogStartDistance = 160f;
+                RenderSettings.fogEndDistance = 900f;
+            }
 
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.transform.SetParent(root, false);
@@ -320,9 +333,12 @@ namespace PokretArena.Arcade
         /// <summary>Open water from the near shore to the horizon, mountains round the bay; the race builds the rest.</summary>
         static void Bay(Transform root)
         {
-            var sea = Scenery.Water(new Color(0.18f, 0.55f, 0.55f), new Color(0.03f, 0.25f, 0.33f), new Vector2(-300f, -260f), new Vector2(0.05f, 0.18f), 1.2f, 0.1f);
+            var sea = Scenery.Water(new Color(0.1f, 0.62f, 0.66f), new Color(0.02f, 0.3f, 0.44f), new Vector2(-300f, -260f), new Vector2(0.05f, 0.18f), 1.2f, 0.1f);
             Solid("Sea", Neon.Quad, sea, root, new Vector3(60f, -0.02f, 60f), new Vector3(1600f, 1600f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
             Scenery.Ridge(root, 420f, 1100f, 70f, 2f, Forest, Rock, 0.7f);
+            SkyDome.Make(root, new Color(0.72f, 0.85f, 0.97f), new Color(0.26f, 0.52f, 0.9f));
+            // High mountains far behind the bay fill the horizon, as round the other places.
+            Scenery.Ridge(root, 760f, 1900f, 190f, 21f, new Color(0.3f, 0.4f, 0.52f), new Color(0.55f, 0.6f, 0.68f), 0.62f);
             var west = Scenery.Ridge(root, 0f, 700f, 46f, 5f, Forest, Rock, island: true).transform;
             west.localPosition = new Vector3(-330f, -6f, 60f);
             west.localRotation = Quaternion.Euler(0f, 90f, 0f);
