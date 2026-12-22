@@ -122,7 +122,8 @@ namespace PokretArena.Arcade
                     checkedFrames++;
                     float expected0 = -simulator.BodyX * BotDriver.SimulatedScale, expected1 = -extra.BodyX * BotDriver.SimulatedScale;
                     var b0 = BodySpace.Instance; var b1 = BodySpace.Second;
-                    if (Mathf.Abs(b0.Hips.x - expected0) > Mathf.Abs(b0.Hips.x - expected1) || Mathf.Abs(b1.Hips.x - expected1) > Mathf.Abs(b1.Hips.x - expected0)) wrongFrames++;
+                    // Two people closer than half a metre cannot be told apart by place (the game shows "?" then).
+                    if (Mathf.Abs(expected0 - expected1) > 0.5f && (Mathf.Abs(b0.Hips.x - expected0) > Mathf.Abs(b0.Hips.x - expected1) || Mathf.Abs(b1.Hips.x - expected1) > Mathf.Abs(b1.Hips.x - expected0))) wrongFrames++;
                 }
                 // Slot exchanges count from the round's start (the order is fixed once, as the round begins).
                 if (game.Playing && !roundSeen) { roundSeen = true; reorders = tracker.People.Reorders; }
@@ -158,9 +159,13 @@ namespace PokretArena.Arcade
                 {
                     shot2 = true;
                     ScreenCapture.CaptureScreenshot($"Screenshots/Arcade_{scene}{(twoPlayers ? "2" : "")}_2.png");
+                    // Alone and moving: this view is the game's picture on its card in the menu.
+                    if (!twoPlayers && !idle) SaveCard(scene);
                 }
                 yield return null;
             }
+            // Slot exchanges after the round (allowed there) do not count.
+            int reordersAtEnd = tracker.People.Reorders;
             yield return new WaitForSecondsRealtime(1f);
             // A replay of the best moment first: a picture of it, then wait for the results.
             if (Replay.Playing)
@@ -192,8 +197,8 @@ namespace PokretArena.Arcade
                 int players = wall != null ? (wall.TwoPlayers ? 2 : 1) : game.Players;
                 Check("two players in the round", players == 2, $"players {players}, scores {game.ScoreOf(0)} : {game.ScoreOf(1)}");
                 if (shown.Contains("Player Character") && wall == null) Check("both players on screen", shownCount == 2, shown);
-                Check("players keep their identity", wrongFrames <= checkedFrames / 50 && tracker.People.Reorders == reorders,
-                    $"wrong in {wrongFrames} of {checkedFrames} frames, slot exchanges during the round {tracker.People.Reorders - reorders}, outlier joints held {tracker.People.People[0].Rejected}/{tracker.People.People[1].Rejected}");
+                Check("players keep their identity", wrongFrames <= checkedFrames / 50 && reordersAtEnd == reorders,
+                    $"wrong in {wrongFrames} of {checkedFrames} frames, slot exchanges during the round {reordersAtEnd - reorders}, outlier joints held {tracker.People.People[0].Rejected}/{tracker.People.People[1].Rejected}");
             }
             if (characterFrames > 0)
                 Check("characters move smoothly", jerks <= characterFrames / 200 && offFloor <= characterFrames / 10,
@@ -267,6 +272,35 @@ namespace PokretArena.Arcade
             if (bot == null) return;
             var legs = bot as IBotLegs;
             BotDriver.Drive(simulator, bot.BotHand, bot.BotStep(), bot.BotLift(), legs != null ? legs.BotLeg : null);
+        }
+
+        /// <summary>
+        /// Draws the game's camera, without the screen's panels, into the picture on the game's card in the menu
+        /// (Resources/Arcade/Cards/&lt;art&gt;.png); the menu uses it in place of the drawn icon.
+        /// </summary>
+        static void SaveCard(string scene)
+        {
+#if UNITY_EDITOR
+            int index = GameCatalog.Find(scene);
+            var view = Camera.main;
+            if (index < 0 || view == null) return;
+            var texture = new RenderTexture(640, 400, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
+            var old = view.targetTexture;
+            view.targetTexture = texture;
+            view.Render();
+            view.targetTexture = old;
+            var was = RenderTexture.active;
+            RenderTexture.active = texture;
+            var picture = new Texture2D(640, 400, TextureFormat.RGB24, false);
+            picture.ReadPixels(new Rect(0, 0, 640, 400), 0, 0);
+            picture.Apply();
+            RenderTexture.active = was;
+            texture.Release();
+            System.IO.Directory.CreateDirectory("Assets/Resources/Arcade/Cards");
+            System.IO.File.WriteAllBytes($"Assets/Resources/Arcade/Cards/{GameCatalog.Games[index].art}.png", picture.EncodeToPNG());
+            Object.Destroy(picture);
+            FileLog.Write($"[Test] card picture for {scene} saved");
+#endif
         }
     }
 }

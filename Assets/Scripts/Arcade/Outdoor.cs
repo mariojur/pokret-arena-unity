@@ -185,6 +185,68 @@ namespace PokretArena.Arcade
             Bushes(root, random, 10, 6f, 13f, 2f, 26f);
             Umbrella(root, new Vector3(-5.2f, 0f, 9f), new Color(1f, 0.45f, 0.3f));
             Umbrella(root, new Vector3(5.6f, 0f, 16f), new Color(1f, 0.8f, 0.25f));
+            Bleachers(root, new Vector3(-9.5f, 0f, 17f), 5.4f, 142f, 61);
+            Bleachers(root, new Vector3(9.5f, 0f, 17f), 5.4f, 218f, 62);
+        }
+
+        /// <summary>
+        /// A small stand of four rows with people in bright clothes and a striped awning, as at a sports day:
+        /// <paramref name="front"/> is the middle of its front row, <paramref name="yaw"/> the way the people look.
+        /// </summary>
+        static void Bleachers(Transform root, Vector3 front, float width, float yaw, int seed)
+        {
+            var stand = new GameObject("Bleachers").transform;
+            stand.SetParent(root, false);
+            stand.localPosition = front;
+            stand.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            var random = new System.Random(seed);
+            var step = Paint(new Color(0.9f, 0.9f, 0.88f), 0.25f);
+            var seat = Paint(seed % 2 == 0 ? new Color(0.1f, 0.55f, 0.75f) : new Color(0.96f, 0.5f, 0.2f), 0.45f);
+            var crowd = new Crowd(seed);
+            bool simple = GraphicsLevel.Level == 0;
+            for (int r = 0; r < 4; r++)
+            {
+                // In the stand's own space the people look to +z, rows go back to -z and up.
+                float z = -r * 0.85f, y = r * 0.42f;
+                Solid("Step", Neon.Cube, step, stand, new Vector3(0f, y * 0.5f + 0.1f, z), new Vector3(width, y + 0.2f, 0.85f), null, false);
+                Solid("Seat", Neon.Cube, seat, stand, new Vector3(0f, y + 0.32f, z - 0.1f), new Vector3(width - 0.1f, 0.08f, 0.42f), null, false);
+                int places = Mathf.FloorToInt(width / 0.58f);
+                for (int k = 0; k < places; k++)
+                {
+                    if (random.NextDouble() < 0.12) continue;
+                    crowd.Add(root.InverseTransformPoint(stand.TransformPoint(new Vector3(-width * 0.5f + 0.3f + k * 0.58f, y + 0.37f, z - 0.05f))), stand.localRotation, simple || r > 1);
+                }
+            }
+            // A striped awning on two posts.
+            var postPaint = Paint(new Color(0.95f, 0.95f, 0.95f), 0.4f);
+            foreach (float x in new[] { -width * 0.5f, width * 0.5f })
+                Solid("Post", Neon.Cylinder, postPaint, stand, new Vector3(x, 1.6f, -3.1f), new Vector3(0.1f, 1.6f, 0.1f), null, false);
+            for (int s = 0; s < 6; s++)
+                Solid("Awning", Neon.Cube, Paint(s % 2 == 0 ? Color.white : new Color(0.95f, 0.3f, 0.3f), 0.2f, true), stand,
+                    new Vector3(-width * 0.5f + (s + 0.5f) * width / 6f, 3.25f, -1.4f), new Vector3(width / 6f, 0.04f, 3.6f), Quaternion.Euler(-12f, 0f, 0f), false);
+            crowd.Make(root);
+        }
+
+        /// <summary>Four tall floodlight masts behind the stands, each with a tilted bank of lamps facing the field.</summary>
+        static void Floodlights(Transform root)
+        {
+            var steel = Paint(new Color(0.55f, 0.58f, 0.62f), 0.5f);
+            var frame = Paint(new Color(0.2f, 0.22f, 0.26f), 0.4f);
+            var lamp = Paint(new Color(1f, 0.98f, 0.92f), 0.9f);
+            foreach (float side in new[] { -1f, 1f })
+                foreach (float z in new[] { 8f, 70f })
+                {
+                    Vector3 foot = new Vector3(side * 20f, 0f, z);
+                    Solid("Mast", Neon.Cylinder, steel, root, foot + Vector3.up * 12f, new Vector3(0.6f, 12f, 0.6f), null, false);
+                    var bank = new GameObject("Lamp Bank").transform;
+                    bank.SetParent(root, false);
+                    bank.localPosition = foot + Vector3.up * 24.5f;
+                    bank.localRotation = Quaternion.LookRotation(new Vector3(-side, -0.55f, z > 30f ? -0.5f : 0.5f));
+                    Solid("Frame", Neon.Cube, frame, bank, Vector3.zero, new Vector3(5f, 3f, 0.3f), null, false).transform.localRotation = Quaternion.identity;
+                    for (int r = 0; r < 4; r++)
+                        for (int c = 0; c < 6; c++)
+                            Solid("Lamp", Neon.Cylinder, lamp, bank, new Vector3(-2f + c * 0.8f, -1.1f + r * 0.73f, -0.18f), new Vector3(0.55f, 0.05f, 0.55f), Quaternion.Euler(90f, 0f, 0f), false);
+                }
         }
 
         /// <summary>Round the bowling pavilion: sand, the sea behind the pins, islands, and palms outside the stands.</summary>
@@ -264,6 +326,8 @@ namespace PokretArena.Arcade
             float[] xs = { -9f, 9f, -13f, 12f, -6f, 7f };
             float[] zs = { 10f, 12f, 22f, 24f, 30f, 32f };
             for (int i = 0; i < xs.Length; i++) Palm(root, new Vector3(xs[i], 0f, zs[i]), 5f + i % 3, Mathf.Sign(xs[i]) * 10f, i * 50f);
+            Bleachers(root, new Vector3(-8.5f, 0f, 17f), 5.4f, 142f, 65);
+            Bleachers(root, new Vector3(8.5f, 0f, 17f), 5.4f, 218f, 66);
             Hills(root, random);
         }
 
@@ -284,6 +348,8 @@ namespace PokretArena.Arcade
             }
             Stones(root, random, 40, 7f, 20f, 0f, 300f);
             Hills(root, random, 140f);
+            Bleachers(root, new Vector3(-9.5f, 0f, 17f), 5.4f, 142f, 63);
+            Bleachers(root, new Vector3(9.5f, 0f, 17f), 5.4f, 218f, 64);
         }
 
         static void Track(Transform root, System.Random random, float crowdTo = 140f, int detailedRows = 6)
@@ -318,7 +384,8 @@ namespace PokretArena.Arcade
                     Solid("Column", Neon.Cylinder, Paint(new Color(0.5f, 0.52f, 0.55f), 0.5f), root, new Vector3(side * 15.6f, 5.3f, -18f + k * 15.5f), new Vector3(0.22f, 5.3f, 0.22f), null, false);
                 Solid("Rail", Neon.Cube, Paint(new Color(0.75f, 0.77f, 0.8f), 0.6f), root, new Vector3(side * 8.35f, 1.15f, 60f), new Vector3(0.05f, 0.05f, 160f), null, false);
                 var crowd = new Crowd(side > 0f ? 5 : 9);
-                float full = GraphicsLevel.Level == 0 ? 0.12f : GraphicsLevel.Level == 1 ? 0.28f : 0.5f;
+                // A full stadium: nearly every seat taken near the player, fewer far away where nobody counts.
+                float full = GraphicsLevel.Level == 0 ? 0.2f : GraphicsLevel.Level == 1 ? 0.42f : 0.8f;
                 var facing = Quaternion.Euler(0f, side * -90f, 0f);
                 for (int step = 0; step < 6; step++)
                     for (int k = 0; k < 320; k++)
@@ -332,6 +399,7 @@ namespace PokretArena.Arcade
                 crowd.Make(root);
             }
             if (detailedRows == 6) Scoreboard(root);
+            Floodlights(root);
             Hills(root, random);
         }
 

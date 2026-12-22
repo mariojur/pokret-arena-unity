@@ -78,7 +78,7 @@ namespace PokretArena.Arcade
             for (int side = 0; side < 2; side++)
             {
                 _ownGloves[side] = PlayerAvatar.MakeGlove(side, new Color(0.72f, 0.09f, 0.1f));
-                _ownGloves[side].localScale = Vector3.one * 1.15f;
+                _ownGloves[side].localScale = Vector3.one * 1.05f;
                 _ownArms[side] = Neon.Shape("Forearm", Neon.Capsule, skin).transform;
             }
             NewBrain();
@@ -454,6 +454,9 @@ namespace PokretArena.Arcade
             float s = side == 0 ? -1f : 1f;
             Vector3 g = me.gloves[side];
             g.z = Mathf.Max(g.z, 0.24f);
+            // In guard the gloves are drawn lower and apart, framing the rival instead of hiding him on the screen.
+            float strike = me.striking && me.hand == side ? me.Extension : 0f;
+            g += new Vector3(s * 0.15f, -0.2f, 0f) * (1f - strike);
             if (me.striking && me.hand == side)
             {
                 float e = me.Extension;

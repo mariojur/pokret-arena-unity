@@ -16,6 +16,21 @@ namespace PokretArena.UI
         /// <summary>Fills <paramref name="area"/> with the picture for <paramref name="art"/>.</summary>
         public static void Make(RectTransform area, string art, Color accent, bool withBackground = true)
         {
+            // A real picture of the game where one was taken (by the game's test in the editor), filling the area.
+            var card = Resources.Load<Texture2D>("Arcade/Cards/" + art);
+            if (card != null)
+            {
+                if (area.GetComponent<RectMask2D>() == null) area.gameObject.AddComponent<RectMask2D>();
+                var picture = new GameObject("Picture", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter));
+                picture.transform.SetParent(area, false);
+                var image = picture.GetComponent<RawImage>();
+                image.texture = card;
+                image.raycastTarget = false;
+                var fit = picture.GetComponent<AspectRatioFitter>();
+                fit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+                fit.aspectRatio = card.width / (float)card.height;
+                return;
+            }
             if (withBackground)
             {
                 var sky = Look.Image(area, "Sky", Look.Gradient(Color.Lerp(accent, Color.white, 0.55f), Color.Lerp(Look.Sky, Color.white, 0.25f)), Color.white);

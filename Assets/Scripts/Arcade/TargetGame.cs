@@ -493,10 +493,10 @@ namespace PokretArena.Arcade
         void RivalRelease()
         {
             var target = _rivalTarget;
-            _rivalNext = Mathf.Lerp(1.3f, 0.55f, _skill) * Random.Range(0.85f, 1.2f) / Mathf.Sqrt(Prefs.Pace);
+            _rivalNext = Mathf.Lerp(1.5f, 0.75f, _skill) * Random.Range(0.85f, 1.2f) / Mathf.Sqrt(Prefs.Pace);
             if (target == null || target.hit) return;
             Vector3 goal = target.t.localPosition + (target.kind == Kind.Slider ? new Vector3(target.speed * BallTime, 0f, 0f) : target.kind == Kind.Balloon ? new Vector3(0f, target.speed * BallTime, 0f) : Vector3.zero);
-            goal += (Vector3)(Random.insideUnitCircle * Mathf.Lerp(0.42f, 0.1f, _skill));
+            goal += (Vector3)(Random.insideUnitCircle * Mathf.Lerp(0.42f, 0.14f, _skill));
             goal.z = Plane;
             _throws[RivalSide]++;
             var ball = new Ball { player = RivalSide, from = RivalAt + new Vector3(0.2f, 1.85f, 0.4f), to = goal };
@@ -620,7 +620,8 @@ namespace PokretArena.Arcade
         {
             summary = $"players {PlayerCount}: throws {_throws[0]}/{_throws[1]}, hits {_hitsBy[0]}/{_hitsBy[1]}" + (Rival ? $", rival {_skill:0.00} {_hitsBy[RivalSide]}/{_throws[RivalSide]} for {_rivalScore}" : "");
             bool ok = true;
-            for (int p = 0; p < PlayerCount; p++) ok &= _throws[p] >= 6 && _hitsBy[p] >= _throws[p] * 0.3f;
+            // Alone the rival takes some targets first, so fewer of the player's balls find one.
+            for (int p = 0; p < PlayerCount; p++) ok &= _throws[p] >= 6 && _hitsBy[p] >= _throws[p] * (Rival ? 0.2f : 0.3f);
             if (Rival) ok &= _throws[RivalSide] >= 5;
             return ok;
         }
