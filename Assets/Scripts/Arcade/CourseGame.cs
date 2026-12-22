@@ -68,7 +68,7 @@ namespace PokretArena.Arcade
             _ground = Outdoor.Paint(new Color(0.78f, 0.6f, 0.42f), 0.15f);
             _line = Outdoor.Paint(Color.white, 0.3f);
             var pill = Look.HudPill(ScreenRoot, "Info", 26f);
-            UiKit.Place(pill.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(980f, 60f));
+            UiKit.Place(pill.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -232f), new Vector2(980f, 60f));
             _info = Look.Text(pill.transform, "", 28, Color.white);
             UiKit.Fill(_info.rectTransform);
         }

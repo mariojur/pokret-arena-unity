@@ -93,7 +93,7 @@ namespace PokretArena.Arcade
                 _rafts[p].t = raft;
             }
             var pill = Look.HudPill(ScreenRoot, "Info", 26f);
-            UiKit.Place(pill.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(980f, 60f));
+            UiKit.Place(pill.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -232f), new Vector2(980f, 60f));
             _info = Look.Text(pill.transform, "", 28, Color.white);
             UiKit.Fill(_info.rectTransform);
             PlaceCamera(new Vector3(0f, 2.6f, -4.2f), new Vector3(0f, 0.8f, 6f));

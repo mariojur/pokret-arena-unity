@@ -77,7 +77,7 @@ namespace PokretArena.Arcade
             _postMaterial = Outdoor.Paint(new Color(0.3f, 0.32f, 0.36f), 0.5f);
             _bubbleMaterial = Outdoor.Glass(new Color(0.75f, 0.9f, 1f), 0.35f, 0.9f);
             var pill = Look.HudPill(ScreenRoot, "Info", 26f);
-            UiKit.Place(pill.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(900f, 60f));
+            UiKit.Place(pill.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -232f), new Vector2(900f, 60f));
             _info = Look.Text(pill.transform, "", 28, Color.white);
             UiKit.Fill(_info.rectTransform);
         }

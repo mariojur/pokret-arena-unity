@@ -181,7 +181,7 @@ namespace PokretArena.Arcade
         {
             var parts = new System.Collections.Generic.List<GameObject>();
             foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
-                if (r.GetComponentInParent<CrowdMotion>(true) == null) parts.Add(r.gameObject);
+                if (r.GetComponentInParent<CrowdMotion>(true) == null && r.GetComponentInParent<Surf>(true) == null) parts.Add(r.gameObject);
             StaticBatchingUtility.Combine(parts.ToArray(), root);
         }
 

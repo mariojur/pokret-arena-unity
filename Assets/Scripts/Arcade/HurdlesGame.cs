@@ -81,7 +81,7 @@ namespace PokretArena.Arcade
                 }
             _rivalBody = Runner.Wrap("Rival", transform, Opponent(1), Outdoor.Glass(new Color(0.55f, 0.85f, 1f), 0.45f, 0.5f), Outdoor.Glass(new Color(0.3f, 0.6f, 1f), 0.55f, 0.5f));
             var pill = Look.HudPill(ScreenRoot, "Info", 26f);
-            UiKit.Place(pill.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -160f), new Vector2(900f, 60f));
+            UiKit.Place(pill.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -232f), new Vector2(900f, 60f));
             _info = Look.Text(pill.transform, "", 28, Color.white);
             UiKit.Fill(_info.rectTransform);
             PlaceCamera(new Vector3(0f, 2.2f, -4.6f), new Vector3(0f, 1f, 8f));

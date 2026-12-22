@@ -32,7 +32,7 @@ namespace PokretArena.Arcade
         protected override float RoundSeconds => 600f;
         protected override bool Timed => false;
         protected override string RivalLine => $"{Rivals.Name("Nogomet", false)}  ·  {Rivals.Line("Nogomet")}";
-        protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Park);
+        protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Pitch);
 
         Transform _ball, _shadow, _target, _field;
         Material _targetMaterial;
