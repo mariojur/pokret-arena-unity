@@ -37,6 +37,9 @@ namespace PokretArena.Arcade
         /// with a rival of their own leave this off.
         /// </summary>
         protected virtual bool ScoreRival => false;
+
+        /// <summary>Alone: did the player win against the game's own rivals (a match, a race)? Brings the confetti.</summary>
+        protected virtual bool PlayerWon => Rivals.LastWon;
         string RivalScene => SceneManager.GetActiveScene().name;
         bool RivalWoman => RivalScene.Length % 2 == 0;
         bool Dueling => ScoreRival && PlayerCount < 2 && Session.Current != Session.Mode.Coop;
@@ -443,11 +446,13 @@ namespace PokretArena.Arcade
             SetCursor(false);
             _duelScore = 0;
             _duelNext = 2f;
+            Rivals.LastWon = false;
             var entry = GameCatalog.Get(RivalScene);
             // What the rival will make by the end: about the game's target score, more for better rivals.
             _duelTotal = Mathf.RoundToInt((entry.HasValue && entry.Value.target > 0 ? entry.Value.target : 1000) * Mathf.Lerp(0.6f, 1.45f, Rivals.Skill(RivalScene)) * RoundLength / Mathf.Max(1f, RoundSeconds) / 5f) * 5;
             _duelPanel.SetActive(Dueling);
             if (Dueling) FileLog.Write($"[Arcade] Duel against {Rivals.Name(RivalScene, RivalWoman)}, skill {Rivals.Skill(RivalScene):0.00}, aiming at {_duelTotal}");
+            Replay.Begin();
             Guard(OnRoundStart, "OnRoundStart");
             if (Session.Challenge != null && Session.Challenge.game == SceneManager.GetActiveScene().name)
                 ShowBanner($"CILJ: {Session.Challenge.target} BODOVA", Look.Orange, 2.6f);
@@ -811,6 +816,12 @@ namespace PokretArena.Arcade
             int winner = PlayerCount > 1 && !coop ? Winner() : -1;
             _trophy.color = winner >= 0 ? PlayersView.Colors[winner] : duelNote != null && !duelWon ? new Color(0.6f, 0.65f, 0.7f) : Look.Yellow;
             if (winner >= 0) Celebrate(winner);
+            // Confetti over the scene for a winner, a won duel or match, or a new record.
+            if (winner >= 0 || duelWon || record || (PlayerCount < 2 && PlayerWon))
+            {
+                var view = Stage.View.transform;
+                Confetti.Cannons(view.position + view.forward * 4.5f + Vector3.up * 0.3f, 3.2f);
+            }
             var report = Session.Book(new Session.Outcome
             {
                 scene = SceneManager.GetActiveScene().name,
@@ -829,6 +840,12 @@ namespace PokretArena.Arcade
                 ? $"Snimka pokreta: uključena ({System.IO.Path.GetFileName(PoseRecorder.FilePath)}, samo brojevi, bez slike)" : "Snimka pokreta: isključena";
             _resultsRoot.gameObject.SetActive(true);
             _hud.gameObject.SetActive(false);
+            // First the best moment again in slow motion, then the results.
+            if (Replay.Ready)
+            {
+                _resultsRoot.gameObject.SetActive(false);
+                Replay.Play(Stage.View, () => { if (this != null && Current == Phase.Results) _resultsRoot.gameObject.SetActive(true); });
+            }
             _pause.text = "";
             SetCursor(true);
             ArcadeSfx.Ambience(null, 0f);

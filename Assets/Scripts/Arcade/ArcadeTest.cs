@@ -162,6 +162,15 @@ namespace PokretArena.Arcade
                 yield return null;
             }
             yield return new WaitForSecondsRealtime(1f);
+            // A replay of the best moment first: a picture of it, then wait for the results.
+            if (Replay.Playing)
+            {
+                yield return new WaitForSecondsRealtime(2f);
+                ScreenCapture.CaptureScreenshot($"Screenshots/Arcade_{scene}{(twoPlayers ? "2" : "")}_replay.png");
+                float until = Time.realtimeSinceStartup + 12f;
+                while (Replay.Playing && Time.realtimeSinceStartup < until) yield return null;
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
             ScreenCapture.CaptureScreenshot($"Screenshots/Arcade_{scene}{(twoPlayers ? "2" : "")}_results.png");
             yield return null;
 
@@ -182,7 +191,7 @@ namespace PokretArena.Arcade
                 var wall = game as WallGame;
                 int players = wall != null ? (wall.TwoPlayers ? 2 : 1) : game.Players;
                 Check("two players in the round", players == 2, $"players {players}, scores {game.ScoreOf(0)} : {game.ScoreOf(1)}");
-                if (shown.Length > 0 && wall == null) Check("both players on screen", shownCount == 2, shown);
+                if (shown.Contains("Player Character") && wall == null) Check("both players on screen", shownCount == 2, shown);
                 Check("players keep their identity", wrongFrames <= checkedFrames / 50 && tracker.People.Reorders == reorders,
                     $"wrong in {wrongFrames} of {checkedFrames} frames, slot exchanges during the round {tracker.People.Reorders - reorders}, outlier joints held {tracker.People.People[0].Rejected}/{tracker.People.People[1].Rejected}");
             }

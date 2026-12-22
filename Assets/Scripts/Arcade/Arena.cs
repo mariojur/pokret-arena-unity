@@ -123,7 +123,7 @@ namespace PokretArena.Arcade
             var seat = Outdoor.Paint(new Color(0.2f, 0.08f, 0.1f), 0.35f);
             // Six groups, each one mesh that bounces on its own beat.
             var crowds = new Crowd[6];
-            for (int i = 0; i < crowds.Length; i++) crowds[i] = new Crowd(20 + i);
+            for (int i = 0; i < crowds.Length; i++) crowds[i] = new Crowd(20 + i, 1);
             var seats = new List<CombineInstance>();
 
             // Three blocks of seats: left, right and behind the ring (none behind the camera).

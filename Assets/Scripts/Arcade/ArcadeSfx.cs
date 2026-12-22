@@ -278,7 +278,7 @@ namespace PokretArena.Arcade
         {
             Sfx.Play(clip, volume, pitch);
             // The people in the arena jump up when the crowd cheers.
-            if (clip == _cheer && clip != null) Arena.Excite(volume);
+            if (clip == _cheer && clip != null) { Arena.Excite(volume); CrowdMotion.Excite(volume); }
         }
 
         /// <summary>Starts the music loop if it is not playing yet.</summary>

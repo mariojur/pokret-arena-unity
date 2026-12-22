@@ -12,11 +12,11 @@ namespace PokretArena.Arcade
     {
         static readonly Color[] Palette =
         {
-            // Skin (0-3), hair (4-7), then clothes: mostly dark and muted, as in a real hall, with a few bright ones.
+            // Skin (0-3), hair (4-7), then clothes (8-15): bright and festive, as at a family sports day.
             new Color(0.78f, 0.58f, 0.46f), new Color(0.68f, 0.48f, 0.36f), new Color(0.48f, 0.32f, 0.23f), new Color(0.29f, 0.19f, 0.14f),
             new Color(0.05f, 0.04f, 0.035f), new Color(0.17f, 0.1f, 0.06f), new Color(0.42f, 0.3f, 0.17f), new Color(0.45f, 0.44f, 0.42f),
-            new Color(0.09f, 0.1f, 0.12f), new Color(0.14f, 0.17f, 0.25f), new Color(0.25f, 0.27f, 0.3f), new Color(0.62f, 0.62f, 0.6f),
-            new Color(0.42f, 0.1f, 0.1f), new Color(0.13f, 0.27f, 0.42f), new Color(0.2f, 0.3f, 0.2f), new Color(0.6f, 0.45f, 0.18f),
+            new Color(0.16f, 0.2f, 0.32f), new Color(0.92f, 0.92f, 0.9f), new Color(0.25f, 0.27f, 0.3f), new Color(0.95f, 0.75f, 0.12f),
+            new Color(0.9f, 0.22f, 0.2f), new Color(0.12f, 0.5f, 0.9f), new Color(0.1f, 0.68f, 0.58f), new Color(0.98f, 0.48f, 0.2f),
         };
         static Material _material;
         static Material Shared
@@ -30,19 +30,38 @@ namespace PokretArena.Arcade
             }
         }
 
-        readonly List<Vector3> _vertices = new List<Vector3>(), _normals = new List<Vector3>();
-        readonly List<Vector2> _uv = new List<Vector2>();
-        readonly List<int> _triangles = new List<int>();
+        /// <summary>The people are shared out over a few meshes, so groups of them can bounce on their own beat.</summary>
+        sealed class Part
+        {
+            public readonly List<Vector3> vertices = new List<Vector3>(), normals = new List<Vector3>();
+            public readonly List<Vector2> uv = new List<Vector2>();
+            public readonly List<int> triangles = new List<int>();
+        }
+
+        readonly Part[] _parts;
+        Part _part;
+        List<Vector3> _vertices => _part.vertices;
+        List<Vector3> _normals => _part.normals;
+        List<Vector2> _uv => _part.uv;
+        List<int> _triangles => _part.triangles;
         readonly System.Random _random;
         public int Count { get; private set; }
 
-        public Crowd(int seed) { _random = new System.Random(seed); }
+        /// <param name="groups">How many groups bounce apart (1: one still mesh, moved by its owner).</param>
+        public Crowd(int seed, int groups = 4)
+        {
+            _random = new System.Random(seed);
+            _parts = new Part[Mathf.Max(1, groups)];
+            for (int i = 0; i < _parts.Length; i++) _parts[i] = new Part();
+            _part = _parts[0];
+        }
 
         float R(float a, float b) => a + (float)_random.NextDouble() * (b - a);
 
         /// <summary>Someone sitting at a place (the top of the seat); <paramref name="simple"/> leaves out arms and legs, for far away.</summary>
         public void Add(Vector3 seat, Quaternion facing, bool simple)
         {
+            _part = _parts[_random.Next(_parts.Length)];
             Count++;
             int skin = _random.Next(4), hair = 4 + _random.Next(4), shirt = 8 + _random.Next(8), trousers = 8 + _random.Next(3);
             float size = R(0.88f, 1.08f), wide = R(0.88f, 1.2f);
@@ -72,11 +91,21 @@ namespace PokretArena.Arcade
         /// <summary>One object with everyone added so far.</summary>
         public Transform Make(Transform parent)
         {
-            var mesh = new Mesh { name = "Crowd", indexFormat = _vertices.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
-            mesh.SetVertices(_vertices);
-            mesh.SetNormals(_normals);
-            mesh.SetUVs(0, _uv);
-            mesh.SetTriangles(_triangles, 0);
+            if (_parts.Length == 1) return Piece(_parts[0], parent);
+            var root = new GameObject("Crowd").transform;
+            root.SetParent(parent, false);
+            foreach (var part in _parts) if (part.vertices.Count > 0) Piece(part, root);
+            root.gameObject.AddComponent<CrowdMotion>();
+            return root;
+        }
+
+        static Transform Piece(Part part, Transform parent)
+        {
+            var mesh = new Mesh { name = "Crowd", indexFormat = part.vertices.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            mesh.SetVertices(part.vertices);
+            mesh.SetNormals(part.normals);
+            mesh.SetUVs(0, part.uv);
+            mesh.SetTriangles(part.triangles, 0);
             mesh.RecalculateBounds();
             mesh.UploadMeshData(true);
             return Outdoor.Solid("Crowd", mesh, Shared, parent, Vector3.zero, Vector3.one, null, false).transform;
@@ -131,6 +160,59 @@ namespace PokretArena.Arcade
                 }
             }
             Grid(start, up, around);
+        }
+    }
+}
+
+namespace PokretArena.Arcade
+{
+    /// <summary>Makes the groups of a crowd bounce, each on its own beat; they jump up and cheer on a big moment.</summary>
+    public sealed class CrowdMotion : MonoBehaviour
+    {
+        static float _excitement;
+        Transform[] _groups;
+        float[] _phase, _speed;
+
+        /// <summary>
+        /// Static batching for a built place, leaving out the crowds that move (a batched mesh no longer follows its
+        /// object). Use this instead of StaticBatchingUtility.Combine for anything that may hold a crowd.
+        /// </summary>
+        public static void Batch(GameObject root)
+        {
+            var parts = new System.Collections.Generic.List<GameObject>();
+            foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+                if (r.GetComponentInParent<CrowdMotion>(true) == null) parts.Add(r.gameObject);
+            StaticBatchingUtility.Combine(parts.ToArray(), root);
+        }
+
+        /// <summary>Every crowd gets excited (0 to 1); it calms down by itself.</summary>
+        public static void Excite(float amount) => _excitement = Mathf.Clamp01(Mathf.Max(_excitement, amount));
+
+        void Start()
+        {
+            _groups = new Transform[transform.childCount];
+            _phase = new float[_groups.Length];
+            _speed = new float[_groups.Length];
+            for (int i = 0; i < _groups.Length; i++)
+            {
+                _groups[i] = transform.GetChild(i);
+                _phase[i] = i * 1.7f + Random.value;
+                _speed[i] = Random.Range(2.6f, 3.6f);
+            }
+        }
+
+        void Update()
+        {
+            if (_groups == null) return;
+            // One crowd lowers the shared excitement; with several it only goes a little faster.
+            _excitement = Mathf.MoveTowards(_excitement, 0f, Time.deltaTime * 0.12f);
+            for (int i = 0; i < _groups.Length; i++)
+            {
+                float beat = Time.time * (_speed[i] + _excitement * 4f) + _phase[i];
+                float bounce = Mathf.Abs(Mathf.Sin(beat)) * (0.012f + _excitement * 0.14f);
+                float sway = Mathf.Sin(beat * 0.5f) * (0.006f + _excitement * 0.02f);
+                _groups[i].localPosition = new Vector3(sway, bounce, 0f);
+            }
         }
     }
 }

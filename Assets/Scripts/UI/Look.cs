@@ -26,6 +26,8 @@ namespace PokretArena.UI
         public static readonly Color Ink = Hex(0x123A31);
         /// <summary>The see-through dark teal of the in-game pills.</summary>
         public static readonly Color Hud = new Color(0.05f, 0.24f, 0.2f, 0.78f);
+        /// <summary>The panels over a game, as on a sports broadcast: deep navy, nearly solid.</summary>
+        public static readonly Color Broadcast = new Color(0.05f, 0.09f, 0.19f, 0.9f);
 
         public static Color Hex(int rgb, float alpha = 1f) =>
             new Color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, alpha);
@@ -214,11 +216,50 @@ namespace PokretArena.UI
         }
 
         /// <summary>A small rounded label with a dark teal see-through back, as used in the games' top bar.</summary>
+        /// <summary>
+        /// A panel over a game in the broadcast style: angular (two corners cut on the slant), deep navy, with a thin
+        /// yellow stripe along its left edge.
+        /// </summary>
         public static Image HudPill(Transform parent, string name, float radius = 26f)
         {
-            var pill = Image(parent, name, Round, Hud, true);
-            Radius(pill, radius);
+            var pill = Image(parent, name, Slant, Broadcast, true);
+            Radius(pill, Mathf.Max(radius * 0.8f, 14f));
+            var stripe = Image(pill.transform, "Stripe", null, Yellow);
+            stripe.raycastTarget = false;
+            var r = stripe.rectTransform;
+            r.anchorMin = new Vector2(0f, 0.18f);
+            r.anchorMax = new Vector2(0f, 0.82f);
+            r.pivot = new Vector2(0f, 0.5f);
+            r.anchoredPosition = new Vector2(Mathf.Max(radius * 0.35f, 6f), 0f);
+            r.sizeDelta = new Vector2(5f, 0f);
+            r.localRotation = Quaternion.Euler(0f, 0f, -14f);
             return pill;
+        }
+
+        static Sprite _slant;
+        /// <summary>A rectangle with its top-left and bottom-right corners cut off on the slant, for sliced images.</summary>
+        public static Sprite Slant
+        {
+            get
+            {
+                if (_slant != null) return _slant;
+                int size = RoundSize;
+                float cut = RoundRadius;
+                var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+                var pixels = new Color32[size * size];
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++)
+                    {
+                        float px = x + 0.5f, py = y + 0.5f;
+                        // Distance inside the two slanted edges (in pixels), smoothed over one pixel.
+                        float topLeft = (px + (size - py) - cut) * 0.7071f, bottomRight = ((size - px) + py - cut) * 0.7071f;
+                        float a = Mathf.Clamp01(Mathf.Min(topLeft, bottomRight) + 0.5f);
+                        pixels[y * size + x] = new Color32(255, 255, 255, (byte)(a * 255));
+                    }
+                texture.SetPixels32(pixels);
+                texture.Apply();
+                return _slant = Keep(Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, Vector4.one * (cut + 1f)));
+            }
         }
 
         // ---------- Icons ----------

@@ -46,7 +46,7 @@ namespace PokretArena.Arcade
         protected override Color Accent => Look.Yellow;
         protected override PlayerAvatar.Style PlayerStyle => PlayerAvatar.Style.Hands;
         protected override Color[] HandColors => new[] { new Color(1f, 0.8f, 0.55f), new Color(1f, 0.8f, 0.55f) };
-        protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Park);
+        protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Beach);
         protected override string RivalLine => $"{Rivals.Name("Gadanje", false)}  ·  {Rivals.Line("Gadanje")}";
 
         /// <summary>The rival is "player" 2 for balls and hits.</summary>
@@ -85,11 +85,9 @@ namespace PokretArena.Arcade
             for (int p = 0; p < 2; p++)
             {
                 _ballMaterials[p] = Outdoor.Paint(p == 0 ? PlayersView.Colors[0] : PlayersView.Colors[1], 0.5f);
-                var aim = Neon.Shape("Aim " + (p + 1), Neon.ThinRing, Neon.Additive(p == 0 ? PlayersView.Colors[0] : PlayersView.Colors[1], 1.4f, Texture2D.whiteTexture), transform).transform;
-                aim.localScale = Vector3.one * 0.35f;
-                aim.gameObject.SetActive(false);
-                _aims[p] = aim;
+                _aims[p] = Crosshair(p);
             }
+            Venue();
             _ballMaterials[RivalSide] = Outdoor.Paint(new Color(0.35f, 0.65f, 0.35f), 0.5f);
             _rivalPerson = TakeCharacter("Opponent 1");
             // The rival's stand: a counter with a bucket of balls.
@@ -99,10 +97,105 @@ namespace PokretArena.Arcade
             UiKit.Place(pill.rectTransform, new Vector2(1f, 1f), new Vector2(-40f, -150f), new Vector2(360f, 96f));
             _rivalText = Look.Text(pill.transform, "", 30, Color.white, TextAnchor.MiddleCenter);
             UiKit.Fill(_rivalText.rectTransform);
-            // A low wooden fence and a shelf for the cans.
-            Outdoor.Solid("Fence", Neon.Cube, _wood, transform, new Vector3(0f, 0.4f, Plane + 1.5f), new Vector3(8f, 0.8f, 0.1f));
-            Outdoor.Solid("Shelf", Neon.Cube, _wood, transform, new Vector3(0f, 0.9f, Plane + 0.3f), new Vector3(7f, 0.06f, 0.5f));
+            // A white shelf for the cans with a coloured front.
+            Outdoor.Solid("Shelf", Neon.Cube, _white, transform, new Vector3(0f, 0.9f, Plane + 0.3f), new Vector3(7f, 0.06f, 0.5f));
+            Outdoor.Solid("Shelf Front", Neon.Cube, Outdoor.Paint(new Color(0.1f, 0.62f, 0.6f), 0.4f), transform, new Vector3(0f, 0.45f, Plane + 0.08f), new Vector3(7f, 0.9f, 0.06f));
             PlaceCamera(new Vector3(0f, 1.7f, -1.2f), new Vector3(0f, 1.6f, Plane));
+        }
+
+        /// <summary>A crosshair in the player's colour: a ring with four ticks and a dot, solid paint.</summary>
+        Transform Crosshair(int p)
+        {
+            var paint = Outdoor.Paint(PlayersView.Colors[p], 0.3f);
+            var white = Outdoor.Paint(Color.white, 0.3f);
+            var aim = new GameObject("Aim " + (p + 1)).transform;
+            aim.SetParent(transform, false);
+            Outdoor.Solid("Ring", Neon.Ring, paint, aim, Vector3.zero, Vector3.one * 1f, null, false);
+            Outdoor.Solid("Edge", Neon.ThinRing, white, aim, new Vector3(0f, 0f, 0.005f), Vector3.one * 1.08f, null, false);
+            for (int k = 0; k < 4; k++)
+            {
+                var d = Quaternion.Euler(0f, 0f, k * 90f) * Vector3.up;
+                Outdoor.Solid("Tick", Neon.Cube, paint, aim, d * 0.62f, k % 2 == 0 ? new Vector3(0.06f, 0.3f, 0.02f) : new Vector3(0.3f, 0.06f, 0.02f), null, false);
+            }
+            Outdoor.Solid("Dot", Neon.Sphere, white, aim, Vector3.zero, Vector3.one * 0.08f, null, false);
+            aim.localScale = Vector3.one * 0.35f;
+            aim.gameObject.SetActive(false);
+            return aim;
+        }
+
+        /// <summary>
+        /// The target arena by the sea: a back wall of painted target faces between bright columns, our own
+        /// banners on top, and stands full of people on both sides; palms and the sea from the beach behind.
+        /// </summary>
+        void Venue()
+        {
+            var root = new GameObject("Venue").transform;
+            root.SetParent(transform, false);
+            Color[] bright = { new Color(1f, 0.5f, 0.2f), new Color(0.98f, 0.78f, 0.18f), new Color(0.1f, 0.62f, 0.6f), new Color(0.95f, 0.35f, 0.42f), new Color(0.2f, 0.5f, 0.92f) };
+            float back = Plane + 2.6f;
+            var wallPaint = Outdoor.Paint(new Color(0.96f, 0.93f, 0.86f), 0.25f);
+            var navy = Outdoor.Paint(new Color(0.1f, 0.16f, 0.3f), 0.35f);
+            Outdoor.Solid("Back Wall", Neon.Cube, wallPaint, root, new Vector3(0f, 2.4f, back + 0.2f), new Vector3(17f, 4.8f, 0.3f), null, false);
+            // A wall of painted target faces behind the real targets.
+            for (int row = 0; row < 3; row++)
+                for (int k = 0; k < 7; k++)
+                {
+                    float x = -6f + k * 2f + (row % 2) * 0.5f, y = 1.1f + row * 1.25f;
+                    if (Mathf.Abs(x) > 7.4f) continue;
+                    for (int ring = 0; ring < 3; ring++)
+                    {
+                        var m = ring == 2 ? _gold : ring == 1 ? _white : Outdoor.Paint(bright[(k + row) % bright.Length], 0.3f);
+                        float s = 0.9f * (1f - ring * 0.3f);
+                        Outdoor.Solid("Face", Neon.Cylinder, m, root, new Vector3(x, y, back - ring * 0.01f), new Vector3(s, 0.01f, s), Quaternion.Euler(90f, 0f, 0f), false);
+                    }
+                }
+            // Columns in bright colours with white tops, and a navy beam with banners.
+            for (int k = 0; k <= 8; k++)
+            {
+                float x = -8f + k * 2f;
+                Outdoor.Solid("Column", Neon.Cylinder, Outdoor.Paint(bright[k % bright.Length], 0.35f), root, new Vector3(x, 2.7f, back - 0.25f), new Vector3(0.42f, 2.7f, 0.42f));
+                Outdoor.Solid("Capital", Neon.Cube, wallPaint, root, new Vector3(x, 5.5f, back - 0.25f), new Vector3(0.7f, 0.2f, 0.7f), null, false);
+            }
+            Outdoor.Solid("Beam", Neon.Cube, navy, root, new Vector3(0f, 6.05f, back - 0.2f), new Vector3(17.2f, 0.9f, 0.5f));
+            string[] words = { "POKRET ARENA", "SUNČANI OTOK", "GAĐANJE · FINALE" };
+            for (int i = 0; i < words.Length; i++)
+            {
+                var sign = Outdoor.Solid("Banner", Neon.Quad, navy, root, new Vector3(-5.5f + i * 5.5f, 6.05f, back - 0.46f), new Vector3(4.8f, 0.8f, 1f), null, false);
+                Arena.Label(sign.transform, words[i], Look.Heavy, 0.055f, i == 0 ? new Color(1f, 0.82f, 0.3f) : Color.white);
+            }
+            // Bunting from column to column.
+            var flag = new Material[bright.Length];
+            for (int i = 0; i < bright.Length; i++) flag[i] = Outdoor.Paint(bright[i], 0.2f, true);
+            for (int k = 0; k < 8; k++)
+                for (int f = 0; f < 6; f++)
+                {
+                    float u = (f + 0.5f) / 6f, x = -8f + k * 2f + u * 2f, sag = Mathf.Sin(u * Mathf.PI) * 0.35f;
+                    Outdoor.Solid("Flag", Outdoor.Cone, flag[(k * 6 + f) % flag.Length], root, new Vector3(x, 5.25f - sag, back - 0.5f), new Vector3(0.22f, 0.3f, 0.02f), Quaternion.Euler(0f, 0f, 180f), false);
+                }
+            // Stands on both sides, rising away from the range, full of people.
+            var step = Outdoor.Paint(new Color(0.86f, 0.86f, 0.84f), 0.2f);
+            var seatPaint = Outdoor.Paint(new Color(0.1f, 0.5f, 0.75f), 0.4f);
+            var random = new System.Random(3);
+            var crowd = new Crowd(41);
+            bool simple = GraphicsLevel.Level == 0;
+            foreach (float side in new[] { -1f, 1f })
+            {
+                var facing = Quaternion.Euler(0f, side * -90f + side * -12f, 0f);
+                for (int r = 0; r < 6; r++)
+                {
+                    float x = side * (6.2f + r * 0.95f), y = 0.45f * r;
+                    Outdoor.Solid("Step", Neon.Cube, step, root, new Vector3(x, y * 0.5f + 0.2f, 5.5f), new Vector3(0.95f, y + 0.4f, 10f), null, false);
+                    Outdoor.Solid("Seats", Neon.Cube, seatPaint, root, new Vector3(x, y + 0.5f, 5.5f), new Vector3(0.5f, 0.12f, 9.6f), null, false);
+                    for (int k = 0; k < 18; k++)
+                    {
+                        if (random.NextDouble() < 0.12) continue;
+                        crowd.Add(new Vector3(x, y + 0.56f, 1.2f + k * 0.52f), facing, simple || r > 2);
+                    }
+                }
+                Outdoor.Solid("Stand Back", Neon.Cube, navy, root, new Vector3(side * 12.2f, 2.2f, 5.5f), new Vector3(0.3f, 4.4f, 10f), null, false);
+            }
+            crowd.Make(root);
+            CrowdMotion.Batch(root.gameObject);
         }
 
         protected override void OnRoundStart()
@@ -353,7 +446,15 @@ namespace PokretArena.Arcade
             int combo = ComboOf(ball.player);
             if (combo >= 3) points += 10 * Mathf.Min(combo - 2, 5);
             AddScore(ball.player, points, best.t.localPosition + Vector3.up * 0.6f, color, call);
-            Sparks.Burst(best.t.localPosition, color, 26, 2.6f, 0.06f);
+            Firework(best.t.localPosition, color, points >= 100);
+        }
+
+        /// <summary>A hit bursts like a small firework: a ring of sparks in two colours and a little confetti.</summary>
+        static void Firework(Vector3 at, Color color, bool big)
+        {
+            Sparks.Burst(at, color, big ? 40 : 26, big ? 3.6f : 2.6f, 0.06f);
+            Sparks.Burst(at, Color.Lerp(color, Color.white, 0.6f), big ? 24 : 12, big ? 2.2f : 1.6f, 0.05f);
+            if (big) { Sparks.Burst(at, Look.Yellow, 30, 4.2f, 0.07f); Confetti.Burst(at, 40, 1.2f, 2.5f); }
         }
 
         protected override void OnRoundEnd()
@@ -372,7 +473,7 @@ namespace PokretArena.Arcade
         {
             _rivalNext -= dt;
             if (_rivalTarget != null && (_rivalTarget.hit || !_targets.Contains(_rivalTarget))) _rivalTarget = null;
-            if (_rivalNext > 0.5f || _rivalSwing >= 0f) return;
+            if (_rivalNext > 0.4f || _rivalSwing >= 0f) return;
             if (_rivalTarget == null)
             {
                 // The best target still free; a good rival goes for the ones worth more.
@@ -392,10 +493,10 @@ namespace PokretArena.Arcade
         void RivalRelease()
         {
             var target = _rivalTarget;
-            _rivalNext = Mathf.Lerp(1.9f, 0.95f, _skill) * Random.Range(0.85f, 1.2f) / Mathf.Sqrt(Prefs.Pace);
+            _rivalNext = Mathf.Lerp(1.3f, 0.55f, _skill) * Random.Range(0.85f, 1.2f) / Mathf.Sqrt(Prefs.Pace);
             if (target == null || target.hit) return;
             Vector3 goal = target.t.localPosition + (target.kind == Kind.Slider ? new Vector3(target.speed * BallTime, 0f, 0f) : target.kind == Kind.Balloon ? new Vector3(0f, target.speed * BallTime, 0f) : Vector3.zero);
-            goal += (Vector3)(Random.insideUnitCircle * Mathf.Lerp(0.55f, 0.16f, _skill));
+            goal += (Vector3)(Random.insideUnitCircle * Mathf.Lerp(0.42f, 0.1f, _skill));
             goal.z = Plane;
             _throws[RivalSide]++;
             var ball = new Ball { player = RivalSide, from = RivalAt + new Vector3(0.2f, 1.85f, 0.4f), to = goal };

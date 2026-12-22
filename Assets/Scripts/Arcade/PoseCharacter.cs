@@ -80,6 +80,7 @@ namespace PokretArena.Arcade
         void Awake()
         {
             _animator = GetComponent<Animator>();
+            Cartoon.Apply(_animator);
             _hips = Bone(HumanBodyBones.Hips);
             _spine = Bone(HumanBodyBones.Spine);
             _neck = Bone(HumanBodyBones.Neck);

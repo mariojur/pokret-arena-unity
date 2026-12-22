@@ -124,6 +124,8 @@ namespace PokretArena.Arcade
 
         protected override void OnRoundStart()
         {
+            Replay.Track(_ball);
+            Replay.Track(_shadow);
             for (int p = 0; p < 2; p++)
             {
                 _goals[p] = _saves[p] = _kicks[p] = _shots[p] = 0;
@@ -379,6 +381,7 @@ namespace PokretArena.Arcade
                     bool corner = Mathf.Abs(_to.x) > HalfWidth - 0.5f || _to.y > Height - 0.5f;
                     int points = corner ? 150 : 100;
                     AddScore(_player, points, at, color, corner ? $"GOL U KUT! +{points}" : $"GOOOL! +{points}");
+                    Replay.Mark(new Vector3(_to.x * 0.5f, 0f, _to.z - 2f), corner ? "GOL U KUT" : "GOL", corner ? 2f : 1.5f);
                     ArcadeSfx.Play(ArcadeSfx.Cheer, 0.8f);
                     ArcadeSfx.Play(ArcadeSfx.Combo, 0.6f);
                     Burst(_to, color, 40, 3f);
@@ -389,6 +392,7 @@ namespace PokretArena.Arcade
                 Mark(1, false);
                 _saves[_player]++;
                 AddScore(_player, 120, at, color, "OBRANA! +120");
+                Replay.Mark(new Vector3(_to.x * 0.5f, 0f, _to.z - 1f), "OBRANA", 2f);
                 ArcadeSfx.Play(ArcadeSfx.Cheer, 0.7f);
                 Sparks.Burst(_ball.position, Color.white, 30, 3f, 0.06f);
                 Shake(0.05f);
@@ -453,7 +457,7 @@ namespace PokretArena.Arcade
         protected override string TwoPlayerResult()
         {
             int winner = Winner();
-            return $"POBJEDA: {NameOf(winner)}!|na penale {_score[0]} : {_score[1]}";
+            return $"{(winner < 0 ? "NERIJEŠENO" : $"POBJEDA: {NameOf(winner)}!")}|na penale {_score[0]} : {_score[1]}";
         }
 
         static Texture2D _ballTexture;
@@ -526,7 +530,9 @@ namespace PokretArena.Arcade
             summary = $"players {PlayerCount}: " + string.Join("; ", System.Array.ConvertAll(new[] { 0, 1 }, p =>
                 p < PlayerCount ? $"P{p + 1} goals {_goals[p]}/{_kicks[p]}, saves {_saves[p]}/{_shots[p]}" : "")).TrimEnd(' ', ';');
             bool ok = true;
-            for (int p = 0; p < PlayerCount; p++) ok &= _kicks[p] >= 2 && _goals[p] >= 1 && (PlayerCount > 1 || _saves[p] >= 1 && _shots[p] >= 2);
+            // For two the shootout may end after three kicks each, so one player may miss them all by chance.
+            for (int p = 0; p < PlayerCount; p++) ok &= _kicks[p] >= 2 && (PlayerCount > 1 || _goals[p] >= 1 && _saves[p] >= 1 && _shots[p] >= 2);
+            if (PlayerCount > 1) ok &= _goals[0] + _goals[1] >= 2;
             return ok;
         }
     }

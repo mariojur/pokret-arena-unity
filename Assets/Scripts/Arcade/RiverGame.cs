@@ -9,8 +9,7 @@ namespace PokretArena.Arcade
 {
     /// <summary>
     /// Rijeka: ride a raft down a winding river. Lean (or step) left and right to steer; a paddle stroke (a hand
-    /// pulled down and back fast at one side) gives a push forward. Rocks and logs knock the raft back; buoys with
-    /// stars along the way are points. Two players each ride their own raft in their half of the river.
+    /// pulled down and back fast at one side) gives a push forward. Rocks and logs knock the raft back. Two players each ride their own raft in their half of the river.
     /// </summary>
     public sealed class RiverGame : ArcadeGame, IBotGame, IMultiBot
     {
@@ -42,7 +41,7 @@ namespace PokretArena.Arcade
         protected override bool TwoPlayers => true;
         protected override bool HandsUpIsAMove => true;
         protected override string HowTo =>
-            "Nagni se (ili zakorači) lijevo i desno da upravljaš splavom.\nZaveslaj rukom prema dolje i natrag za brzinu!\nIzbjegni stijene i balvane, skupljaj zvjezdice.";
+            "Nagni se (ili zakorači) lijevo i desno da upravljaš splavom.\nZaveslaj rukom prema dolje i natrag za brzinu!\nIzbjegni stijene i balvane. Veslaj snažno, utrka je do cilja!";
         protected override Color Accent => Look.TealBright;
         protected override float RoundSeconds => 90f;
         protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Park);
@@ -113,8 +112,6 @@ namespace PokretArena.Arcade
                     float x = centre + Random.Range(-Room, Room);
                     var kind = Random.value < 0.6f ? Kind.Rock : Kind.Log;
                     Add(kind, new Vector3(x, 0f, z));
-                    float starX = Mathf.Abs(x - centre - Room) > Mathf.Abs(x - centre + Room) ? centre + Room * 0.7f : centre - Room * 0.7f;
-                    Add(Kind.Star, new Vector3(starX, 0f, z + Random.Range(3f, 4.5f)));
                 }
             }
         }
@@ -300,7 +297,7 @@ namespace PokretArena.Arcade
 
         void Info()
         {
-            string Line(int p) => $"{(PlayerCount > 1 ? NameOf(p) + ": " : "")}{_rafts[p].z:0}/{Length:0} m · zvjezdice {_rafts[p].stars}";
+            string Line(int p) => $"{(PlayerCount > 1 ? NameOf(p) + ": " : "")}{_rafts[p].z:0}/{Length:0} m";
             _info.text = PlayerCount > 1 ? $"{Line(0)}     {Line(1)}" : $"{Line(0)} · {_rafts[0].time:0.0} s";
         }
 
@@ -308,13 +305,13 @@ namespace PokretArena.Arcade
         {
             var r = _rafts[0];
             float top = PlayerPrefs.GetFloat(RecordKey, 0f);
-            return $"{FinalScore}|{(r.finished ? $"{r.time:0.0} s" : $"{r.z:0} m")} · zvjezdica {r.stars} · udaraca {r.hits} · najbrže {(top > 0f ? $"{top:0.0} s" : "–")}" + (record ? "  ·  NOVI REKORD!" : "");
+            return $"{FinalScore}|{(r.finished ? $"{r.time:0.0} s" : $"{r.z:0} m")} · udaraca {r.hits} · najbrže {(top > 0f ? $"{top:0.0} s" : "–")}" + (record ? "  ·  NOVI REKORD!" : "");
         }
 
         protected override string TwoPlayerResult()
         {
             int winner = Winner();
-            string Line(int p) => $"{NameOf(p)}: {PlayerScores[p]} ({(_rafts[p].finished ? $"{_rafts[p].time:0.0} s" : $"{_rafts[p].z:0} m")}, zvjezdica {_rafts[p].stars})";
+            string Line(int p) => $"{NameOf(p)}: {PlayerScores[p]} ({(_rafts[p].finished ? $"{_rafts[p].time:0.0} s" : $"{_rafts[p].z:0} m")})";
             return (winner < 0 ? "NERIJEŠENO!" : $"POBJEDA: {NameOf(winner)}!") + $"|{Line(0)}\n{Line(1)}";
         }
 
@@ -374,7 +371,7 @@ namespace PokretArena.Arcade
             summary = $"players {PlayerCount}: " + string.Join("; ", Enumerable.Range(0, PlayerCount).Select(p =>
                 $"P{p + 1} {(_rafts[p].finished ? $"{_rafts[p].time:0.0} s" : $"{_rafts[p].z:0} m")}, stars {_rafts[p].stars}, hits {_rafts[p].hits}, strokes {_rafts[p].strokes}"));
             bool ok = true;
-            for (int p = 0; p < PlayerCount; p++) ok &= _rafts[p].z > 80f && _rafts[p].stars >= 3 && _rafts[p].stars > _rafts[p].hits && _rafts[p].strokes >= 5;
+            for (int p = 0; p < PlayerCount; p++) ok &= _rafts[p].z > 80f && _rafts[p].hits <= 14 && _rafts[p].strokes >= 5;
             return ok;
         }
     }

@@ -3,7 +3,7 @@ using UnityEngine;
 namespace PokretArena.Arcade
 {
     /// <summary>
-    /// A real-size tennis court in the stadium: blue hard court with white lines, green run-off, a net with posts,
+    /// A real-size grass tennis court in the stadium: mown stripes, worn patches behind the baselines, white lines, a net with posts,
     /// an umpire's chair, and stands with people behind both ends, so either player's camera has something to look at.
     /// </summary>
     static class TennisCourt
@@ -13,10 +13,24 @@ namespace PokretArena.Arcade
         public static void Build(Transform root)
         {
             const float middle = TennisAthlete.NetZ, half = TennisAthlete.HalfWidth, length = TennisAthlete.Length;
-            var green = Outdoor.Painted(Outdoor.Noise(new Color(0.16f, 0.42f, 0.32f), new Color(0.14f, 0.38f, 0.29f), 0.6f), Color.white, 0.12f, 10f);
-            var blue = Outdoor.Painted(Outdoor.Noise(new Color(0.14f, 0.34f, 0.58f), new Color(0.125f, 0.31f, 0.54f), 0.6f), Color.white, 0.14f, 8f);
-            Outdoor.Solid("Run-off", Neon.Cube, green, root, new Vector3(0f, -0.02f, middle), new Vector3(16.6f, 0.08f, 48f), null, false);
-            Outdoor.Solid("Court", Neon.Cube, blue, root, new Vector3(0f, -0.015f, middle), new Vector3(Doubles * 2f, 0.08f, length), null, false);
+            // Grass mown in stripes across the court; behind the baselines, where players stand most, it is worn.
+            var grass = Outdoor.Painted(Scenery.Texture("Grass Court", 128, 512, (u, v) =>
+            {
+                float z = v * 48f - 24f + middle;
+                bool light = Mathf.FloorToInt((z + 100f) / 1.5f) % 2 == 0;
+                float blade = Mathf.PerlinNoise(u * 180f, v * 700f) * 0.07f + Mathf.PerlinNoise(u * 12f, v * 40f) * 0.05f;
+                var c = light ? new Color(0.36f, 0.64f, 0.24f) : new Color(0.27f, 0.52f, 0.18f);
+                c *= 0.95f + blade;
+                // Worn patches round the middle of each baseline.
+                foreach (float end in new[] { 0f, length })
+                {
+                    float d = new Vector2((u - 0.5f) * 16.6f / 3.2f, (z - end) / 2.2f).magnitude;
+                    float worn = Mathf.Clamp01(1f - d) * (0.55f + Mathf.PerlinNoise(u * 40f, v * 160f) * 0.45f);
+                    c = Color.Lerp(c, new Color(0.62f, 0.55f, 0.36f), worn * 0.8f);
+                }
+                return c;
+            }, TextureWrapMode.Clamp), Color.white, 0.12f, 1f);
+            Outdoor.Solid("Court", Neon.Cube, grass, root, new Vector3(0f, -0.015f, middle), new Vector3(16.6f, 0.08f, 48f), null, false);
 
             var white = Outdoor.Paint(new Color(0.96f, 0.96f, 0.95f), 0.2f);
             void Line(float x, float z, float wide, float deep) => Outdoor.Solid("Line", Neon.Cube, white, root, new Vector3(x, 0.027f, z), new Vector3(wide, 0.004f, deep), null, false);

@@ -7,14 +7,16 @@ using UnityEngine.UI;
 namespace PokretArena.Arcade
 {
     /// <summary>
-    /// Penjanje: a race up four walls beside each other to the bell at the top. Reach a hand up to a hold over you,
-    /// then pull it down: the climber goes up as far as the hand came down. Holds lie to the left and right, so the
-    /// player has to reach for them. Gold holds pull twice as far, brown ones crumble when held too long, and a stone
-    /// from above sends whoever it hits down a little. Alone against three rivals; two players each on their half.
+    /// Penjanje: a speed-climbing race up four walls beside each other to the bell at the top, as in the real sport.
+    /// Reach a hand up to a hold over you and pull it down: the arms lift the climber. Then push with the legs: a
+    /// squat and standing up again while holding on lifts the climber too. Holds lie to the left and right, so the
+    /// player reaches across. The forearms tire: hanging on one arm and pulling cost strength, two hands on the wall
+    /// rest them; with no strength left the climber slips down a little and must shake the arms out. Alone against
+    /// three rivals; two players each on their half.
     /// </summary>
     public sealed class ClimbGame : ArcadeGame, IBotGame, IMultiBot
     {
-        const float Top = 16f, Apart = 3.2f, Gain = 1.2f, Reach = 0.26f, MostPull = 0.7f, Crumble = 1.1f, Fastest = 1.25f;
+        const float Top = 16f, Apart = 3.2f, Gain = 1.2f, Reach = 0.26f, MostPull = 0.55f, Fastest = 1.25f, Legs = 0.45f;
         const int Climbers = 4;
 
         protected override string Title => "PENJANJE";
@@ -22,18 +24,17 @@ namespace PokretArena.Arcade
         protected override bool Timed => false;
         protected override float RoundSeconds => 600f;
         protected override string HowTo =>
-            "Utrka do zvona na vrhu!\nDigni ruku do hvatišta iznad sebe, pa je povuci dolje: penješ se koliko si povukao.\nZlatna hvatišta vuku duplo, smeđa se mrve. Pazi na kamenje odozgo!";
+            "Utrka do zvona na vrhu!\nDigni ruku do hvatišta iznad sebe i povuci je dolje. Onda čučni i ustani: noge te guraju gore.\nRuke se umaraju: drži se objema rukama da se odmoriš.";
         protected override string RivalLine => $"{Rivals.Name("Penjanje", true)} i društvo  ·  {Rivals.Line("Penjanje")}";
         protected override Color Accent => Look.Coral;
         protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Cliff);
 
-        enum Hold { Plain, Gold, Brown }
-
         sealed class Grip
         {
             public Vector2 at; // x from the wall's middle, height
-            public Hold kind;
             public Transform t;
+            public Vector3 size;
+            public float grabbed = -9f;
             public bool gone;
         }
 
@@ -41,14 +42,16 @@ namespace PokretArena.Arcade
         {
             public int player = -1, index;
             public string name;
-            public float x, height, shown, rise, slip, finished = -1f, wait, stoneAt = -9f;
+            public float x, height, shown, rise, slip, finished = -1f, wait;
+            // Strength in the forearms, 0..1; the legs' push since the last hold; until when the arms must be shaken out.
+            public float strength = 1f, legLow, legGot, shakeUntil = -1f;
             public PoseCharacter person;
             public BodySpace body;
             public readonly List<Grip> grips = new List<Grip>();
             // A hand on a hold: where it took it, and since when.
             public readonly Grip[] held = new Grip[2];
             public readonly float[] from = new float[2], since = new float[2], got = new float[2];
-            public int pulls, golds, falls, place;
+            public int pulls, steps, falls, place;
             public float home;
             public bool placed;
             // The computer.
@@ -63,16 +66,22 @@ namespace PokretArena.Arcade
         readonly PoseCharacter[] _rivals = new PoseCharacter[3];
         PoseCharacter[] _people;
         SplitScreen _split;
-        Material _plain, _gold, _brown, _ring;
+        Material _plain, _bell, _ring;
         readonly Transform[] _rings = new Transform[4];
-        readonly List<(Transform t, int lane, float y, float speed)> _stones = new List<(Transform, int, float, float)>();
         readonly Text[] _place = new Text[2], _info = new Text[2];
         Image[] _bars;
-        float _clock, _overAt = -1f, _stoneClock;
+        float _clock, _overAt = -1f;
         string _rivalNote = "";
 
         public bool Versus { get; private set; }
         static float LaneX(int i) => (i - (Climbers - 1) * 0.5f) * Apart;
+
+        RockFace _face;
+        // Place badges that ride over the climbers' heads (gold, silver, bronze, grey) and the big race clock.
+        readonly Transform[] _badges = new Transform[Climbers];
+        Text _bigClock;
+        readonly Transform[] _ropes = new Transform[Climbers];
+        static readonly Color[] RouteColors = { new Color(0.62f, 0.35f, 0.9f), new Color(0.15f, 0.55f, 1f), new Color(1f, 0.4f, 0.3f), new Color(0.2f, 0.78f, 0.35f) };
 
         protected override void Build()
         {
@@ -81,8 +90,7 @@ namespace PokretArena.Arcade
             if (Avatar2 != null) Avatar2.enabled = false;
             for (int i = 0; i < 3; i++) _rivals[i] = TakeCharacter("Opponent " + (i + 1));
             _plain = Outdoor.Paint(new Color(0.2f, 0.55f, 0.85f), 0.4f);
-            _gold = Outdoor.Paint(new Color(1f, 0.78f, 0.18f), 0.85f);
-            _brown = Outdoor.Paint(new Color(0.5f, 0.33f, 0.2f), 0.1f);
+            _bell = Outdoor.Paint(new Color(1f, 0.78f, 0.18f), 0.85f);
             _ring = Neon.Fade(new Color(1f, 1f, 1f, 0.85f), Texture2D.whiteTexture);
             Wall();
             for (int i = 0; i < Climbers; i++) _climbers[i] = new Climber { index = i, x = LaneX(i), puppet = new Puppet() };
@@ -92,6 +100,21 @@ namespace PokretArena.Arcade
                 _rings[i].gameObject.SetActive(false);
             }
             _split = new SplitScreen(ScreenRoot, Stage.View, true);
+            // The sun from the side and a little low, so it grazes the rock and every bump and ledge throws a shadow.
+            if (RenderSettings.sun != null) RenderSettings.sun.transform.rotation = Quaternion.Euler(28f, -62f, 0f);
+            Color[] medal = { new Color(1f, 0.78f, 0.2f), new Color(0.8f, 0.82f, 0.86f), new Color(0.8f, 0.5f, 0.28f), new Color(0.35f, 0.4f, 0.48f) };
+            for (int k = 0; k < Climbers; k++)
+            {
+                var badge = new GameObject("Badge " + (k + 1)).transform;
+                badge.SetParent(transform, false);
+                Outdoor.Solid("Disc", Neon.Cylinder, Outdoor.Paint(medal[k], 0.6f), badge, Vector3.zero, new Vector3(0.42f, 0.03f, 0.42f), Quaternion.Euler(90f, 0f, 0f), false);
+                var face = new GameObject("Number").transform;
+                face.SetParent(badge, false);
+                face.localPosition = new Vector3(0f, 0f, -0.03f);
+                Arena.Label(face, (k + 1) + ".", Look.Heavy, 0.022f, k == 3 ? Color.white : new Color(0.08f, 0.1f, 0.16f));
+                _badges[k] = badge;
+                badge.gameObject.SetActive(false);
+            }
             Screen_();
             Seat(false);
         }
@@ -99,45 +122,43 @@ namespace PokretArena.Arcade
         /// <summary>The climbing wall: grey panels with a coloured frame, the bell at the top, mats below.</summary>
         void Wall()
         {
-            var panel = Outdoor.Painted(Scenery.Texture("Wall Panel", 128, 128, (u, v) =>
-            {
-                float grain = Mathf.PerlinNoise(u * 30f, v * 30f) * 0.08f, seam = Mathf.Min(Mathf.Min(u, 1f - u), Mathf.Min(v, 1f - v)) < 0.012f ? 0.75f : 1f;
-                float bolt = ((new Vector2(u, v) * 4f) - new Vector2(Mathf.Floor(u * 4f) + 0.5f, Mathf.Floor(v * 4f) + 0.5f)).magnitude < 0.07f ? 0.6f : 1f;
-                return new Color(0.82f + grain, 0.83f + grain, 0.85f + grain) * seam * bolt;
-            }), Color.white, 0.15f);
-            panel.SetTextureScale("_BaseMap", new Vector2(Apart * 0.8f, (Top + 3f) * 0.8f));
             var frame = Outdoor.Paint(new Color(0.96f, 0.45f, 0.2f), 0.4f);
             var dark = Outdoor.Paint(new Color(0.15f, 0.2f, 0.25f), 0.3f);
             var mat = Outdoor.Paint(new Color(0.14f, 0.45f, 0.5f), 0.2f);
             float width = Climbers * Apart;
             var wall = new GameObject("Walls").transform;
             wall.SetParent(transform, false);
+            // One natural rock face for all four routes, wider than the routes so its ends are out of sight.
+            _face = new RockFace(-width * 0.5f - 9f, -0.5f, width + 18f, Top + 6f, 0.3f)
+            {
+                // Bulges and ledges between and beside the routes; on a route the rock is calmer.
+                Calm = x =>
+                {
+                    if (Mathf.Abs(x) > width * 0.5f + 0.4f) return 1f;
+                    float r = Mathf.Repeat(x - LaneX(0), Apart), d = Mathf.Min(r, Apart - r);
+                    return Mathf.Lerp(0.3f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.8f, 1.5f, d)));
+                },
+            };
+            _face.Build(transform);
+            var rope = Outdoor.Paint(new Color(0.95f, 0.85f, 0.3f), 0.3f);
             for (int i = 0; i < Climbers; i++)
             {
-                Outdoor.Solid("Wall", Neon.Cube, panel, wall, new Vector3(LaneX(i), (Top + 3f) * 0.5f, 0.45f), new Vector3(Apart - 0.12f, Top + 3f, 0.3f), null, false);
-                Outdoor.Solid("Bell Post", Neon.Cube, dark, wall, new Vector3(LaneX(i), Top + 3.05f, 0.1f), new Vector3(0.12f, 0.12f, 0.6f), null, false);
-                Outdoor.Solid("Bell", Outdoor.Cone, _gold, wall, new Vector3(LaneX(i), Top + 2.55f, -0.15f), new Vector3(0.45f, 0.42f, 0.45f));
-                Outdoor.Solid("Mat", Neon.Cube, mat, wall, new Vector3(LaneX(i), 0.15f, -1f), new Vector3(Apart - 0.2f, 0.3f, 2.2f));
-                // A coloured band every two metres, with its number.
-                for (int m = 2; m < Top; m += 2)
+                float x = LaneX(i), top = _face.Depth(x, Top + 2.6f);
+                // The anchor with the bell at the top of each route, bolted into the rock.
+                Outdoor.Solid("Bell Post", Neon.Cube, dark, wall, new Vector3(x, Top + 3.05f, top - 0.25f), new Vector3(0.12f, 0.12f, 0.6f), null, false);
+                Outdoor.Solid("Bell", Outdoor.Cone, _bell, wall, new Vector3(x, Top + 2.55f, top - 0.5f), new Vector3(0.45f, 0.42f, 0.45f));
+                Outdoor.Solid("Crash Pad", Neon.Cube, mat, wall, new Vector3(x, 0.18f, -1f), new Vector3(Apart - 0.3f, 0.36f, 2.2f));
+                // A small sign with the metres every four metres, on the side of the route.
+                for (int m = 4; m < Top; m += 4)
                 {
-                    Outdoor.Solid("Band", Neon.Cube, m % 4 == 0 ? frame : dark, wall, new Vector3(LaneX(i) - Apart * 0.5f + 0.12f, m, 0.29f), new Vector3(0.16f, 0.05f, 0.02f), null, false);
-                    var sign = Outdoor.Solid("Metre", Neon.Quad, dark, wall, new Vector3(LaneX(i) - Apart * 0.5f + 0.32f, m, 0.29f), new Vector3(0.34f, 0.22f, 1f), null, false);
-                    Arena.Label(sign.transform, m.ToString(), Look.Heavy, 0.02f, Color.white);
+                    float sx = x - Apart * 0.5f + 0.3f;
+                    var sign = Outdoor.Solid("Metre", Neon.Quad, dark, wall, new Vector3(sx, m, _face.Depth(sx, m) - 0.08f), new Vector3(0.34f, 0.22f, 1f), null, false);
+                    Arena.Label(sign.transform, m + " m", Look.Heavy, 0.02f, Color.white);
                 }
+                // The top rope from the anchor; its lower end follows the climber.
+                _ropes[i] = Outdoor.Solid("Rope", Neon.Cylinder, rope, transform, new Vector3(x, Top, 0f), new Vector3(0.025f, 1f, 0.025f), null, false).transform;
             }
-            for (int i = 0; i <= Climbers; i++) Outdoor.Solid("Pillar", Neon.Cube, frame, wall, new Vector3(LaneX(i) - Apart * 0.5f, (Top + 3.4f) * 0.5f, 0.35f), new Vector3(0.14f, Top + 3.4f, 0.5f));
-            Outdoor.Solid("Top", Neon.Cube, frame, wall, new Vector3(0f, Top + 3.3f, 0.35f), new Vector3(width + 0.2f, 0.35f, 0.6f));
-            var banner = Outdoor.Solid("Banner", Neon.Quad, dark, wall, new Vector3(0f, Top + 3.9f, 0.3f), new Vector3(width * 0.7f, 0.9f, 1f), null, false);
-            Arena.Label(banner.transform, "POKRET ARENA  ·  ZID PRVAKA", Look.Heavy, 0.08f, new Color(1f, 0.85f, 0.4f));
-            StaticBatchingUtility.Combine(wall.gameObject);
-            // The stones that fall on whoever is unlucky.
-            for (int i = 0; i < 6; i++)
-            {
-                var stone = Outdoor.Solid("Stone", Scenery.Stone(i), Scenery.StoneMaterial, transform, Vector3.zero, Vector3.one * 0.45f).transform;
-                stone.gameObject.SetActive(false);
-                _stones.Add((stone, -1, 0f, 0f));
-            }
+            CrowdMotion.Batch(wall.gameObject);
         }
 
         void Screen_()
@@ -151,6 +172,11 @@ namespace PokretArena.Arcade
                 _info[p] = Look.Text(pill.transform, "", 30, Color.white, TextAnchor.MiddleLeft);
                 UiKit.Place(_info[p].rectTransform, new Vector2(0f, 0.5f), new Vector2(158f, 0f), new Vector2(240f, 100f));
             }
+            // The race clock, big at the top, as on television.
+            var clock = Look.HudPill(ScreenRoot, "Clock", 24f);
+            UiKit.Place(clock.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -70f), new Vector2(300f, 100f));
+            _bigClock = Look.Text(clock.transform, "", 64, Color.white);
+            UiKit.Fill(_bigClock.rectTransform);
             // A height bar per climber, in their colours.
             var board = Look.HudPill(ScreenRoot, "Heights", 24f);
             UiKit.Place(board.rectTransform, new Vector2(1f, 0.5f), new Vector2(-30f, 0f), new Vector2(170f, 420f));
@@ -170,7 +196,7 @@ namespace PokretArena.Arcade
             Versus = versus;
             float skill = Rivals.Skill("Penjanje");
             foreach (var r in _rivals) if (r != null) r.gameObject.SetActive(false);
-            var colours = new[] { new Color(0.6f, 0.4f, 0.8f), PlayersView.Colors[0], PlayersView.Colors[1], new Color(0.35f, 0.65f, 0.35f) };
+            var colours = RouteColors;
             for (int i = 0, rival = 0; i < Climbers; i++)
             {
                 var c = _climbers[i];
@@ -207,10 +233,12 @@ namespace PokretArena.Arcade
             for (int k = 0; y < Top + 1.6f; k++)
             {
                 float side = k % 2 == 0 ? -1f : 1f, x = side * (0.22f + (float)random.NextDouble() * 0.34f);
-                var kind = y > 3.5f && random.NextDouble() < 0.12f ? Hold.Gold : y > 3.5f && random.NextDouble() < 0.12f ? Hold.Brown : Hold.Plain;
-                var g = new Grip { at = new Vector2(x, y), kind = kind };
-                g.t = Outdoor.Solid("Hold", Scenery.Stone(k + c.index), kind == Hold.Gold ? _gold : kind == Hold.Brown ? _brown : _plain, transform,
-                    new Vector3(c.x + x, y, 0.22f), kind == Hold.Gold ? new Vector3(0.24f, 0.2f, 0.2f) : new Vector3(0.2f, 0.17f, 0.16f), Quaternion.Euler(0f, k * 47f, k * 31f)).transform;
+                var g = new Grip { at = new Vector2(x, y) };
+                // Holds in the route's own bright colour, some big jugs, some small crimps, on the rock's surface.
+                float big = (float)random.NextDouble();
+                g.size = new Vector3(0.17f + big * 0.1f, 0.13f + big * 0.07f, 0.16f);
+                g.t = Outdoor.Solid("Hold", Scenery.Stone(k + c.index), Hold(c.index, k), transform,
+                    new Vector3(c.x + x, y, _face.Depth(c.x + x, y) - 0.05f), g.size, Quaternion.Euler(0f, k * 47f, k * 31f)).transform;
                 c.grips.Add(g);
                 y += 0.42f + (float)random.NextDouble() * 0.2f;
             }
@@ -228,20 +256,20 @@ namespace PokretArena.Arcade
             _clock = 0f;
             _overAt = -1f;
             _rivalNote = "";
-            _stoneClock = 6f;
             foreach (var c in _climbers)
             {
                 Route(c);
                 c.height = c.shown = c.rise = c.slip = 0f;
                 c.finished = -1f;
-                c.pulls = c.golds = c.falls = 0;
+                c.pulls = c.steps = c.falls = 0;
+                c.strength = 1f;
+                c.legGot = 0f;
+                c.shakeUntil = -1f;
                 c.held[0] = c.held[1] = null;
                 c.next = Random.Range(0.4f, 0.9f);
-                c.stoneAt = -9f;
-                if (c.Human && c.body.Visible) c.home = c.body.Hips.x;
+                if (c.Human && c.body.Visible) { c.home = c.body.Hips.x; c.legLow = c.body.Rise; }
             }
-            foreach (var s in _stones) s.t.gameObject.SetActive(false);
-            ArcadeSfx.Crowd(0.12f);
+                ArcadeSfx.Crowd(0.12f);
             FileLog.Write($"[Climb] {(Versus ? "two players" : "one player")}, wall {Top} m, rivals' skill {Rivals.Skill("Penjanje"):0.00}");
         }
 
@@ -268,7 +296,6 @@ namespace PokretArena.Arcade
                 }
                 if (c.height >= Top) Ring(c);
             }
-            Stones(dt);
             Order();
             bool all = true;
             for (int p = 0; p < (Versus ? 2 : 1); p++) all &= _climbers[p + 1].finished >= 0f;
@@ -289,7 +316,8 @@ namespace PokretArena.Arcade
                 // The hold's place against the player's shoulders, as the climber's body is now.
                 float up = g.at.y - c.height - 1.35f;
                 if (up < 0.1f || up > 0.85f) continue;
-                Vector2 want = new Vector2(shoulders.x - c.home + g.at.x, shoulders.y + up);
+                // The climber hangs at home on the wall (moving up to 0.4 m aside), so a hold is that far from home.
+                Vector2 want = new Vector2(c.home + g.at.x, shoulders.y + up);
                 float d = (new Vector2(hand.x, hand.y) - want).magnitude;
                 if (d < distance) { distance = d; best = g; }
             }
@@ -301,6 +329,27 @@ namespace PokretArena.Arcade
             var body = c.body;
             if (!body.Visible || body.Doubtful) return;
             c.home = Mathf.Lerp(c.home, body.Hips.x, 1f - Mathf.Exp(-dt / 3f));
+            bool shaking = _clock < c.shakeUntil;
+            int holding = (c.held[0] != null ? 1 : 0) + (c.held[1] != null ? 1 : 0);
+            // The forearms: one arm tires fast, two rest them.
+            c.strength = Mathf.Clamp01(c.strength + dt * (holding == 2 ? 0.1f : holding == 1 ? -0.07f : 0.03f));
+            // The legs: a squat, then standing up again while holding on, pushes the climber up.
+            float rise = body.Rise;
+            if (holding > 0 && !shaking)
+            {
+                if (rise < c.legLow) c.legLow = rise;
+                float push = rise - c.legLow;
+                if (push > 0.05f && c.legGot < Legs)
+                {
+                    float up = Mathf.Min(push * 1.6f, Legs - c.legGot);
+                    if (c.legGot < 0.15f && c.legGot + up >= 0.15f) c.steps++;
+                    c.legGot += up;
+                    c.rise += up;
+                    c.legLow = rise;
+                }
+            }
+            else c.legLow = rise;
+            if (c.strength <= 0f && !shaking) Pumped(c);
             for (int side = 0; side < 2; side++)
             {
                 Vector3 hand = body.Hand(side);
@@ -309,13 +358,17 @@ namespace PokretArena.Arcade
                 {
                     // Up and still near a hold: taken.
                     var g = Near(c, hand, body.Shoulders, out float d);
-                    if (g != null && d < Reach && hand.y > body.Head.y - 0.05f && body.HandSpeed(side).magnitude < 1.6f)
+                    if (!shaking && g != null && d < Reach && hand.y > body.Head.y - 0.05f && body.HandSpeed(side).magnitude < 1.6f)
                     {
                         c.held[side] = g;
                         c.from[side] = hand.y;
                         c.since[side] = 0f;
                         c.got[side] = 0f;
+                        c.legGot = 0f;
                         ArcadeSfx.Play(ArcadeSfx.Click, 0.6f, 1.3f);
+                        // The hold answers: a short squeeze and a puff of chalk.
+                        g.grabbed = Time.time;
+                        if (g.t != null) Sparks.Dust(g.t.position + new Vector3(0f, 0.05f, -0.08f), new Color(0.95f, 0.95f, 0.92f), 0.35f);
                     }
                     continue;
                 }
@@ -325,13 +378,12 @@ namespace PokretArena.Arcade
                 if (pulled > 0.04f)
                 {
                     // One hold lifts the climber at most so far: then the other hand must find the next one.
-                    float most = MostPull * (held.kind == Hold.Gold ? 2f : 1f);
-                    float up = Mathf.Min(pulled * Gain * (held.kind == Hold.Gold ? 2f : 1f), most - c.got[side]);
+                    float up = Mathf.Min(pulled * Gain, MostPull - c.got[side]);
+                    c.strength -= up * 0.06f;
                     c.got[side] += up;
                     c.rise += up;
                     c.from[side] = hand.y;
                 }
-                if (held.kind == Hold.Brown && c.since[side] > Crumble) { Break(c, held); c.held[side] = null; continue; }
                 if (hand.y < body.Hips.y + 0.15f || hand.y > c.from[side] + 0.18f || pulled < -0.25f)
                 {
                     Release(c, side);
@@ -348,26 +400,20 @@ namespace PokretArena.Arcade
             c.held[side] = null;
             if (g == null) return;
             c.pulls++;
-            if (g.kind == Hold.Gold)
-            {
-                c.golds++;
-                g.gone = true;
-                g.t.gameObject.SetActive(false);
-                if (c.Human) { AddPoints(c.player, 40); _split.Call(c.player, "ZLATNO! x2", Look.Yellow, 0.8f, 60); ArcadeSfx.Play(ArcadeSfx.Chime, 0.7f); }
-            }
         }
 
-        void Break(Climber c, Grip g)
+        /// <summary>No strength left in the forearms: the climber slides down a little and shakes the arms out.</summary>
+        void Pumped(Climber c)
         {
-            g.gone = true;
-            g.t.gameObject.SetActive(false);
-            c.slip += 0.9f;
+            c.slip += 0.7f;
             c.falls++;
-            Sparks.Burst(new Vector3(c.x + g.at.x, g.at.y, 0.1f), new Color(0.55f, 0.4f, 0.28f), 20, 2.4f, 0.07f);
+            c.held[0] = c.held[1] = null;
+            c.shakeUntil = _clock + 1.6f;
+            c.strength = 0.35f;
             if (!c.Human) return;
-            _split.Call(c.player, "SMRVILO SE!", Look.Coral, 1f, 60);
+            _split.Call(c.player, "RUKE SU UMORNE!\n<size=40>protresi ih, pa dalje</size>", Look.Coral, 1.4f, 60);
             ArcadeSfx.Play(ArcadeSfx.Bad, 0.6f);
-            Shake(0.08f);
+            Shake(0.06f);
         }
 
         void Brain(Climber c, float dt)
@@ -382,13 +428,14 @@ namespace PokretArena.Arcade
             float nearest = Me(0).height;
             if (Versus && Mathf.Abs(Me(1).height - c.height) < Mathf.Abs(nearest - c.height)) nearest = Me(1).height;
             float keep = 1f + Mathf.Clamp((nearest - c.height) / 6f, -1f, 1f) * 0.08f;
-            c.rise += 0.62f * keep * (g != null && g.kind == Hold.Gold ? 1.8f : 1f);
+            c.rise += 0.62f * keep;
+            // Tired arms: a weaker climber must rest more often.
+            c.strength -= Mathf.Lerp(0.09f, 0.04f, c.skill);
+            if (c.strength <= 0f) { c.strength = 1f; c.next += 2f; c.falls++; }
             c.hand = 1 - c.hand;
             c.pulls++;
             if (g == null) return;
             c.reach = new Vector3(g.at.x, g.at.y - c.height, 0f);
-            if (g.kind == Hold.Brown && Random.value > c.skill) Break(c, g);
-            else if (g.kind == Hold.Gold) { g.gone = true; g.t.gameObject.SetActive(false); c.golds++; }
         }
 
         Climber Me(int p) => _climbers[p + 1];
@@ -400,57 +447,12 @@ namespace PokretArena.Arcade
             Order();
             ArcadeSfx.Play(ArcadeSfx.Bell, c.Human ? 1f : 0.4f);
             Sparks.Burst(new Vector3(c.x, Top + 2.4f, -0.2f), Look.Yellow, 40, 4f, 0.08f);
-            FileLog.Write($"[Climb] {c.name} rang the bell {c.place}. in {_clock:0.0} s: {c.pulls} pulls, gold {c.golds}, falls {c.falls}");
+            FileLog.Write($"[Climb] {c.name} rang the bell {c.place}. in {_clock:0.0} s: {c.pulls} pulls, leg pushes {c.steps}, tired {c.falls}");
             if (!c.Human) return;
+            Replay.Mark(new Vector3(c.x, Top - 1.2f, -0.4f), c.place == 1 ? "PRVI NA VRHU" : $"ZVONO · {c.place}. MJESTO", c.place == 1 ? 3f : 1f);
             AddPoints(c.player, new[] { 1000, 650, 400, 200 }[c.place - 1]);
             _split.Call(c.player, $"{c.place}. MJESTO!\n<size=44>{_clock:0.0} s</size>", c.place == 1 ? Look.Yellow : Color.white, 5f, 96);
             ArcadeSfx.Play(c.place == 1 ? ArcadeSfx.Fanfare : ArcadeSfx.Cheer, 0.8f);
-        }
-
-        void Stones(float dt)
-        {
-            _stoneClock -= dt;
-            if (_stoneClock <= 0f)
-            {
-                // Over the climber in front, now and then over someone else.
-                _stoneClock = Random.Range(4f, 7f);
-                Climber target = null;
-                foreach (var c in _climbers) if (c.finished < 0f && c.height > 3f && (target == null || c.height > target.height)) target = c;
-                if (Random.value < 0.4f) target = _climbers[Random.Range(0, Climbers)];
-                if (target != null && target.finished < 0f && target.height > 2f)
-                    for (int i = 0; i < _stones.Count; i++)
-                        if (!_stones[i].t.gameObject.activeSelf)
-                        {
-                            _stones[i] = (_stones[i].t, target.index, Top + 3f, 0f);
-                            _stones[i].t.gameObject.SetActive(true);
-                            if (target.Human) _split.Call(target.player, "KAMEN! Makni se u stranu", Look.Orange, 1.4f, 52);
-                            break;
-                        }
-            }
-            for (int i = 0; i < _stones.Count; i++)
-            {
-                var (t, lane, y, speed) = _stones[i];
-                if (!t.gameObject.activeSelf) continue;
-                speed += 9.81f * dt * 0.45f;
-                y -= speed * dt;
-                var c = _climbers[lane];
-                // A step to the side gets out of the way: the climber hangs off one arm.
-                float dodge = c.Human ? Mathf.Abs(c.body.Hips.x - c.home) : Random.value < c.skill * 0.04f ? 1f : 0f;
-                if (y < c.height + 1.9f && y > c.height + 1.2f && dodge < 0.18f && _clock - c.stoneAt > 1f && c.finished < 0f)
-                {
-                    c.stoneAt = _clock;
-                    c.slip += 1.2f;
-                    c.falls++;
-                    c.held[0] = c.held[1] = null;
-                    Sparks.Burst(new Vector3(c.x, y, -0.1f), new Color(0.6f, 0.58f, 0.55f), 24, 3f, 0.08f);
-                    if (c.Human) { _split.Call(c.player, "AU!", Look.Coral, 0.9f, 72); ArcadeSfx.Play(ArcadeSfx.BodyShot, 0.8f); Shake(0.12f); }
-                    t.gameObject.SetActive(false);
-                }
-                else if (y < -1f) t.gameObject.SetActive(false);
-                t.position = new Vector3(c.x, y, -0.05f);
-                t.Rotate(200f * dt, 90f * dt, 0f);
-                _stones[i] = (t, lane, y, speed);
-            }
         }
 
         void Order()
@@ -487,7 +489,7 @@ namespace PokretArena.Arcade
             var me = Me(0);
             var order = (Climber[])_climbers.Clone();
             System.Array.Sort(order, (a, b) => a.place.CompareTo(b.place));
-            return $"{me.place}. MJESTO|{string.Join("  ·  ", System.Array.ConvertAll(order, Line))}\nPovlačenja {me.pulls}, zlatna {me.golds}, padovi {me.falls}{(_rivalNote != "" ? $"  ·  {_rivalNote}" : "")}";
+            return $"{me.place}. MJESTO|{string.Join("  ·  ", System.Array.ConvertAll(order, Line))}\nPovlačenja {me.pulls}, guranja nogama {me.steps}, umaranja {me.falls}{(_rivalNote != "" ? $"  ·  {_rivalNote}" : "")}";
         }
 
         protected override string TwoPlayerResult() =>
@@ -513,13 +515,25 @@ namespace PokretArena.Arcade
                     if (g == null) continue;
                     var t = _rings[ring++];
                     t.gameObject.SetActive(true);
-                    t.position = new Vector3(c.x + g.at.x, g.at.y, 0.12f);
+                    t.position = new Vector3(c.x + g.at.x, g.at.y, _face.Depth(c.x + g.at.x, g.at.y) - 0.16f);
                     t.localScale = Vector3.one * (0.42f + Mathf.Sin(Time.time * 6f) * 0.03f);
                 }
             }
             for (; ring < _rings.Length; ring++) _rings[ring].gameObject.SetActive(false);
             bool play = Current is Phase.Play or Phase.Countdown;
             _bars[0].transform.parent.parent.gameObject.SetActive(play);
+            _bigClock.transform.parent.gameObject.SetActive(play);
+            _bigClock.text = $"{(int)(_clock / 60f)}:{_clock % 60f:00.0}";
+            // Each place badge over the head of the climber in that place.
+            for (int k = 0; k < Climbers; k++) _badges[k].gameObject.SetActive(false);
+            if (play)
+                foreach (var c in _climbers)
+                {
+                    if (c.place < 1 || c.place > Climbers) continue;
+                    var badge = _badges[c.place - 1];
+                    badge.gameObject.SetActive(true);
+                    badge.position = new Vector3(c.x, c.shown + 2.55f + Mathf.Sin(Time.time * 3f + c.index) * 0.03f, -0.6f);
+                }
             for (int p = 0; p < 2; p++)
             {
                 var c = _climbers[p + 1];
@@ -527,14 +541,49 @@ namespace PokretArena.Arcade
                 if (!c.Human) continue;
                 _place[p].text = $"{c.place}.<size=36>/{Climbers}</size>";
                 _place[p].color = c.place == 1 ? Look.Yellow : Color.white;
-                _info[p].text = $"{c.shown:0.0} / {Top:0} m\n{_clock:0.0} s";
+                int bars = Mathf.RoundToInt(c.strength * 8f);
+                _info[p].supportRichText = true;
+                _info[p].text = $"{c.shown:0.0} / {Top:0} m  ·  {_clock:0.0} s\n<color=#{(c.strength < 0.3f ? "FF8A70" : "7EE0A0")}>{new string('|', bars)}</color><color=#FFFFFF44>{new string('|', 8 - bars)}</color> snaga";
             }
             _split.Tick();
             Cameras(dt);
         }
 
+        readonly System.Collections.Generic.Dictionary<int, Material> _holds = new System.Collections.Generic.Dictionary<int, Material>();
+
+        Material Hold(int route, int k)
+        {
+            int shade = k % 3, key = route * 3 + shade;
+            if (_holds.TryGetValue(key, out var m)) return m;
+            var color = RouteColors[route] * (shade == 0 ? 1f : shade == 1 ? 0.85f : 1.12f);
+            color.a = 1f;
+            return _holds[key] = Outdoor.Paint(color, 0.35f);
+        }
+
         void Show(Climber c, float dt)
         {
+            // The holds squeeze for a moment when taken.
+            foreach (var g in c.grips)
+            {
+                if (g.t == null || Time.time - g.grabbed > 0.5f) continue;
+                float s = Time.time - g.grabbed;
+                g.t.localScale = g.size * (1f + 0.3f * Mathf.Exp(-s * 9f) * Mathf.Cos(s * 20f));
+            }
+            // The top rope from the anchor to the harness at the hips.
+            var line = _ropes[c.index];
+            if (line != null)
+            {
+                Vector3 top = new Vector3(c.x, Top + 2.9f, _face.Depth(c.x, Top + 2.9f) - 0.25f);
+                Vector3 harness = new Vector3(c.x, c.shown + 1.0f, -0.25f);
+                if (c.person != null)
+                {
+                    var hips = c.person.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Hips);
+                    if (hips != null) harness = hips.position + new Vector3(0f, 0f, 0.05f);
+                }
+                line.position = (top + harness) * 0.5f;
+                line.up = (top - harness).normalized;
+                line.localScale = new Vector3(0.025f, (top - harness).magnitude * 0.5f, 0.025f);
+            }
             var person = c.person;
             if (person == null) return;
             // The climber hangs on the wall: hips half a metre out, the floor for the feet is where the climber stands now.
@@ -620,7 +669,7 @@ namespace PokretArena.Arcade
                     Vector3 hand;
                     if (c.held[side] == null)
                     {
-                        hand = g != null ? new Vector3(shoulders.x - c.home + g.at.x, shoulders.y + (g.at.y - c.height - 1.35f), 0.25f) : new Vector3(shoulders.x + (side == 0 ? -0.25f : 0.25f), shoulders.y + 0.5f, 0.25f);
+                        hand = g != null ? new Vector3(c.home + g.at.x, shoulders.y + (g.at.y - c.height - 1.35f), 0.25f) : new Vector3(shoulders.x + (side == 0 ? -0.25f : 0.25f), shoulders.y + 0.5f, 0.25f);
                         if (_botAt[p] > 1.6f) { _botHand[p] = 1 - side; _botAt[p] = 0f; }
                     }
                     else
@@ -630,13 +679,15 @@ namespace PokretArena.Arcade
                     }
                     if (side == 0) left = hand; else right = hand;
                 }
-                BotDriver.Exact(simulators[p], left, right, middle, 0f, 1.5f);
+                // After pulling, a squat and standing up for the legs' push.
+                float lift = Current == Phase.Play && c.held[_botHand[p]] != null && _botAt[p] > 0.15f && _botAt[p] < 0.35f ? -0.25f : 0f;
+                BotDriver.Exact(simulators[p], left, right, middle, lift, 1.5f);
             }
         }
 
         public bool TestPassed(out string summary)
         {
-            summary = string.Join(" | ", System.Array.ConvertAll(_climbers, c => $"{(c.Human ? "P" + (c.player + 1) : $"rival {c.skill:0.00}")} {c.place}. {(c.finished >= 0f ? $"{c.finished:0.0} s" : $"{c.height:0.0} m")}, pulls {c.pulls}, gold {c.golds}, falls {c.falls}"));
+            summary = string.Join(" | ", System.Array.ConvertAll(_climbers, c => $"{(c.Human ? "P" + (c.player + 1) : $"rival {c.skill:0.00}")} {c.place}. {(c.finished >= 0f ? $"{c.finished:0.0} s" : $"{c.height:0.0} m")}, pulls {c.pulls}, legs {c.steps}, tired {c.falls}"));
             bool ok = Me(0).height >= Top * 0.6f;
             if (Versus) ok &= Me(1).height >= Top * 0.6f;
             return ok;

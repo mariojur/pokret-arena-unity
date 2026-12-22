@@ -82,7 +82,14 @@ namespace PokretArena.Arcade
         {
             // The boxing arena is indoors: its own hall, lights and crowd.
             if (place == Place.Arena) { Arcade.Arena.Build(root, view); return; }
-            if (place == Place.Alley) { BowlingHall.Build(root, view); return; }
+            if (place == Place.Alley)
+            {
+                // An open bowling pavilion at a seaside resort: the beach light and sky, the sea behind.
+                if (lights) Lights(root, view, Place.Beach);
+                Resort(root, new System.Random(5));
+                BowlingHall.Build(root, view);
+                return;
+            }
             if (lights) Lights(root, view, place);
             else if (RenderSettings.skybox != null) view.clearFlags = CameraClearFlags.Skybox;
             var random = new System.Random(7);
@@ -178,6 +185,26 @@ namespace PokretArena.Arcade
             Bushes(root, random, 10, 6f, 13f, 2f, 26f);
             Umbrella(root, new Vector3(-5.2f, 0f, 9f), new Color(1f, 0.45f, 0.3f));
             Umbrella(root, new Vector3(5.6f, 0f, 16f), new Color(1f, 0.8f, 0.25f));
+        }
+
+        /// <summary>Round the bowling pavilion: sand, the sea behind the pins, islands, and palms outside the stands.</summary>
+        static void Resort(Transform root, System.Random random)
+        {
+            var sand = Props.Ground("coast_sand_01", new Vector2(120f, 90f), 3f, new Color(1.08f, 1.02f, 0.92f))
+                ?? Painted(Noise(new Color(0.96f, 0.87f, 0.68f), new Color(0.9f, 0.78f, 0.58f), 0.5f), Color.white, 0.05f, 14f);
+            Solid("Sand", Neon.Quad, sand, root, new Vector3(0f, -0.12f, 20f), new Vector3(120f, 90f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            var sea = Scenery.Water(new Color(0.3f, 0.62f, 0.6f), new Color(0.02f, 0.2f, 0.3f), new Vector2(41f, 26f), new Vector2(0.04f, 0.22f), 1.6f);
+            Solid("Sea", Neon.Quad, sea, root, new Vector3(0f, -0.1f, 360f), new Vector3(1400f, 600f, 1f), Quaternion.Euler(90f, 0f, 0f), false);
+            Scenery.Ridge(root, 330f, 190f, 26f, 3f, Forest, Rock, island: true).transform.localPosition = new Vector3(-110f, -9f, 330f);
+            Scenery.Ridge(root, 390f, 260f, 34f, 8f, Forest, Rock, island: true).transform.localPosition = new Vector3(140f, -13f, 390f);
+            // Palms behind the pins and outside the stands, leaning out.
+            float[] xs = { -9f, -4f, 3f, 8.5f, -16f, 16f, -19f, 19f, -12f, 12f };
+            float[] zs = { 27f, 29f, 28f, 26f, 6f, 8f, 18f, 16f, 30f, 31f };
+            for (int i = 0; i < xs.Length; i++)
+            {
+                float lean = Mathf.Sign(xs[i]) * (6f + (float)random.NextDouble() * 10f);
+                Palm(root, new Vector3(xs[i], -0.1f, zs[i]), 6f + (float)random.NextDouble() * 3f, lean, (float)random.NextDouble() * 360f);
+            }
         }
 
         /// <summary>Open water from the near shore to the horizon, mountains round the bay; the race builds the rest.</summary>

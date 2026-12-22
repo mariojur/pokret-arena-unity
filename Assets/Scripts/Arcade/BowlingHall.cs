@@ -14,11 +14,15 @@ namespace PokretArena.Arcade
 
         public static void Build(Transform root, Camera view)
         {
-            Lights(root, view);
             var approach = Outdoor.Painted(Wood("Approach Wood", new Color(0.72f, 0.5f, 0.3f), new Color(0.62f, 0.41f, 0.23f), 10), Color.white, 0.55f, 1f);
             approach.SetTextureScale("_BaseMap", new Vector2(5f, 2f));
-            var lane = Outdoor.Painted(Wood("Lane Wood", new Color(0.93f, 0.76f, 0.5f), new Color(0.86f, 0.67f, 0.41f), 13), Color.white, 0.78f, 1f);
+            var lane = Outdoor.Painted(Wood("Lane Wood", new Color(0.93f, 0.76f, 0.5f), new Color(0.86f, 0.67f, 0.41f), 13), Color.white, 0.9f, 1f);
             lane.SetTextureScale("_BaseMap", new Vector2(1f, 5f));
+            // Freshly oiled lanes shine: they mirror the pavilion and the sky (from a probe drawn once at the start).
+            lane.SetFloat("_EnvironmentReflections", 1f);
+            lane.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+            approach.SetFloat("_EnvironmentReflections", 1f);
+            approach.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
             var gutter = Outdoor.Paint(new Color(0.2f, 0.23f, 0.28f), 0.5f);
             var edge = Outdoor.Paint(new Color(0.12f, 0.42f, 0.42f), 0.45f);
             var mark = Outdoor.Paint(new Color(0.36f, 0.2f, 0.1f), 0.5f);
@@ -28,7 +32,7 @@ namespace PokretArena.Arcade
             var orange = Outdoor.Paint(new Color(0.96f, 0.55f, 0.2f), 0.35f);
             float width = Lanes * Apart, wide = width + 7f;
 
-            void Box(string name, Material m, Vector3 at, Vector3 size, bool shadow = false) => Outdoor.Solid(name, Neon.Cube, m, root, at, size, null, shadow);
+            GameObject Box(string name, Material m, Vector3 at, Vector3 size, bool shadow = false) => Outdoor.Solid(name, Neon.Cube, m, root, at, size, null, shadow);
 
             Box("Approach", approach, new Vector3(0f, -0.05f, -3.2f), new Vector3(wide, 0.1f, 6.4f));
             Box("Carpet", Outdoor.Paint(new Color(0.16f, 0.3f, 0.36f)), new Vector3(0f, -0.06f, -9f), new Vector3(wide, 0.1f, 5.4f));
@@ -76,33 +80,83 @@ namespace PokretArena.Arcade
                 for (int k = -1; k <= 1; k++)
                     Outdoor.Solid("Painted Pin", Pin, pinWhite, root, new Vector3(x + k * 0.42f, 1.2f + (k == 0 ? 0.1f : 0f), HeadPin - 0.56f), new Vector3(3f, 3f, 0.4f), Quaternion.Euler(0f, 0f, -k * 12f), false);
 
-            Box("Back Wall", wall, new Vector3(0f, 2.6f, LaneEnd + 0.8f), new Vector3(wide, 5.4f, 0.2f));
+            // Only the room behind the pins is closed; above the painted wall the sky and the palms show.
+            Box("Back Wall", wall, new Vector3(0f, 1.4f, LaneEnd + 0.8f), new Vector3(wide, 2.9f, 0.2f));
+            Box("Pit Roof", wall, new Vector3(0f, 2.75f, LaneEnd + 0.15f), new Vector3(wide, 0.1f, 1.4f));
+            // A light pavilion roof on white columns, open at the sides.
+            var white = Outdoor.Paint(new Color(0.97f, 0.97f, 0.95f), 0.35f);
+            var roof = Outdoor.Paint(new Color(0.98f, 0.96f, 0.9f), 0.2f, true);
+            var wood = Outdoor.Paint(new Color(0.55f, 0.36f, 0.2f), 0.3f);
+            for (int z = 0; z < 6; z++)
+                foreach (float side in new[] { -1f, 1f })
+                    Outdoor.Solid("Column", Neon.Cylinder, white, root, new Vector3(side * (wide * 0.5f + 0.2f), 2.6f, -4f + z * 4.6f), new Vector3(0.24f, 2.6f, 0.24f), null, false);
+            foreach (float side in new[] { -1f, 1f })
+                Box("Roof", roof, new Vector3(side * wide * 0.27f, 5.55f, 7.5f), new Vector3(wide * 0.56f, 0.08f, 25f), true).transform.localRotation = Quaternion.Euler(0f, 0f, side * 8f);
+            for (int z = 0; z < 9; z++) Box("Beam", wood, new Vector3(0f, 5.3f, -4f + z * 2.9f), new Vector3(wide + 0.6f, 0.14f, 0.14f));
+            // Strings of round lamps under the roof.
+            var lamp = Outdoor.Paint(new Color(1f, 0.92f, 0.7f), 0.8f);
+            for (int z = 0; z < 9; z++)
+                for (int k = 0; k < 9; k++)
+                    Outdoor.Solid("Lamp", Neon.Sphere, lamp, root, new Vector3(-wide * 0.45f + k * wide * 0.1125f, 5.05f - Mathf.Sin(k / 8f * Mathf.PI) * 0.25f, -4f + z * 2.9f), Vector3.one * 0.1f, null, false);
+
+            // Stands on both sides, full of people in bright clothes, with made-up sponsor boards along the front.
+            var step = Outdoor.Paint(new Color(0.88f, 0.88f, 0.86f), 0.2f);
+            var seatColors = new[] { Outdoor.Paint(new Color(0.1f, 0.55f, 0.75f), 0.4f), Outdoor.Paint(new Color(0.96f, 0.55f, 0.2f), 0.4f) };
+            var crowd = new Crowd(5);
+            var random = new System.Random(9);
+            bool simple = GraphicsLevel.Level == 0;
+            string[] boards = { "SUNČANI OTOK", "KOKOS · SOK", "MORSKI VAL", "POKRET KUGLANA" };
+            Color[] boardColors = { new Color(0.1f, 0.5f, 0.47f), new Color(0.96f, 0.55f, 0.2f), new Color(0.2f, 0.45f, 0.85f), new Color(0.85f, 0.22f, 0.25f) };
             foreach (float side in new[] { -1f, 1f })
             {
-                Box("Side Wall", wall, new Vector3(side * wide * 0.5f, 2.2f, 5f), new Vector3(0.2f, 4.6f, 32f));
-                Box("Wall Stripe", teal, new Vector3(side * (wide * 0.5f - 0.11f), 1.1f, 5f), new Vector3(0.03f, 0.5f, 32f));
-                Box("Wall Stripe", orange, new Vector3(side * (wide * 0.5f - 0.11f), 1.42f, 5f), new Vector3(0.03f, 0.1f, 32f));
-                Box("Side Floor", Outdoor.Paint(new Color(0.34f, 0.38f, 0.42f), 0.3f), new Vector3(side * (width * 0.5f + 1.7f), -0.06f, LaneEnd * 0.5f), new Vector3(3.6f, 0.1f, LaneEnd));
-                Box("Bench", teal, new Vector3(side * (width * 0.5f + 1.8f), 0.45f, -3.4f), new Vector3(0.5f, 0.1f, 3f), true);
-                Box("Bench Back", orange, new Vector3(side * (width * 0.5f + 2.05f), 0.8f, -3.4f), new Vector3(0.08f, 0.6f, 3f), true);
-            }
-            // A ceiling with rows of light panels.
-            Box("Ceiling", Outdoor.Paint(new Color(0.8f, 0.8f, 0.78f)), new Vector3(0f, 4.4f, 5f), new Vector3(wide, 0.1f, 32f));
-            var panel = Neon.Glow(new Color(1f, 0.97f, 0.9f));
-            for (int z = 0; z < 7; z++)
-                foreach (float x in new[] { -3.2f, 0f, 3.2f })
-                    Box("Light Panel", panel, new Vector3(x, 4.33f, -4f + z * 3.6f), new Vector3(1.6f, 0.03f, 0.5f));
-
-            // People watching from the sides, who cheer.
-            var crowd = new Crowd(5);
-            for (int k = 0; k < 9; k++)
-            {
-                if (k % 4 == 3) continue;
-                foreach (float side in new[] { -1f, 1f }) crowd.Add(new Vector3(side * (width * 0.5f + 1.75f), 0.52f, -4.6f + k * 0.62f), Quaternion.LookRotation(new Vector3(-side, 0f, 0.5f)), false);
+                float inner = wide * 0.5f + 0.7f;
+                var facing = Quaternion.LookRotation(new Vector3(-side, 0f, 0.35f));
+                for (int r = 0; r < 7; r++)
+                {
+                    float x = side * (inner + r * 0.9f), y = r * 0.42f;
+                    Box("Step", step, new Vector3(x, y * 0.5f + 0.05f, 6f), new Vector3(0.9f, y + 0.22f, 22f));
+                    Box("Seats", seatColors[r % 2], new Vector3(x, y + 0.36f, 6f), new Vector3(0.46f, 0.1f, 21.6f));
+                    for (int k = 0; k < 36; k++)
+                    {
+                        if (random.NextDouble() < 0.1) continue;
+                        crowd.Add(new Vector3(x, y + 0.42f, -4.4f + k * 0.6f), facing, simple || r > 2 || k > 20);
+                    }
+                }
+                for (int b = 0; b < 4; b++)
+                {
+                    var sign = Box("Board", Outdoor.Paint(boardColors[(b + (side > 0f ? 2 : 0)) % 4], 0.35f), new Vector3(side * (inner - 0.48f), 0.4f, -2.5f + b * 5.2f), new Vector3(0.06f, 0.7f, 5f));
+                    var label = new GameObject("Board Name").transform;
+                    label.SetParent(root, false);
+                    label.localPosition = new Vector3(side * (inner - 0.52f), 0.4f, -2.5f + b * 5.2f);
+                    label.localRotation = Quaternion.Euler(0f, side * 90f, 0f);
+                    Arena.Label(label, boards[(b + (side > 0f ? 1 : 0)) % 4], UI.Look.Heavy, 0.04f, Color.white);
+                }
             }
             crowd.Make(root);
+            // The probe that the shiny lanes mirror, drawn once when the hall stands.
+            var probe = new GameObject("Lane Reflections").AddComponent<ReflectionProbe>();
+            probe.transform.SetParent(root, false);
+            probe.transform.localPosition = new Vector3(0f, 1.2f, 6f);
+            probe.mode = ReflectionProbeMode.Realtime;
+            probe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
+            probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.NoTimeSlicing;
+            probe.size = new Vector3(wide + 14f, 12f, 40f);
+            probe.boxProjection = true;
+            probe.resolution = GraphicsLevel.Level == 0 ? 64 : 128;
+            probe.importance = 1;
+            probe.gameObject.AddComponent<DrawProbeOnce>();
             // Nothing here moves: one draw for each material instead of one for each part.
-            StaticBatchingUtility.Combine(root.gameObject);
+            CrowdMotion.Batch(root.gameObject);
+        }
+
+        /// <summary>Draws a realtime reflection probe once, a moment after the scene is built.</summary>
+        sealed class DrawProbeOnce : MonoBehaviour
+        {
+            System.Collections.IEnumerator Start()
+            {
+                yield return null;
+                GetComponent<ReflectionProbe>().RenderProbe();
+            }
         }
 
         static void Lights(Transform root, Camera view)

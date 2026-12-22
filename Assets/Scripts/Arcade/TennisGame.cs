@@ -60,6 +60,12 @@ namespace PokretArena.Arcade
         readonly int[] _swingCursor = new int[2], _throwCursor = new int[2];
 
         Text _scoreText;
+        // The broadcast score panel: a row per player with a picture of the face, the name, games and points.
+        readonly RawImage[] _faces = new RawImage[2];
+        readonly RenderTexture[] _faceTextures = new RenderTexture[2];
+        readonly Text[] _rowNames = new Text[2], _rowGames = new Text[2], _rowPoints = new Text[2];
+        readonly Image[] _serveDots = new Image[2];
+        bool _facesTaken;
         readonly Text[] _calls = new Text[2], _nameTags = new Text[2];
         readonly float[] _callUntil = new float[2];
         Image _divider;
@@ -124,10 +130,32 @@ namespace PokretArena.Arcade
         void Screen_()
         {
             var board = Look.HudPill(ScreenRoot, "Tennis Score", 22f);
-            UiKit.Place(board.rectTransform, new Vector2(0f, 1f), new Vector2(36f, -146f), new Vector2(460f, 104f));
+            UiKit.Place(board.rectTransform, new Vector2(0f, 1f), new Vector2(36f, -170f), new Vector2(560f, 152f));
             _scoreText = Look.Text(board.transform, "", 28, Color.white, TextAnchor.MiddleLeft);
-            UiKit.Place(_scoreText.rectTransform, new Vector2(0f, 0.5f), new Vector2(20f, 0f), new Vector2(430f, 100f));
-            _scoreText.lineSpacing = 1.15f;
+            UiKit.Place(_scoreText.rectTransform, new Vector2(0f, 0.5f), new Vector2(20f, 0f), new Vector2(10f, 10f));
+            _scoreText.enabled = false;
+            for (int p = 0; p < 2; p++)
+            {
+                float y = p == 0 ? 36f : -36f;
+                var frame = Look.Image(board.transform, "Face Frame", null, PlayersView.Colors[p]);
+                UiKit.Place(frame.rectTransform, new Vector2(0f, 0.5f), new Vector2(60f, y), new Vector2(64f, 64f));
+                _faces[p] = new GameObject("Face", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+                _faces[p].transform.SetParent(frame.transform, false);
+                UiKit.Place(_faces[p].rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(58f, 58f));
+                _faces[p].color = new Color(1f, 1f, 1f, 0f);
+                _serveDots[p] = Look.Image(board.transform, "Serve", Look.Round, Look.Yellow, true);
+                UiKit.Place(_serveDots[p].rectTransform, new Vector2(0f, 0.5f), new Vector2(108f, y), new Vector2(14f, 14f));
+                _rowNames[p] = Look.Text(board.transform, "", 30, Color.white, TextAnchor.MiddleLeft);
+                UiKit.Place(_rowNames[p].rectTransform, new Vector2(0f, 0.5f), new Vector2(240f, y), new Vector2(240f, 50f));
+                var games = Look.Image(board.transform, "Games", null, new Color(1f, 1f, 1f, 0.12f));
+                UiKit.Place(games.rectTransform, new Vector2(1f, 0.5f), new Vector2(-112f, y), new Vector2(56f, 58f));
+                _rowGames[p] = Look.Text(games.transform, "", 34, Look.Yellow);
+                UiKit.Fill(_rowGames[p].rectTransform);
+                var points = Look.Image(board.transform, "Points", null, Look.Yellow);
+                UiKit.Place(points.rectTransform, new Vector2(1f, 0.5f), new Vector2(-46f, y), new Vector2(66f, 58f));
+                _rowPoints[p] = Look.Text(points.transform, "", 34, new Color(0.05f, 0.09f, 0.19f));
+                UiKit.Fill(_rowPoints[p].rectTransform);
+            }
             _divider = Look.Image(ScreenRoot, "Divider", UiKit.Rounded, new Color(0.02f, 0.1f, 0.09f, 1f));
             UiKit.Place(_divider.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(4000f, 10f));
             for (int p = 0; p < 2; p++)
@@ -184,6 +212,9 @@ namespace PokretArena.Arcade
         protected override void OnRoundStart()
         {
             ArcadeSfx.Crowd(0.12f);
+            _facesTaken = false;
+            Replay.Track(_ball);
+            Replay.Track(_shadow);
             _clock = 0f;
             _gamesToWin = Session.Current is Session.Mode.Party or Session.Mode.Tournament or Session.Mode.TimeAttack ? 2 : 3;
             foreach (var side in _sides) side.NewMatch();
@@ -254,6 +285,7 @@ namespace PokretArena.Arcade
 
         protected override void OnPlay(float dt)
         {
+            if (!_facesTaken) Refresh();
             _clock += dt;
             switch (_state)
             {
@@ -605,6 +637,8 @@ namespace PokretArena.Arcade
             var b = _sides[1 - p];
             a.points++;
             bool human = a is HumanTennis;
+            // The longest rally that ended in a point is the one to see again.
+            Replay.Mark((a.at + b.at) * 0.5f, why == "AS!" ? "AS" : $"POEN · izmjena {_rally}", why == "AS!" ? 2f : 1f + _rally * 0.3f);
             // Points given away by the other side are not the player's merit.
             if (human && _earned) AddPoints(p, why == "AS!" ? 80 : 50);
             else if (human && why == "AS!") AddPoints(p, 80);
@@ -657,6 +691,24 @@ namespace PokretArena.Arcade
         {
             string Row(int p) => $"{(p == _server ? "●" : "   ")} {_sides[p].name,-14}";
             _scoreText.text = $"{Row(0)}  <color=#FFC63D>{_sides[0].games}</color>   {PointsText(0)}\n{Row(1)}  <color=#FFC63D>{_sides[1].games}</color>   {PointsText(1)}";
+            for (int p = 0; p < 2; p++)
+            {
+                _rowNames[p].text = _sides[p].name;
+                _rowGames[p].text = _sides[p].games.ToString();
+                _rowPoints[p].text = PointsText(p);
+                _serveDots[p].enabled = p == _server;
+            }
+            // The faces are drawn once the players stand on court.
+            if (!_facesTaken && Current == Phase.Play)
+            {
+                _facesTaken = true;
+                for (int p = 0; p < 2; p++)
+                {
+                    _faceTextures[p] = Portrait.Take(p == 1 && !Versus ? _rival : _people[p], _faceTextures[p]);
+                    _faces[p].texture = _faceTextures[p];
+                    _faces[p].color = _faceTextures[p] != null ? Color.white : new Color(1f, 1f, 1f, 0f);
+                }
+            }
         }
 
         void Call(int p, string text, Color color, float seconds, int size = 60)

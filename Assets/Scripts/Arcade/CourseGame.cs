@@ -9,8 +9,7 @@ namespace PokretArena.Arcade
 {
     /// <summary>
     /// Staza s preprekama: run on the spot along a three-lane course. Low hurdles are jumped, bars across the course
-    /// are ducked under, and walls block one or two lanes, so the player steps left or right to a free lane. Coins
-    /// in the lanes are a bonus. 150 metres against the clock; every obstacle hit slows the runner down. For two,
+    /// are ducked under, and walls block one or two lanes, so the player steps left or right to a free lane. 150 metres against the clock; every obstacle hit slows the runner down. For two,
     /// each player has their own course beside the other's, with the same obstacles: a straight race.
     /// </summary>
     public sealed class CourseGame : ArcadeGame, IBotGame, IBotLegs, IMultiBot
@@ -42,7 +41,7 @@ namespace PokretArena.Arcade
         protected override bool TwoPlayers => true;
         protected override bool HandsUpIsAMove => true;
         protected override string HowTo =>
-            "Trči na mjestu. Preskoči niske prepone, sagni se ispod šipki,\na zid zaobiđi korakom lijevo ili desno. Skupljaj novčiće!\n150 metara, što brže.";
+            "Trči na mjestu. Preskoči niske prepone, sagni se ispod šipki,\na zid zaobiđi korakom lijevo ili desno.\n150 metara, što brže: koljena visoko!";
         protected override Color Accent => Look.Orange;
         protected override float RoundSeconds => 75f;
         protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Park);
@@ -106,7 +105,6 @@ namespace PokretArena.Arcade
                 _course.Add(o);
                 // A few coins after it.
                 int coinLane = random.Next(3);
-                for (int c = 0; c < 3; c++) _course.Add(new Obstacle { kind = Kind.Coin, z = z + 3f + c * 1.2f, lane = coinLane });
                 z += Mathf.Lerp(11f, 7.5f, z / Length) + (float)random.NextDouble() * 2f;
             }
             for (int p = 0; p < PlayerCount; p++)
@@ -317,7 +315,7 @@ namespace PokretArena.Arcade
 
         void Info()
         {
-            string Line(int p) => $"{(PlayerCount > 1 ? NameOf(p) + ": " : "")}{_racers[p].distance:0}/{Length:0} m · novčići {_racers[p].coins}";
+            string Line(int p) => $"{(PlayerCount > 1 ? NameOf(p) + ": " : "")}{_racers[p].distance:0}/{Length:0} m";
             _info.text = PlayerCount > 1 ? $"{Line(0)}     {Line(1)}" : $"{Line(0)} · {_racers[0].time:0.0} s";
         }
 
@@ -333,7 +331,7 @@ namespace PokretArena.Arcade
         protected override string TwoPlayerResult()
         {
             int winner = Winner();
-            string Line(int p) => $"{NameOf(p)}: {(_racers[p].finished ? $"{_racers[p].time:0.0} s" : $"{_racers[p].distance:0} m")} · udaraca {_racers[p].hit} · novčića {_racers[p].coins}";
+            string Line(int p) => $"{NameOf(p)}: {(_racers[p].finished ? $"{_racers[p].time:0.0} s" : $"{_racers[p].distance:0} m")} · udaraca {_racers[p].hit}";
             return (winner < 0 ? "NERIJEŠENO!" : $"POBJEDA: {NameOf(winner)}!") + $"|{Line(0)}\n{Line(1)}";
         }
 
@@ -341,7 +339,7 @@ namespace PokretArena.Arcade
         {
             var r = _racers[0];
             float top = PlayerPrefs.GetFloat(RecordKey, 0f);
-            return $"{(r.finished ? $"{r.time:0.0} s" : $"{r.distance:0} m")}|prepreka {r.cleared}, udaraca {r.hit}, novčića {r.coins} · rekord {(top > 0f ? $"{top:0.0} s" : "–")}";
+            return $"{(r.finished ? $"{r.time:0.0} s" : $"{r.distance:0} m")}|prepreka {r.cleared}, udaraca {r.hit} · rekord {(top > 0f ? $"{top:0.0} s" : "–")}";
         }
 
         // ---------- The simulated players: run; jump, duck or step at each obstacle ----------

@@ -312,6 +312,7 @@ namespace PokretArena.Arcade
             Sparks.Burst(at, Look.Yellow, 60, 4f, 0.08f);
             // Only alone: slow time would help the player who is still running.
             if (PlayerCount == 1) SlowMotion.Play(0.6f, 0.45f);
+            Replay.Mark(new Vector3(at.x, 0f, at.z), won ? "POBJEDA U CILJU" : "CILJ", won ? 3f : 1f);
             FileLog.Write($"[Sprint] {HeatNames[_heat]}: player {p + 1} finished in {raceTime:0.00} s with {meter.Steps} steps{(won ? ", first" : "")}{(record ? ", record" : "")}");
         }
 

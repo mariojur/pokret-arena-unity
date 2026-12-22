@@ -261,6 +261,12 @@ namespace PokretArena.Arcade
         protected override void OnRoundStart()
         {
             ArcadeSfx.Crowd(0.08f);
+            foreach (var lane in _lanes)
+            {
+                if (lane == null) continue;
+                Replay.Track(lane.ball);
+                if (lane.pins != null) foreach (var pin in lane.pins) Replay.Track(pin);
+            }
             _frames = Session.Current is Session.Mode.Party or Session.Mode.Tournament or Session.Mode.TimeAttack ? 3 : 5;
             _overAt = -1f;
             _rivalNote = "";
@@ -456,6 +462,7 @@ namespace PokretArena.Arcade
                 AddCombo(p);
                 AddPoints(p, 100 * Mathf.Min(ComboOf(p), 3));
                 Call(p, ComboOf(p) > 1 ? $"STRIKE x{ComboOf(p)}!" : "STRIKE!", Look.Yellow, 1.8f, 96);
+                Replay.Mark(new Vector3(lane.x, 0f, BowlingHall.HeadPin + 0.4f), ComboOf(p) > 1 ? $"STRIKE x{ComboOf(p)}" : "STRIKE", 1f + ComboOf(p), 0.55f, 0.2f, 4.2f, 6f);
                 ArcadeSfx.Play(ArcadeSfx.Cheer, 0.9f);
                 ArcadeSfx.Play(ArcadeSfx.Sting, 0.7f);
                 Sparks.Burst(new Vector3(lane.x, 0.5f, BowlingHall.HeadPin), Look.Yellow, 40, 4f, 0.08f);

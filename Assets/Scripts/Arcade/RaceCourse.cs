@@ -137,7 +137,7 @@ namespace PokretArena.Arcade
                 Sail(root, at, (float)random.NextDouble() * 360f, white, made % 3 == 0 ? red : made % 3 == 1 ? yellow : white, wood);
                 made++;
             }
-            StaticBatchingUtility.Combine(root.gameObject);
+            CrowdMotion.Batch(root.gameObject);
         }
 
         static void Island(Transform root, Vector3 at, float radius, float height, int seed)

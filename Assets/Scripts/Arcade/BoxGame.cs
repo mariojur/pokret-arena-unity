@@ -247,6 +247,9 @@ namespace PokretArena.Arcade
             // A weak rival gets up once, a good one twice.
             _brainCount = d.downs > (_brain.skill < 0.42f ? 1 : 2) ? 99 : Mathf.RoundToInt(Mathf.Lerp(8f, 5f, _brain.skill) + Random.Range(0f, 1.9f));
             SlowMotion.Play();
+            var fallen = Versus ? _people[q] : _rival;
+            var hipsBone = fallen != null ? fallen.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Hips) : null;
+            if (hipsBone != null) Replay.Mark(new Vector3(hipsBone.position.x, 0f, hipsBone.position.z), "NOKAUT", 5f, 1.3f, 0.7f, 3.6f, 40f);
             Shake(0.12f);
             ArcadeSfx.Play(ArcadeSfx.Thud, 1f, 0.7f);
             ArcadeSfx.Play(ArcadeSfx.Cheer, 1f);

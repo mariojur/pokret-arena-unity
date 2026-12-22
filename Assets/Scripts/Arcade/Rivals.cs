@@ -34,8 +34,12 @@ namespace PokretArena.Arcade
         public static string Line(string scene) => $"PROTIVNIK {Index(scene) + 1} OD {Count}  ·  {Prefs.DifficultyName(Prefs.Difficulty)}";
 
         /// <summary>After a match: a win brings the next rival. Returns what to tell the player.</summary>
+        /// <summary>Whether the last match booked was won (for the confetti at the results).</summary>
+        public static bool LastWon { get; set; }
+
         public static string Book(string scene, bool won, bool woman)
         {
+            LastWon = won;
             string beaten = Name(scene, woman);
             if (!won) return $"{beaten} čeka na revanš";
             int next = Index(scene) + 1;
