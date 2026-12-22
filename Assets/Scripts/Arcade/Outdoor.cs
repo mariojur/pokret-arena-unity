@@ -575,6 +575,63 @@ namespace PokretArena.Arcade
         // ---------- Things ----------
 
         /// <summary>A palm that leans away from the play area.</summary>
+        /// <summary>
+        /// Round cartoon trees (and, by water, reeds and flowering bushes) on both sides of a path
+        /// whose middle is centre(z), between inner and outer metres from it; kept clear of stands.
+        /// Combined into a few batches that move with the parent.
+        /// </summary>
+        public static void Woods(Transform parent, System.Func<float, float> centre, float from, float end, float half, float inner, float outer, int seed, bool waterside)
+        {
+            var woods = new GameObject("Woods");
+            woods.transform.SetParent(parent, false);
+            var t = woods.transform;
+            var trunk = Paint(new Color(0.42f, 0.28f, 0.17f), 0.1f);
+            Material[] leaves =
+            {
+                Paint(new Color(0.22f, 0.58f, 0.24f), 0.15f),
+                Paint(new Color(0.36f, 0.7f, 0.26f), 0.15f),
+                Paint(new Color(0.16f, 0.48f, 0.3f), 0.15f),
+            };
+            var reed = Paint(new Color(0.55f, 0.66f, 0.3f), 0.1f);
+            Material[] blossoms = { Paint(new Color(1f, 0.55f, 0.65f), 0.2f), Paint(new Color(1f, 0.85f, 0.3f), 0.2f), Paint(Color.white, 0.2f) };
+            var random = new System.Random(seed);
+            var stands = new List<Vector3>();
+            foreach (var t2 in parent.root.GetComponentsInChildren<Transform>(true))
+                if (t2.name == "Bleachers" && t2.gameObject.activeInHierarchy) stands.Add(parent.InverseTransformPoint(t2.position));
+            float R(float a, float b) => a + (float)random.NextDouble() * (b - a);
+            for (float z = from; z < end; z += R(5f, 8f))
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    float x = centre(z) + side * R(inner, outer);
+                    float h = R(2.4f, 4.2f);
+                    var at = new Vector3(x, 0f, z + R(-1.5f, 1.5f));
+                    bool clear = true;
+                    foreach (var st in stands) if (Mathf.Abs(st.x - at.x) < 6f && Mathf.Abs(st.z - at.z) < 5f) clear = false;
+                    if (!clear) continue;
+                    Solid("Trunk", Neon.Cylinder, trunk, t, at + Vector3.up * h * 0.3f, new Vector3(0.28f, h * 0.3f, 0.28f));
+                    var leaf = leaves[random.Next(leaves.Length)];
+                    float crown = h * R(0.42f, 0.55f);
+                    Solid("Crown", Neon.Sphere, leaf, t, at + Vector3.up * (h * 0.68f), new Vector3(crown * 1.5f, crown * 1.3f, crown * 1.5f));
+                    Solid("Crown", Neon.Sphere, leaf, t, at + new Vector3(side * crown * 0.35f, h * 0.86f, R(-0.3f, 0.3f)), Vector3.one * crown, null, false);
+                    if (!waterside) continue;
+                    // Reeds at the water's edge, a flowering bush between the trees.
+                    float rz = z + R(2f, 3.5f);
+                    for (int k = 0; k < 3; k++)
+                        Solid("Reed", Neon.Cylinder, reed, t, new Vector3(centre(rz) + side * (half + 0.35f + k * 0.12f), 0.35f, rz + k * 0.18f), new Vector3(0.05f, 0.35f + k * 0.08f, 0.05f), Quaternion.Euler(R(-12f, 12f), 0f, side * R(4f, 14f)), false);
+                    if (random.NextDouble() < 0.5)
+                    {
+                        var bush = new Vector3(centre(rz) + side * (half + R(1.3f, 2f)), 0.3f, rz);
+                        Solid("Bush", Neon.Sphere, leaves[1], t, bush, new Vector3(0.9f, 0.65f, 0.9f), null, false);
+                        for (int b = 0; b < 5; b++)
+                        {
+                            float a = b * 1.26f;
+                            Solid("Blossom", Neon.Sphere, blossoms[(b + (int)Mathf.Abs(z)) % blossoms.Length], t, bush + new Vector3(Mathf.Cos(a) * 0.32f, 0.2f + (b % 2) * 0.08f, Mathf.Sin(a) * 0.32f), Vector3.one * 0.15f, null, false);
+                        }
+                    }
+                }
+            CrowdMotion.Batch(woods);
+        }
+
         public static Transform Palm(Transform root, Vector3 at, float height, float lean, float turn) => Scenery.Palm(root, at, height, lean, turn);
 
         static void Umbrella(Transform root, Vector3 at, Color color)

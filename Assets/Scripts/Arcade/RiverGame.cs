@@ -60,52 +60,8 @@ namespace PokretArena.Arcade
         float Half(int p) => PlayerCount > 1 ? (p == 0 ? -Width * 0.25f : Width * 0.25f) : 0f;
         float Room => PlayerCount > 1 ? Width * 0.25f - 0.6f : Width * 0.5f - 0.8f;
 
-        // Round cartoon trees, reeds and flowering bushes along both banks, combined into a few
-        // batches that move with the world.
-        void BuildWoods(float half, float end)
-        {
-            var woods = new GameObject("Woods");
-            woods.transform.SetParent(_water, false);
-            var t = woods.transform;
-            var trunk = Outdoor.Paint(new Color(0.42f, 0.28f, 0.17f), 0.1f);
-            Material[] leaves =
-            {
-                Outdoor.Paint(new Color(0.22f, 0.58f, 0.24f), 0.15f),
-                Outdoor.Paint(new Color(0.36f, 0.7f, 0.26f), 0.15f),
-                Outdoor.Paint(new Color(0.16f, 0.48f, 0.3f), 0.15f),
-            };
-            var reed = Outdoor.Paint(new Color(0.55f, 0.66f, 0.3f), 0.1f);
-            Material[] blossoms = { Outdoor.Paint(new Color(1f, 0.55f, 0.65f), 0.2f), Outdoor.Paint(new Color(1f, 0.85f, 0.3f), 0.2f), Outdoor.Paint(Color.white, 0.2f) };
-            var random = new System.Random(17);
-            float R(float a, float b) => a + (float)random.NextDouble() * (b - a);
-            for (float z = -6f; z < end; z += R(5f, 8f))
-                foreach (float side in new[] { -1f, 1f })
-                {
-                    float x = Bend(z) + side * (half + R(2.2f, 4.4f));
-                    float h = R(2.4f, 4.2f);
-                    var at = new Vector3(x, 0f, z + R(-1.5f, 1.5f));
-                    Outdoor.Solid("Trunk", Neon.Cylinder, trunk, t, at + Vector3.up * h * 0.3f, new Vector3(0.28f, h * 0.3f, 0.28f));
-                    var leaf = leaves[random.Next(leaves.Length)];
-                    float crown = h * R(0.42f, 0.55f);
-                    Outdoor.Solid("Crown", Neon.Sphere, leaf, t, at + Vector3.up * (h * 0.68f), new Vector3(crown * 1.5f, crown * 1.3f, crown * 1.5f));
-                    Outdoor.Solid("Crown", Neon.Sphere, leaf, t, at + new Vector3(side * crown * 0.35f, h * 0.86f, R(-0.3f, 0.3f)), Vector3.one * crown, null, false);
-                    // Reeds at the water's edge, a flowering bush between the trees.
-                    float rz = z + R(2f, 3.5f);
-                    for (int k = 0; k < 3; k++)
-                        Outdoor.Solid("Reed", Neon.Cylinder, reed, t, new Vector3(Bend(rz) + side * (half + 0.35f + k * 0.12f), 0.35f, rz + k * 0.18f), new Vector3(0.05f, 0.35f + k * 0.08f, 0.05f), Quaternion.Euler(R(-12f, 12f), 0f, side * R(4f, 14f)), false);
-                    if (random.NextDouble() < 0.5)
-                    {
-                        var bush = new Vector3(Bend(rz) + side * (half + R(1.3f, 2f)), 0.3f, rz);
-                        Outdoor.Solid("Bush", Neon.Sphere, leaves[1], t, bush, new Vector3(0.9f, 0.65f, 0.9f), null, false);
-                        for (int b = 0; b < 5; b++)
-                        {
-                            float a = b * 1.26f;
-                            Outdoor.Solid("Blossom", Neon.Sphere, blossoms[(b + (int)Mathf.Abs(z)) % blossoms.Length], t, bush + new Vector3(Mathf.Cos(a) * 0.32f, 0.2f + (b % 2) * 0.08f, Mathf.Sin(a) * 0.32f), Vector3.one * 0.15f, null, false);
-                        }
-                    }
-                }
-            CrowdMotion.Batch(woods);
-        }
+        // Round cartoon trees, reeds and flowering bushes along both banks.
+        void BuildWoods(float half, float end) => Outdoor.Woods(_water, Bend, -6f, end, half, half + 2.2f, half + 4.4f, 17, true);
 
         protected override void Build()
         {
@@ -129,7 +85,6 @@ namespace PokretArena.Arcade
                 float z = i * end / 90f + Random.Range(0f, 2f), side = i % 2 == 0 ? -1f : 1f, size = Random.Range(0.25f, 0.75f);
                 Outdoor.Solid("Stone", Scenery.Stone(i), _rock, _water, new Vector3(Bend(z) + side * (half + Random.Range(0.25f, 0.8f)), 0.06f, z), Vector3.one * size, Quaternion.Euler(0f, i * 77f, 0f), false);
             }
-            BuildWoods(half, end);
             // The park's stands were placed for the open games; the river bends past some of them
             // so close that the raft would sail through the seats: leave those out here.
             foreach (var stand in _world.GetComponentsInChildren<Transform>(true))
@@ -138,6 +93,7 @@ namespace PokretArena.Arcade
                 Vector3 at = _world.InverseTransformPoint(stand.position);
                 if (Mathf.Abs(at.x - Bend(at.z)) < half + 6.5f) stand.gameObject.SetActive(false);
             }
+            BuildWoods(half, end);
             for (int p = 0; p < 2; p++)
             {
                 var raft = new GameObject("Raft " + (p + 1)).transform;

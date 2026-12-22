@@ -67,6 +67,8 @@ namespace PokretArena.Arcade
             _coin = Outdoor.Paint(new Color(1f, 0.8f, 0.2f), 0.8f, true);
             _ground = Outdoor.Paint(new Color(0.78f, 0.6f, 0.42f), 0.15f);
             _line = Outdoor.Paint(Color.white, 0.3f);
+            // Round trees along the course, clear of the stands.
+            Outdoor.Woods(_world, z => 0f, -4f, Length + 25f, 0f, 4.8f, 8f, 23, false);
             var pill = Look.HudPill(ScreenRoot, "Info", 26f);
             UiKit.Place(pill.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -232f), new Vector2(980f, 60f));
             _info = Look.Text(pill.transform, "", 28, Color.white);
