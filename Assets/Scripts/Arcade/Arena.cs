@@ -241,7 +241,32 @@ namespace PokretArena.Arcade
             mesh.alignment = TextAlignment.Center;
             mesh.color = color;
             mesh.lineSpacing = 0.9f;
-            go.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            go.GetComponent<MeshRenderer>().sharedMaterial = DepthTested(font);
+        }
+
+        static readonly Dictionary<Font, Material> _labelMaterials = new Dictionary<Font, Material>();
+
+        // The built-in text shader draws over everything (it is made for screen text), so a
+        // board behind a desk showed its letters through the desk: our own shader tests depth.
+        static bool _watching;
+
+        static Material DepthTested(Font font)
+        {
+            if (_labelMaterials.TryGetValue(font, out var m) && m != null) return m;
+            var shader = Resources.Load<Shader>("Arcade/Text3D");
+            if (shader == null) return font.material;
+            m = new Material(shader) { name = font.name + " (3D)", mainTexture = font.material.mainTexture };
+            _labelMaterials[font] = m;
+            if (!_watching)
+            {
+                // A dynamic font makes a new texture when it needs more letters.
+                _watching = true;
+                Font.textureRebuilt += f =>
+                {
+                    if (_labelMaterials.TryGetValue(f, out var mm) && mm != null) mm.mainTexture = f.material.mainTexture;
+                };
+            }
+            return m;
         }
     }
 }

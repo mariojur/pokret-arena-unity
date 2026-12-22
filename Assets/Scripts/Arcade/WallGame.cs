@@ -123,7 +123,7 @@ namespace PokretArena.Arcade
             UiKit.Place(lane.scoreLabel.rectTransform, new Vector2(0.5f, 1f), new Vector2(centre, -40f), new Vector2(640f, 70f));
             lane.scoreLabel.alignment = TextAnchor.UpperCenter;
             UiKit.Place(lane.verdict.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(centre, 120f), new Vector2(900f, 140f));
-            UiKit.Place(lane.shapeName.rectTransform, new Vector2(0.5f, 1f), new Vector2(centre, split ? -110f : -170f), new Vector2(900f, 60f));
+            UiKit.Place(lane.shapeName.rectTransform, new Vector2(0.5f, 1f), new Vector2(centre, split ? -110f : -240f), new Vector2(900f, 60f));
             UiKit.Place(lane.fitBack.rectTransform, new Vector2(0.5f, 0f), new Vector2(centre, 40f), new Vector2(split ? 600f : 800f, 34f));
             var bar = lane.fitBar.rectTransform;
             bar.anchorMin = new Vector2(0f, 0f);

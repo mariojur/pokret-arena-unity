@@ -59,6 +59,7 @@ namespace PokretArena.Arcade
             foreach (float x in new[] { -HalfWidth + 0.1f, HalfWidth - 0.1f })
                 foreach (float z in new[] { TableNear + 0.2f, FarZ - 0.2f })
                     Outdoor.Solid("Leg", Neon.Cube, dark, transform, new Vector3(x, (TableTop - 0.04f) * 0.5f, z), new Vector3(0.05f, TableTop - 0.04f, 0.05f));
+            BuildBox();
             var net = Neon.Shape("Net", Neon.Quad, Neon.Fade(new Color(0.1f, 0.1f, 0.12f, 0.6f), Neon.Grid(40, 4)), transform).transform;
             net.position = new Vector3(0f, TableTop + 0.0763f, NetZ);
             net.localScale = new Vector3(HalfWidth * 2f + 0.3f, 0.1525f, 1f);
@@ -99,6 +100,50 @@ namespace PokretArena.Arcade
             _tally = Look.Text(back.transform, "", 32, Color.white);
             UiKit.Fill(_tally.rectTransform);
             PlaceCamera(new Vector3(0f, 1.55f, -1.1f), new Vector3(0f, 0.85f, 2.6f));
+        }
+
+        // A match box like at a real tournament: a rubber floor, low barrier boards with
+        // our own made-up names round it, and an umpire's desk beside the net.
+        void BuildBox()
+        {
+            const float halfX = 3.2f, halfZ = 5.6f;
+            var floor = Outdoor.Paint(new Color(0.62f, 0.2f, 0.16f), 0.25f);
+            Outdoor.Solid("Box Floor", Neon.Cube, floor, transform, new Vector3(0f, -0.01f, NetZ), new Vector3(halfX * 2f, 0.02f, halfZ * 2f), null, false);
+            var edge = Outdoor.Paint(new Color(0.95f, 0.95f, 0.92f), 0.3f);
+            foreach (float x in new[] { -halfX + 0.25f, halfX - 0.25f })
+                Outdoor.Solid("Box Line", Neon.Cube, edge, transform, new Vector3(x, 0.002f, NetZ), new Vector3(0.05f, 0.004f, halfZ * 2f - 0.5f), null, false);
+
+            string[] names = { "POKRET ARENA", "BRZA LOPTICA", "POKRET ARENA", "ZELENI PARK" };
+            Color[] colors = { new Color(0.08f, 0.2f, 0.45f), new Color(0.06f, 0.42f, 0.5f) };
+            int n = 0;
+            void Board(Vector3 at, float yaw, float width)
+            {
+                var paint = Outdoor.Paint(colors[n % 2], 0.35f);
+                var rotation = Quaternion.Euler(0f, yaw, 0f);
+                Outdoor.Solid("Barrier", Neon.Cube, paint, transform, at, new Vector3(width, 0.7f, 0.06f), rotation);
+                var face = Outdoor.Solid("Barrier Face", Neon.Quad, paint, transform, at + rotation * new Vector3(0f, 0f, -0.035f), new Vector3(width, 0.7f, 1f), rotation, false);
+                Arena.Label(face.transform, names[n % names.Length], Look.Heavy, 0.016f, Color.white);
+                n++;
+            }
+            for (int i = 0; i < 3; i++)
+                Board(new Vector3(-halfX + (i + 0.5f) * (halfX * 2f / 3f), 0.35f, NetZ + halfZ), 0f, halfX * 2f / 3f - 0.04f);
+            for (int i = 0; i < 4; i++)
+            {
+                float z = NetZ - halfZ + 1.6f + i * 2.4f;
+                Board(new Vector3(-halfX, 0.35f, z), -90f, 2.36f);
+                Board(new Vector3(halfX, 0.35f, z), 90f, 2.36f);
+            }
+
+            // The umpire's desk with a flip score board, to the right of the net.
+            var desk = Outdoor.Paint(new Color(0.08f, 0.2f, 0.45f), 0.3f);
+            Outdoor.Solid("Umpire Desk", Neon.Cube, desk, transform, new Vector3(2.35f, 0.4f, NetZ), new Vector3(0.6f, 0.8f, 0.9f));
+            Outdoor.Solid("Umpire Top", Neon.Cube, edge, transform, new Vector3(2.35f, 0.81f, NetZ), new Vector3(0.66f, 0.03f, 0.96f));
+            var flip = Outdoor.Paint(new Color(0.12f, 0.12f, 0.14f), 0.3f);
+            Outdoor.Solid("Score Flip", Neon.Cube, flip, transform, new Vector3(2.35f, 0.97f, NetZ), new Vector3(0.12f, 0.3f, 0.6f), Quaternion.Euler(0f, 0f, -12f));
+            foreach (float dz in new[] { -0.15f, 0.15f })
+                Outdoor.Solid("Score Card", Neon.Cube, dz < 0f ? Outdoor.Paint(Look.Orange, 0.3f) : edge, transform, new Vector3(2.29f, 0.98f, NetZ + dz), new Vector3(0.02f, 0.22f, 0.24f), Quaternion.Euler(0f, 0f, -12f), false);
+            var towel = Outdoor.Paint(new Color(0.2f, 0.6f, 0.5f), 0.1f);
+            Outdoor.Solid("Towel Box", Neon.Cube, towel, transform, new Vector3(-2.6f, 0.3f, NetZ - 1.9f), new Vector3(0.35f, 0.6f, 0.35f));
         }
 
         protected override void OnRoundStart()
