@@ -88,6 +88,8 @@ Mario adds the secrets `UNITY_LICENSE`, `UNITY_EMAIL` and `UNITY_PASSWORD` on Gi
 - Zid ide for two players: the tracker looks for 2 people only in this game, keeps each in their place by hip position; the screen splits.
 
 ## Last worked on
+22.12. (early morning): real game pictures on the menu cards, a small football stadium for Nogomet (`Outdoor.Place.Pitch`), more stands at the beach, garden and park, outdoor places batched, boxing gloves in guard drawn lower so the rival stays visible, Lava for two and Gađanje fixed. Full editor sweep: 62 of 63 tests passed, the one miss (Odbojka) passed on a rerun. Local commits only, not pushed.
+
 22.12. (night): realism and graphics after Mario's notes: climbing with legs and stamina on a natural rock face (and a fix: a climber not standing in the middle could not reach holds, always in the game for two), the water race with rough water instead of turbo and tricks, no coins or stars; confetti, slow-motion replays, stylised people, bouncing colourful crowds, a full stadium with floodlights, broadcast HUD panels, the seaside target arena and bowling pavilion, grass tennis with faces on the score panel. Tested in the editor with simulated players only. Local commits only, not pushed.
 
 21.12. (late night): after Mario's "nije dobro" on b7e07f0: fist-only click; Boks and Tenis as real matches; shared PlayerMotion; the "?" on overlap; the tracking check page; the optional Vision tracker (not run on a phone); Kuglanje, Utrka na vodi, Penjanje; Nogomet as a shootout; a rival in Gađanje and a rival duel in every other solo game. Tested only in the editor with simulated players. Local commits only, not pushed.
