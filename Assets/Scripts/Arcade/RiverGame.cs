@@ -130,6 +130,14 @@ namespace PokretArena.Arcade
                 Outdoor.Solid("Stone", Scenery.Stone(i), _rock, _water, new Vector3(Bend(z) + side * (half + Random.Range(0.25f, 0.8f)), 0.06f, z), Vector3.one * size, Quaternion.Euler(0f, i * 77f, 0f), false);
             }
             BuildWoods(half, end);
+            // The park's stands were placed for the open games; the river bends past some of them
+            // so close that the raft would sail through the seats: leave those out here.
+            foreach (var stand in _world.GetComponentsInChildren<Transform>(true))
+            {
+                if (stand.name != "Bleachers") continue;
+                Vector3 at = _world.InverseTransformPoint(stand.position);
+                if (Mathf.Abs(at.x - Bend(at.z)) < half + 6.5f) stand.gameObject.SetActive(false);
+            }
             for (int p = 0; p < 2; p++)
             {
                 var raft = new GameObject("Raft " + (p + 1)).transform;
