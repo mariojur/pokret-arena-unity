@@ -732,7 +732,7 @@ namespace PokretArena.Arcade
             if (inset.gameObject.activeSelf != on) { inset.gameObject.SetActive(on); _frames_[p].gameObject.SetActive(on); }
             if (!on) return;
             float left = Versus ? p * 0.5f + 0.27f : 0.7f, width = Versus ? 0.21f : 0.27f;
-            var rect = new Rect(left, 0.58f, width, 0.36f);
+            var rect = new Rect(left, 0.41f, width, 0.34f); // below the menu button
             inset.rect = rect;
             _frames_[p].rect = new Rect(rect.x - 0.004f, rect.y - 0.007f, rect.width + 0.008f, rect.height + 0.014f);
             float z = Mathf.Clamp(lane.ballAt.y > -1f ? lane.ballAt.z - 2.6f : 99f, 10f, BowlingHall.HeadPin - 3.3f);
