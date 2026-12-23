@@ -14,6 +14,8 @@ namespace PokretArena.UI
     /// </summary>
     public sealed class HandCursor : MonoBehaviour
     {
+        /// <summary>The right hand's box beside the shoulder, in torso lengths: width, height, how far out and up its middle is.</summary>
+        const float BoxWidth = 0.75f, BoxHeight = 0.6f, BoxOut = 0.3f, BoxUp = 0.05f;
         const float Cooldown = 0.7f, ArmSeconds = 0.5f, ArmTravel = 0.06f, HoverMemory = 0.45f;
 
         public static HandCursor Instance { get; private set; }
@@ -152,7 +154,7 @@ namespace PokretArena.UI
                 _buttons = FindObjectsByType<Button>(FindObjectsSortMode.None);
                 _nextScan = Time.unscaledTime + 0.5f;
             }
-            float reach = 120f * Screen.height / 1080f, best = reach;
+            float reach = 170f * Screen.height / 1080f, best = reach;
             Vector2 centre = screen;
             bool found = false;
             foreach (var button in _buttons)
@@ -171,7 +173,8 @@ namespace PokretArena.UI
                 }
             }
             if (!found) return screen;
-            float pull = best <= 0f ? 0.3f : 0.4f * (1f - best / reach);
+            // On a button the pointer leans to its middle; near one it is drawn in (Mario 23.12.: hard to hit buttons).
+            float pull = best <= 0f ? 0.45f : 0.6f * (1f - best / reach);
             return Vector2.Lerp(screen, centre, pull);
         }
 
@@ -197,6 +200,29 @@ namespace PokretArena.UI
             return null;
         }
 
+        const int RightWrist = 16, RightShoulder = 12;
+
+        /// <summary>
+        /// The right hand's place on the screen (0..1 from the bottom left, not clamped), or null when the right hand is
+        /// not raised. Only the right hand points (Mario 23.12.: "uvik desna ruka glavna"). Joint 16 is the real right
+        /// wrist: left and right are already exchanged for mirror-image cameras. A small box beside the right shoulder
+        /// covers the whole screen, so a small move goes far: about a shoulder width across and 0.6 of the torso high,
+        /// centred a little out from the shoulder. The picture is seen as in a mirror: the right hand moving to the
+        /// player's right moves the pointer right.
+        /// </summary>
+        public static Vector2? Point(Vector2[] p, float[] seen, float gain)
+        {
+            if (Mathf.Min(seen[11], seen[12]) < 0.5f) return null;
+            Vector2 shoulders = (p[11] + p[12]) * 0.5f, hips = (p[23] + p[24]) * 0.5f;
+            // The torso is the unit: it changes little when the player turns, unlike the width of the shoulders.
+            float unit = Mathf.Max(Vector2.Distance(shoulders, hips), Vector2.Distance(p[11], p[12]) * 1.2f, 0.04f);
+            if (seen[RightWrist] < 0.5f || p[RightWrist].y > shoulders.y + unit * 0.8f) return null;
+            float side = p[11].x > p[12].x ? 1f : -1f;
+            float width = unit * BoxWidth / gain, height = unit * BoxHeight / gain;
+            float centreX = p[RightShoulder].x - side * unit * BoxOut, centreY = p[RightShoulder].y - unit * BoxUp;
+            return new Vector2(0.5f + side * (centreX - p[RightWrist].x) / width, 0.5f + (centreY - p[RightWrist].y) / height);
+        }
+
         /// <summary>The raised hand as a point on the screen, 0..1 from the bottom left, measured against the player's shoulders.</summary>
         Vector2? FindHand()
         {
@@ -204,29 +230,15 @@ namespace PokretArena.UI
             var tracker = PoseTracker.Instance;
             if (tracker == null || !tracker.HasPose || tracker.Simulated) return null;
 
-            var p = tracker.Picture;
-            var seen = tracker.Visibility;
-            if (Mathf.Min(seen[11], seen[12]) < 0.5f) return null;
-            Vector2 shoulders = (p[11] + p[12]) * 0.5f, hips = (p[23] + p[24]) * 0.5f;
-            // The torso is the unit: it changes little when the player turns, unlike the width of the shoulders.
-            float unit = Mathf.Max(Vector2.Distance(shoulders, hips), Vector2.Distance(p[11], p[12]) * 1.2f, 0.04f);
-
-            // The higher hand counts, if it is above the hips.
-            int hand = -1;
-            foreach (int wrist in new[] { 15, 16 })
-                if (seen[wrist] > 0.5f && p[wrist].y < shoulders.y + unit * 0.8f && (hand < 0 || p[wrist].y < p[hand].y))
-                    hand = wrist;
-            if (hand < 0) return null;
-            _wrist = hand;
-
-            // The picture is seen as in a mirror, so moving the hand to the right moves the pointer to the right.
-            // About one torso to either side, and from the waist to above the head, covers the screen.
-            float x = 0.5f + (shoulders.x - p[hand].x) / (unit * 2.2f);
-            float y = 0.6f + (shoulders.y - p[hand].y) / (unit * 2f);
+            var raw = Point(tracker.Picture, tracker.Visibility, Prefs.PointerGain);
+            if (!raw.HasValue) return null;
+            _wrist = RightWrist;
+            float x = raw.Value.x, y = raw.Value.y;
             float dt = Mathf.Clamp(Time.unscaledTime - _lastHandTime, 0.001f, 0.2f);
             _lastHandTime = Time.unscaledTime;
-            // Smooth while the hand is still, so the pointer rests on a button; quick when it moves.
-            Vector3 smooth = _filter.Filter(new Vector3(Mathf.Clamp01(x), Mathf.Clamp01(y), 0f), dt, 0.8f, 3f);
+            // Smooth while the hand is still, so the pointer rests on a button; quick when it moves. The small box
+            // makes tracking jitter bigger too, so the rest smoothing is stronger than before.
+            Vector3 smooth = _filter.Filter(new Vector3(Mathf.Clamp01(x), Mathf.Clamp01(y), 0f), dt, 0.5f, 4f);
             return new Vector2(smooth.x, smooth.y);
         }
     }

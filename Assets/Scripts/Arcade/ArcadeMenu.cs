@@ -372,7 +372,7 @@ namespace PokretArena.Arcade
             var panel = Look.Glass(page, "Settings", 36f, 0.86f);
             Look.PlaceGlass(panel, new Vector2(0.5f, 0.5f), new Vector2(0f, -70f), new Vector2(1640f, 760f));
 
-            string[] names = { "Kamera i kalibracija", "Igrači", "Zvuk i glazba", "Težina i grafika", "Jezik", "O igri" };
+            string[] names = { "Kamera i kalibracija", "Igrači", "Zvuk i pokazivač", "Težina i grafika", "Jezik", "O igri" };
             string[] icons = { "camera", "people", "sound", "level", "globe", "info" };
             for (int i = 0; i < names.Length; i++)
             {
@@ -413,7 +413,7 @@ namespace PokretArena.Arcade
             ShowSection(0);
         }
 
-        void ShowSection(int index)
+        public void ShowSection(int index)
         {
             _section = index;
             for (int i = 0; i < _sections.Count; i++)
@@ -503,7 +503,19 @@ namespace PokretArena.Arcade
             var sounds = Look.Pill(area, "ZVUKOVI", Color.white, () => { Prefs.Sounds = !Prefs.Sounds; RefreshSettings(); ArcadeSfx.Play(ArcadeSfx.Pop); }, 32, Look.Icon("sound"));
             Look.PlacePill(sounds, new Vector2(0f, 1f), new Vector2(0f, -250f), new Vector2(480f, 110f));
             _soundsText = sounds.GetComponentInChildren<Text>();
+            // How far the pointer goes for a move of the right hand.
+            Heading(area, "Pokazivač (desna ruka)", -400f);
+            for (int level = 0; level < 4; level++)
+            {
+                int chosen = level;
+                var button = Look.Pill(area, Prefs.PointerName(level), Look.Sky, () => { Prefs.PointerLevel = chosen; RefreshSettings(); }, 28);
+                Look.PlacePill(button, new Vector2(0f, 1f), new Vector2(level * 250f, -490f), new Vector2(235f, 96f));
+            }
+            _pointerText = Look.Text(area, "", 26, Look.Ink, TextAnchor.UpperLeft, false);
+            UiKit.Place(_pointerText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, -615f), new Vector2(980f, 70f));
         }
+
+        Text _pointerText;
 
         void DifficultySection(RectTransform area)
         {
@@ -595,6 +607,9 @@ namespace PokretArena.Arcade
                     (Prefs.Difficulty == 0 ? "Sporije i manje stvari odjednom. Dobro za djecu i za početak."
                     : Prefs.Difficulty == 2 ? "Brže i više stvari odjednom. Za one koji žele pravi trening."
                     : "Za većinu igrača.");
+            if (_pointerText != null)
+                _pointerText.text = $"Odabrano: {Prefs.PointerName(Prefs.PointerLevel)}. Desnom rukom pomičeš, stisni šaku za klik." +
+                    (Prefs.PointerLevel >= 2 ? " Mali pokret ide daleko." : "");
             if (_graphicsText != null)
                 _graphicsText.text = $"Odabrano: {GraphicsLevel.Name(GraphicsLevel.Level)}. " +
                     (GraphicsLevel.Level == 0 ? "Najbrže: bez sjena, manje piksela." : GraphicsLevel.Level == 2 ? "Najljepše: sve sjene i oštrina." : "Sjene samo za igrače.");

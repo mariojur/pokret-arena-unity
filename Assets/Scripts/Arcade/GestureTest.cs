@@ -46,6 +46,31 @@ namespace PokretArena.Arcade
             _report.AppendLine($"{(ok ? "OK  " : "FAIL")} {what}");
         }
 
+        /// <summary>The menu pointer from a pose in the picture: right hand only, and a small move goes far (Mario 23.12.).</summary>
+        void PointerChecks()
+        {
+            // A player facing the camera, torso 0.2 of the picture high: right shoulder (12) at x 0.45, left (11) at 0.55.
+            var p = new Vector2[33];
+            var seen = new float[33];
+            for (int i = 0; i < 33; i++) seen[i] = 1f;
+            p[11] = new Vector2(0.55f, 0.4f); p[12] = new Vector2(0.45f, 0.4f);
+            p[23] = new Vector2(0.53f, 0.6f); p[24] = new Vector2(0.47f, 0.6f);
+            p[15] = new Vector2(0.56f, 0.62f); p[16] = new Vector2(0.44f, 0.62f);
+            Check(HandCursor.Point(p, seen, 1f) == null, "hands down: no pointer");
+            p[15] = new Vector2(0.6f, 0.3f);
+            Check(HandCursor.Point(p, seen, 1f) == null, "only the left hand raised: no pointer");
+            p[16] = new Vector2(0.39f, 0.39f);
+            var mid = HandCursor.Point(p, seen, 1f);
+            Check(mid.HasValue && Mathf.Abs(mid.Value.x - 0.5f) < 0.1f && Mathf.Abs(mid.Value.y - 0.5f) < 0.15f, $"right hand beside the shoulder: pointer in the middle ({mid})");
+            // A move of a quarter torso (about 12 cm) to the player's right (smaller picture x) and up.
+            p[16] = new Vector2(0.34f, 0.34f);
+            var moved = HandCursor.Point(p, seen, 1f);
+            Check(mid.HasValue && moved.HasValue && moved.Value.x - mid.Value.x > 0.3f && moved.Value.y - mid.Value.y > 0.3f,
+                $"12 cm to the right and up moves the pointer over 30 % of the screen right and up ({mid} to {moved})");
+            var fast = HandCursor.Point(p, seen, 1.65f);
+            Check(fast.HasValue && fast.Value.x - 0.5f > (moved.Value.x - 0.5f) * 1.5f, $"setting NAJBRŽE moves it further ({fast})");
+        }
+
         IEnumerator Start()
         {
             var tracker = PoseTracker.Instance;
@@ -154,6 +179,7 @@ namespace PokretArena.Arcade
             tracker.ForgetOrientation();
             tracker.SetSwapSides(false);
             Check(HandPose.Classify(FistPoints) == HandPose.State.Fist && HandPose.Classify(OpenPoints) == HandPose.State.Open, "hand shapes: fist and open hand told apart");
+            PointerChecks();
             Check(_errors == 0, $"no errors{(_firstError != null ? " - " + _firstError : "")}");
             _report.AppendLine($"{_passed} / {_checks} OK");
             File.WriteAllText("Temp/gesture-test.txt", _report.ToString());

@@ -28,6 +28,14 @@ namespace PokretArena.Arcade
                 worst = Mathf.Min(worst, (Time.frameCount - frames) / (Time.realtimeSinceStartup - start));
                 ScreenCapture.CaptureScreenshot($"Screenshots/Menu_{page}.png");
                 yield return null;
+                if (page == ArcadeMenu.Page.Settings)
+                    for (int section = 1; section < 4; section++)
+                    {
+                        menu.ShowSection(section);
+                        yield return new WaitForSecondsRealtime(0.6f);
+                        ScreenCapture.CaptureScreenshot($"Screenshots/Menu_Settings{section}.png");
+                        yield return null;
+                    }
             }
             menu.Show(ArcadeMenu.Page.Home);
             File.WriteAllText("Temp/menu-tour.txt", $"pages {System.Enum.GetValues(typeof(ArcadeMenu.Page)).Length}, lowest {worst:0} FPS\n");
