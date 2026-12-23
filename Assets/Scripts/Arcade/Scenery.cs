@@ -174,6 +174,69 @@ namespace PokretArena.Arcade
             }, TextureWrapMode.Clamp);
         }
 
+        // ---------- Leaves ----------
+
+        static readonly Mesh[] Foliages = new Mesh[4];
+        static Texture2D _leafTexture;
+        static readonly System.Collections.Generic.Dictionary<Color, Material> LeafMaterials = new();
+
+        /// <summary>
+        /// A tree crown or bush about one unit across: a cluster of rounded leaf clumps with a flatter underside,
+        /// instead of a smooth ball. Four shapes; the normals are softened so the clumps read in sunlight without
+        /// looking faceted.
+        /// </summary>
+        public static Mesh Foliage(int shape)
+        {
+            shape = Mathf.Abs(shape) % Foliages.Length;
+            if (Foliages[shape] != null) return Foliages[shape];
+            var random = new System.Random(31 + shape * 17);
+            var lobes = new Vector3[9];
+            for (int i = 0; i < lobes.Length; i++)
+            {
+                var d = new Vector3((float)random.NextDouble() * 2f - 1f, (float)random.NextDouble() * 1.4f - 0.4f, (float)random.NextDouble() * 2f - 1f);
+                lobes[i] = d.sqrMagnitude < 1e-3f ? Vector3.up : d.normalized;
+            }
+            var mesh = Object.Instantiate(Neon.Sphere);
+            var vertices = mesh.vertices;
+            var rounded = new Vector3[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                Vector3 n = vertices[i].normalized;
+                float clump = 0f;
+                foreach (var lobe in lobes) clump = Mathf.Max(clump, Mathf.Pow(Mathf.Max(0f, Vector3.Dot(n, lobe)), 5f));
+                float leaves = Perlin(n.x * 6f + shape * 3f, n.y * 6f + n.z * 4f) - 0.5f;
+                float r = 0.36f + clump * 0.14f + leaves * 0.05f;
+                Vector3 p = n * r;
+                if (p.y < -0.16f) p.y = Mathf.Lerp(p.y, -0.16f, 0.6f);
+                vertices[i] = p;
+                rounded[i] = n;
+            }
+            mesh.vertices = vertices;
+            mesh.RecalculateNormals();
+            var normals = mesh.normals;
+            for (int i = 0; i < normals.Length; i++) normals[i] = Vector3.Slerp(normals[i], rounded[i], 0.45f).normalized;
+            mesh.normals = normals;
+            mesh.RecalculateBounds();
+            mesh.name = "Foliage";
+            return Foliages[shape] = mesh;
+        }
+
+        /// <summary>A leaf material of this green: speckled light and dark like a mass of leaves seen from afar.</summary>
+        public static Material Leaves(Color green)
+        {
+            if (LeafMaterials.TryGetValue(green, out var material) && material != null) return material;
+            _leafTexture ??= Texture("Leaves", 128, 128, (u, v) =>
+            {
+                float big = Perlin(u * 8f, v * 8f), fine = Perlin(u * 40f, v * 40f), finest = Perlin(u * 90f + 3f, v * 90f);
+                float k = big * 0.35f + fine * 0.4f + finest * 0.25f;
+                // Gaps between leaves go dark, sunlit leaf tips a little yellow.
+                Color c = Color.Lerp(new Color(0.55f, 0.6f, 0.5f), new Color(1.12f, 1.1f, 0.9f), k);
+                return finest > 0.68f ? c * 0.7f : c;
+            });
+            material = Outdoor.Painted(_leafTexture, green, 0.18f, 2f);
+            return LeafMaterials[green] = material;
+        }
+
         // ---------- Rocks ----------
 
         static readonly Mesh[] Stones = new Mesh[4];

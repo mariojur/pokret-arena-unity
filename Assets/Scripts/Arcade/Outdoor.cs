@@ -231,10 +231,11 @@ namespace PokretArena.Arcade
                 for (int k = 0; k < places; k++)
                 {
                     if (random.NextDouble() < 0.12) continue;
-                    crowd.Add(root.InverseTransformPoint(stand.TransformPoint(new Vector3(-width * 0.5f + 0.3f + k * 0.58f, y + 0.37f, z - 0.05f))), stand.localRotation, simple || r > 1);
+                    crowd.Add(new Vector3(-width * 0.5f + 0.3f + k * 0.58f, y + 0.37f, z - 0.05f), Quaternion.identity, simple || r > 1);
                 }
             }
-            if (!awning) { crowd.Make(root); return; }
+            // The people belong to their stand: a game that hides a stand hides them too.
+            if (!awning) { crowd.Make(stand); return; }
             // A striped awning on two posts.
             var postPaint = Paint(new Color(0.95f, 0.95f, 0.95f), 0.4f);
             foreach (float x in new[] { -width * 0.5f, width * 0.5f })
@@ -242,7 +243,7 @@ namespace PokretArena.Arcade
             for (int s = 0; s < 6; s++)
                 Solid("Awning", Neon.Cube, Paint(s % 2 == 0 ? Color.white : new Color(0.95f, 0.3f, 0.3f), 0.2f, true), stand,
                     new Vector3(-width * 0.5f + (s + 0.5f) * width / 6f, 3.25f, -1.4f), new Vector3(width / 6f, 0.04f, 3.6f), Quaternion.Euler(-12f, 0f, 0f), false);
-            crowd.Make(root);
+            crowd.Make(stand);
         }
 
         /// <summary>Four tall floodlight masts behind the stands, each with a tilted bank of lamps facing the field.</summary>
@@ -558,8 +559,8 @@ namespace PokretArena.Arcade
                 }
                 return;
             }
-            var leaf = Paint(new Color(0.3f, 0.6f, 0.32f));
-            var light = Paint(new Color(0.42f, 0.7f, 0.36f));
+            var leaf = Scenery.Leaves(new Color(0.3f, 0.6f, 0.32f));
+            var light = Scenery.Leaves(new Color(0.42f, 0.7f, 0.36f));
             for (int i = 0; i < count; i++)
             {
                 float side = i % 2 == 0 ? -1f : 1f;
@@ -567,7 +568,7 @@ namespace PokretArena.Arcade
                 for (int k = 0; k < 3; k++)
                 {
                     float s = 0.8f + (float)random.NextDouble() * 0.7f;
-                    Solid("Bush", Neon.Sphere, k == 1 ? light : leaf, root, at + new Vector3((k - 1) * 0.6f, s * 0.35f, (float)random.NextDouble() * 0.4f), new Vector3(s, s * 0.8f, s), null, true);
+                    Solid("Bush", Scenery.Foliage(k + (int)(at.x * 7f)), k == 1 ? light : leaf, root, at + new Vector3((k - 1) * 0.6f, s * 0.35f, (float)random.NextDouble() * 0.4f), new Vector3(s, s * 0.8f, s), null, true);
                 }
             }
         }
@@ -588,9 +589,9 @@ namespace PokretArena.Arcade
             var trunk = Paint(new Color(0.42f, 0.28f, 0.17f), 0.1f);
             Material[] leaves =
             {
-                Paint(new Color(0.22f, 0.58f, 0.24f), 0.15f),
-                Paint(new Color(0.36f, 0.7f, 0.26f), 0.15f),
-                Paint(new Color(0.16f, 0.48f, 0.3f), 0.15f),
+                Scenery.Leaves(new Color(0.22f, 0.58f, 0.24f)),
+                Scenery.Leaves(new Color(0.36f, 0.7f, 0.26f)),
+                Scenery.Leaves(new Color(0.16f, 0.48f, 0.3f)),
             };
             var reed = Paint(new Color(0.55f, 0.66f, 0.3f), 0.1f);
             Material[] blossoms = { Paint(new Color(1f, 0.55f, 0.65f), 0.2f), Paint(new Color(1f, 0.85f, 0.3f), 0.2f), Paint(Color.white, 0.2f) };
@@ -611,8 +612,9 @@ namespace PokretArena.Arcade
                     Solid("Trunk", Neon.Cylinder, trunk, t, at + Vector3.up * h * 0.3f, new Vector3(0.28f, h * 0.3f, 0.28f));
                     var leaf = leaves[random.Next(leaves.Length)];
                     float crown = h * R(0.42f, 0.55f);
-                    Solid("Crown", Neon.Sphere, leaf, t, at + Vector3.up * (h * 0.68f), new Vector3(crown * 1.5f, crown * 1.3f, crown * 1.5f));
-                    Solid("Crown", Neon.Sphere, leaf, t, at + new Vector3(side * crown * 0.35f, h * 0.86f, R(-0.3f, 0.3f)), Vector3.one * crown, null, false);
+                    var spin = Quaternion.Euler(0f, R(0f, 360f), 0f);
+                    Solid("Crown", Scenery.Foliage(random.Next(4)), leaf, t, at + Vector3.up * (h * 0.68f), new Vector3(crown * 1.5f, crown * 1.3f, crown * 1.5f), spin);
+                    Solid("Crown", Scenery.Foliage(random.Next(4)), leaf, t, at + new Vector3(side * crown * 0.35f, h * 0.86f, R(-0.3f, 0.3f)), Vector3.one * crown, spin, false);
                     if (!waterside) continue;
                     // Reeds at the water's edge, a flowering bush between the trees.
                     float rz = z + R(2f, 3.5f);
@@ -621,7 +623,7 @@ namespace PokretArena.Arcade
                     if (random.NextDouble() < 0.5)
                     {
                         var bush = new Vector3(centre(rz) + side * (half + R(1.3f, 2f)), 0.3f, rz);
-                        Solid("Bush", Neon.Sphere, leaves[1], t, bush, new Vector3(0.9f, 0.65f, 0.9f), null, false);
+                        Solid("Bush", Scenery.Foliage(random.Next(4)), leaves[1], t, bush, new Vector3(0.9f, 0.65f, 0.9f), null, false);
                         for (int b = 0; b < 5; b++)
                         {
                             float a = b * 1.26f;
