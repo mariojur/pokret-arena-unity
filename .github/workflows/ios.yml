@@ -81,9 +81,17 @@ jobs:
   package:
     name: Build the .ipa
     needs: export
-    runs-on: macos-26
+    # macos-26 (arm64) jobs were never given a runner on 22.12. (GitHub capacity), so use
+    # macos-15 and pick the newest Xcode 26 installed there; the last good build used 26.6.
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
+      - name: Select Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode"; else echo "No Xcode 26 found, using the default"; fi
+          xcodebuild -version
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: xcode-project
