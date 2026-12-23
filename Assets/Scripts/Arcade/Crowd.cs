@@ -17,6 +17,9 @@ namespace PokretArena.Arcade
             new Color(0.05f, 0.04f, 0.035f), new Color(0.17f, 0.1f, 0.06f), new Color(0.42f, 0.3f, 0.17f), new Color(0.45f, 0.44f, 0.42f),
             new Color(0.16f, 0.2f, 0.32f), new Color(0.92f, 0.92f, 0.9f), new Color(0.25f, 0.27f, 0.3f), new Color(0.95f, 0.75f, 0.12f),
             new Color(0.9f, 0.22f, 0.2f), new Color(0.12f, 0.5f, 0.9f), new Color(0.1f, 0.68f, 0.58f), new Color(0.98f, 0.48f, 0.2f),
+            // Everyday clothes (16-23), so a full stand reads as real people and not as a box of crayons.
+            new Color(0.36f, 0.38f, 0.26f), new Color(0.45f, 0.14f, 0.17f), new Color(0.6f, 0.6f, 0.6f), new Color(0.3f, 0.4f, 0.55f),
+            new Color(0.76f, 0.68f, 0.55f), new Color(0.16f, 0.3f, 0.22f), new Color(0.62f, 0.75f, 0.86f), new Color(0.1f, 0.1f, 0.11f),
         };
         static Material _material;
         static Material Shared
@@ -63,7 +66,7 @@ namespace PokretArena.Arcade
         {
             _part = _parts[_random.Next(_parts.Length)];
             Count++;
-            int skin = _random.Next(4), hair = 4 + _random.Next(4), shirt = 8 + _random.Next(8), trousers = 8 + _random.Next(3);
+            int skin = _random.Next(4), hair = 4 + _random.Next(4), shirt = _random.NextDouble() < 0.55 ? 16 + _random.Next(8) : 8 + _random.Next(8), trousers = _random.NextDouble() < 0.5 ? 8 + _random.Next(3) : new[] { 16, 18, 19, 20, 23 }[_random.Next(5)];
             float size = R(0.88f, 1.08f), wide = R(0.88f, 1.2f);
             var turn = facing * Quaternion.Euler(R(-4f, 14f), R(-22f, 22f), R(-4f, 4f));
             Vector3 At(float x, float y, float z) => seat + turn * (new Vector3(x * wide, y, z) * size);
