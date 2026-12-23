@@ -62,10 +62,12 @@ namespace PokretArena.Arcade
                 var paint = Color.Lerp(color, Color.white, 0.08f) * Mathf.Min(brightness, 1f);
                 paint.a = 1f;
                 material.SetColor("_BaseColor", paint);
-                material.SetFloat("_Smoothness", 0.45f);
+                // Painted, a little satin; only a trace of light of its own, so the sun, the sky and the contact
+                // shading model it (a strong glow made everything look flat, like a phone game).
+                material.SetFloat("_Smoothness", 0.36f);
                 material.SetFloat("_Metallic", 0f);
                 material.EnableKeyword("_EMISSION");
-                material.SetColor("_EmissionColor", paint * 0.22f);
+                material.SetColor("_EmissionColor", paint * 0.06f);
             }
             else
             {
@@ -132,7 +134,8 @@ namespace PokretArena.Arcade
             material.SetFloat("_Smoothness", smoothness);
             material.SetFloat("_Metallic", 0.1f);
             material.EnableKeyword("_EMISSION");
-            material.SetColor("_EmissionColor", color * glow);
+            // In daylight the glow is mostly the sun's job.
+            material.SetColor("_EmissionColor", color * glow * (Daylight ? 0.25f : 1f));
             return material;
         }
 

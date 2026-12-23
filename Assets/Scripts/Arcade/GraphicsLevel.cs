@@ -33,16 +33,16 @@ namespace PokretArena.Arcade
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset pipeline)
             {
                 pipeline.renderScale = level == 0 ? 0.72f : level == 1 ? 0.88f : 1f;
-                pipeline.shadowDistance = level == 0 ? 0f : level == 1 ? 22f : 40f;
+                pipeline.shadowDistance = level == 0 ? 0f : level == 1 ? 28f : 45f;
                 pipeline.msaaSampleCount = level == 2 ? 4 : level == 1 ? 2 : 1;
             }
-            // Contact shading in corners costs a full-screen pass: only on high.
-            foreach (var feature in Resources.FindObjectsOfTypeAll<ScreenSpaceAmbientOcclusion>()) feature.SetActive(level == 2);
+            // Contact shading in corners and under people (at half resolution): medium and high.
+            foreach (var feature in Resources.FindObjectsOfTypeAll<ScreenSpaceAmbientOcclusion>()) feature.SetActive(level >= 1);
             QualitySettings.skinWeights = level >= 1 ? SkinWeights.FourBones : SkinWeights.TwoBones;
             int off = 0;
             foreach (var light in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
                 if (light.type == LightType.Directional && light.shadows != LightShadows.None || light.name == "Sun")
-                    light.shadows = level == 0 ? LightShadows.None : level == 1 ? LightShadows.Hard : LightShadows.Soft;
+                    light.shadows = level == 0 ? LightShadows.None : LightShadows.Soft;
             foreach (var skin in Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
                 bool player = skin.transform.root.name.StartsWith("Player Character");
