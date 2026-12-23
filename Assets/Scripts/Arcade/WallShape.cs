@@ -140,18 +140,43 @@ namespace PokretArena.Arcade
                 int l = KeyJoints[pair], r = KeyJoints[pair + 1];
                 if (Vector3.Distance(target[l], Standing[l]) < 0.15f && Vector3.Distance(target[r], Standing[r]) < 0.15f) continue;
                 counted += 2f;
-                Vector3 pl = body.Joint(l) + shift, pr = body.Joint(r) + shift;
-                if (l == 15)
-                {
-                    pl = body.Hand(0) + shift;
-                    pr = body.Hand(1) + shift;
-                }
-                float straight = Close(pl, target[l]) + Close(pr, target[r]);
-                float crossed = Close(pr, target[l]) + Close(pl, target[r]);
+                // The limb's angles, not where its end is in metres (research 23.12.): a child and a grown-up in
+                // the same pose match it equally well. Each limb is two bones from its root (shoulder or hip).
+                var (lr, lm) = Chain(l);
+                var (rr, rm) = Chain(r);
+                float straight = Angles(body, lr, lm, l, target, lr, lm, l) + Angles(body, rr, rm, r, target, rr, rm, r);
+                float crossed = Angles(body, rr, rm, r, target, lr, lm, l) + Angles(body, lr, lm, l, target, rr, rm, r);
                 covered += Mathf.Max(straight, crossed);
             }
             float coverage = counted > 0f ? covered / counted : 1f;
             return Mathf.Clamp01(insideShare * 0.3f + coverage * 0.7f);
+        }
+
+        /// <summary>A bone this many degrees off the pose still counts fully; this many more and it counts nothing.</summary>
+        const float AngleFree = 20f, AngleRange = 35f;
+
+        /// <summary>The root and middle joint of the limb that ends in <paramref name="end"/> (elbow 13 → shoulder 11, …).</summary>
+        static (int root, int middle) Chain(int end) => end switch
+        {
+            13 => (11, 11), 14 => (12, 12), 15 => (11, 13), 16 => (12, 14),
+            25 => (23, 23), 26 => (24, 24), 27 => (23, 25), 28 => (24, 26),
+            _ => (end, end),
+        };
+
+        /// <summary>0..1: how close the player's limb bones point to the pose's, in the picture plane.</summary>
+        static float Angles(BodySpace body, int root, int middle, int end, Vector3[] target, int tRoot, int tMiddle, int tEnd)
+        {
+            float Bone(Vector3 a, Vector3 b, Vector3 ta, Vector3 tb)
+            {
+                Vector2 d = b - a, t = tb - ta;
+                if (d.sqrMagnitude < 1e-4f || t.sqrMagnitude < 1e-4f) return 0f;
+                return Mathf.Clamp01(1f - (Vector2.Angle(d, t) - AngleFree) / AngleRange);
+            }
+            Vector3 Point(int i) => i == 15 ? body.Hand(0) : i == 16 ? body.Hand(1) : body.Joint(i);
+            if (root == middle) return Bone(Point(root), Point(end), target[tRoot], target[tEnd]);
+            // Both bones of the limb; the outer one decides a little more (where the hand or foot points).
+            return Bone(Point(root), Point(middle), target[tRoot], target[tMiddle]) * 0.45f
+                 + Bone(Point(middle), Point(end), target[tMiddle], target[tEnd]) * 0.55f;
         }
 
         static float Close(Vector3 player, Vector3 target) => Mathf.Clamp01(1f - (Vector2.Distance(player, target) - 0.15f) / 0.25f);

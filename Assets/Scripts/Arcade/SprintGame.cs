@@ -36,7 +36,10 @@ namespace PokretArena.Arcade
         readonly bool[] _finished = new bool[2];
         // Per race and player: the time (0: did not finish) and the place.
         readonly float[,] _heatTimes = new float[Heats, 2];
-        readonly int[] _heatWins = new int[2], _falseStarts = new int[2];
+        readonly int[] _heatWins = new int[2], _falseStarts = new int[2], _heatFalse = new int[2];
+        /// <summary>Out of this race: a second false start in the same race (research 23.12.; real athletics is stricter).</summary>
+        readonly bool[] _out = new bool[2];
+        const int FalseStartsAllowed = 1;
         Transform _world;
         Runner _rival;
         float _rivalDistance, _rivalSpeed, _rivalTime, _time, _follow, _stageAt, _gunAt;
@@ -160,6 +163,8 @@ namespace PokretArena.Arcade
                 _meters[p].Reset();
                 _distance[p] = _finishTime[p] = 0f;
                 _finished[p] = false;
+                _heatFalse[p] = 0;
+                _out[p] = false;
             }
             _rivalDistance = _rivalTime = _follow = 0f;
             _rivalFinished = _photo = false;
@@ -207,6 +212,7 @@ namespace PokretArena.Arcade
                 case Step.Set:
                     for (int p = 0; p < PlayerCount; p++)
                     {
+                        if (_out[p]) continue;
                         _meters[p].Update(BodyOf(p), dt);
                         // Two steps before the gun is a false start (one could be a wobble).
                         if (_meters[p].Steps >= 2) { FalseStart(p); return; }
@@ -241,8 +247,15 @@ namespace PokretArena.Arcade
         void FalseStart(int p)
         {
             _falseStarts[p]++;
+            _heatFalse[p]++;
             AddScore(p, -50, new Vector3(LaneX(p), 2.2f, 2f), Look.Coral, PlayerCount > 1 ? $"{NameOf(p)}: LAŽNI START! -50" : "LAŽNI START! -50");
-            ShowBanner(PlayerCount > 1 ? $"LAŽNI START!\n<size=48>{NameOf(p)} – čekaj pucanj</size>" : "LAŽNI START!\n<size=48>čekaj pucanj</size>", Look.Coral, 1.6f);
+            if (_heatFalse[p] > FalseStartsAllowed)
+            {
+                _out[p] = true;
+                ShowBanner(PlayerCount > 1 ? $"DRUGI LAŽNI START!\n<size=48>{NameOf(p)} je izvan ove utrke</size>" : "DRUGI LAŽNI START!\n<size=48>izvan si ove utrke</size>", Look.Coral, 2f);
+            }
+            else
+                ShowBanner(PlayerCount > 1 ? $"LAŽNI START! (opomena)\n<size=48>{NameOf(p)} – još jedan i ispadaš</size>" : "LAŽNI START! (opomena)\n<size=48>još jedan i ispadaš iz utrke</size>", Look.Coral, 1.6f);
             ArcadeSfx.Play(ArcadeSfx.Horn, 0.9f);
             FileLog.Write($"[Sprint] {HeatNames[_heat]}: false start by player {p + 1}");
             for (int q = 0; q < 2; q++) _meters[q].Reset();
@@ -265,7 +278,10 @@ namespace PokretArena.Arcade
                 }
             }
             bool allDone = true;
-            for (int p = 0; p < PlayerCount; p++) allDone &= _finished[p];
+            bool anyIn = false;
+            for (int p = 0; p < PlayerCount; p++) { allDone &= _finished[p] || _out[p]; anyIn |= !_out[p]; }
+            // Everyone out: alone, the rival still runs the race; two players out ends it at once.
+            if (!anyIn && PlayerCount < 2) allDone = _rivalFinished;
             // The race ends when all are over the line, 10 s after the first, or after 40 s.
             bool firstLong = _firstOver >= 0 && raceTime - _finishTime[_firstOver] > 10f;
             if (allDone || firstLong || raceTime > 40f) EndHeat(raceTime);
@@ -274,7 +290,7 @@ namespace PokretArena.Arcade
         void RunPlayer(int p, float dt, float raceTime)
         {
             var meter = _meters[p];
-            if (_finished[p])
+            if (_finished[p] || _out[p])
             {
                 meter.Update(null, dt);
                 return;
@@ -331,7 +347,7 @@ namespace PokretArena.Arcade
         {
             _stage = Step.After;
             _stageAt = _time;
-            if (PlayerCount < 2 && _rivalFinished && (!_finished[0] || _rivalTime < _finishTime[0])) _rivalWins++;
+            if (PlayerCount < 2 && _rivalFinished && (!_finished[0] || _out[0] || _rivalTime < _finishTime[0])) _rivalWins++;
             if (_heat == Heats - 1) _finalWinner = PlayerCount > 1 ? Leader() : (_finished[0] && (!_rivalFinished || _finishTime[0] <= _rivalTime) ? 0 : 1);
             FileLog.Write($"[Sprint] {HeatNames[_heat]} over after {raceTime:0.0} s: distances {_distance[0]:0} / {_distance[1]:0} m, rival {_rivalDistance:0} m");
         }

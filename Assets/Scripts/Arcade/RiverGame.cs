@@ -16,7 +16,13 @@ namespace PokretArena.Arcade
         const float Width = 7f, Length = 260f, Cruise = 4.2f, Boost = 2.2f, Steer = 3.2f;
         const string RecordKey = "river.seconds";
 
-        enum Kind { Rock, Log, Star }
+        enum Kind { Rock, Log, Star, Gate }
+
+        // Slalom gates (research 23.12., after the rafting rules: a touch costs, a missed gate costs much more).
+        const float GateEvery = 22f, GateHalf = 0.8f, GateTouch = 0.35f;
+        const int GateClean = 30, GateTouched = 10, GateMissed = -30;
+        /// <summary>A back stroke (hands pushed from the hip forwards and up) brakes the raft.</summary>
+        const float BackUp = 1.0f, BackForward = 0.5f, BackBrake = 0.6f;
 
         sealed class Thing
         {
@@ -31,7 +37,7 @@ namespace PokretArena.Arcade
         {
             public Transform t;
             public float x, z, speed, push, bump, home, time, steer;
-            public int stars, hits, strokes;
+            public int stars, hits, strokes, gates, missed;
             public bool finished;
             public readonly float[] ready = new float[2];
         }
@@ -41,7 +47,7 @@ namespace PokretArena.Arcade
         protected override bool TwoPlayers => true;
         protected override bool HandsUpIsAMove => true;
         protected override string HowTo =>
-            "Nagni se (ili zakorači) lijevo i desno da upravljaš splavom.\nZaveslaj rukom prema dolje i natrag za brzinu!\nIzbjegni stijene i balvane. Veslaj snažno, utrka je do cilja!";
+            "Nagni se (ili zakorači) lijevo i desno da upravljaš splavom.\nZaveslaj rukom prema dolje i natrag za brzinu, gurni naprijed za kočenje.\nProđi kroz vrata (zeleni i crveni štap), izbjegni stijene i balvane!";
         protected override Color Accent => Look.TealBright;
         protected override float RoundSeconds => 90f;
         protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Park);
@@ -49,7 +55,7 @@ namespace PokretArena.Arcade
         readonly Raft[] _rafts = { new Raft(), new Raft() };
         readonly List<Thing> _things = new List<Thing>();
         Transform _world, _water;
-        Material _waterMaterial, _rock, _wood, _star, _buoy;
+        Material _waterMaterial, _rock, _wood, _star, _buoy, _gateRed, _gateGreen;
         float _follow, _overWait;
         bool _over;
         Text _info;
@@ -70,6 +76,8 @@ namespace PokretArena.Arcade
             _rock = Scenery.StoneMaterial;
             _wood = Outdoor.Paint(new Color(0.5f, 0.34f, 0.2f), 0.25f);
             _star = Outdoor.Paint(new Color(1f, 0.82f, 0.2f), 0.7f, true);
+            _gateRed = Outdoor.Paint(new Color(0.86f, 0.18f, 0.16f), 0.4f);
+            _gateGreen = Outdoor.Paint(new Color(0.12f, 0.6f, 0.3f), 0.4f);
             _buoy = Outdoor.Paint(new Color(0.95f, 0.35f, 0.25f), 0.5f);
             // The river: water strips following the bends between grassy banks.
             var mud = Outdoor.Paint(new Color(0.55f, 0.45f, 0.32f), 0.1f);
@@ -126,6 +134,17 @@ namespace PokretArena.Arcade
                     Add(kind, new Vector3(x, 0f, z));
                 }
             }
+            // Slalom gates between the rocks: green and red poles over the water; ride between them.
+            for (float z = 14f; z < Length - 8f; z += GateEvery)
+                for (int half = 0; half < (PlayerCount > 1 ? 2 : 1); half++)
+                {
+                    float x = Half(half) + Random.Range(-Room, Room) * 0.6f;
+                    // Not straight behind a rock: then the gate could not be ridden.
+                    foreach (var thing in _things)
+                        if (thing.kind != Kind.Gate && Mathf.Abs(thing.at.z - z) < 3f && Mathf.Abs(thing.at.x - x) < 1.3f)
+                            x = Mathf.Clamp(thing.at.x + (thing.at.x > Half(half) ? -1.5f : 1.5f), Half(half) - Room, Half(half) + Room);
+                    Add(Kind.Gate, new Vector3(x, 0f, z));
+                }
         }
 
         void Add(Kind kind, Vector3 at)
@@ -144,6 +163,17 @@ namespace PokretArena.Arcade
                     thing.radius = 0.5f;
                     Outdoor.Solid("Log", Neon.Cylinder, _wood, thing.t, new Vector3(0f, 0.1f, 0f), new Vector3(0.35f, 0.8f, 0.35f), Quaternion.Euler(0f, Random.Range(-40f, 40f), 90f));
                     break;
+                case Kind.Gate:
+                    thing.radius = GateHalf;
+                    for (int pole = 0; pole < 2; pole++)
+                    {
+                        float px = pole == 0 ? -GateHalf : GateHalf;
+                        Outdoor.Solid("Gate Pole", Neon.Cylinder, pole == 0 ? _gateGreen : _gateRed, thing.t, new Vector3(px, 1.1f, 0f), new Vector3(0.07f, 0.9f, 0.07f));
+                        Outdoor.Solid("Gate Stripe", Neon.Cylinder, _buoy, thing.t, new Vector3(px, 1.4f, 0f), new Vector3(0.075f, 0.12f, 0.075f));
+                        Outdoor.Solid("Gate Stripe", Neon.Cylinder, _buoy, thing.t, new Vector3(px, 0.75f, 0f), new Vector3(0.075f, 0.12f, 0.075f));
+                    }
+                    Outdoor.Solid("Gate Wire", Neon.Cube, _wood, thing.t, new Vector3(0f, 2.05f, 0f), new Vector3(GateHalf * 2f + 0.4f, 0.03f, 0.03f));
+                    break;
                 default:
                     thing.radius = 0.55f;
                     Outdoor.Solid("Buoy", Neon.Sphere, _buoy, thing.t, new Vector3(0f, 0.1f, 0f), Vector3.one * 0.4f);
@@ -161,7 +191,7 @@ namespace PokretArena.Arcade
                 var r = _rafts[p];
                 r.x = Half(p);
                 r.z = r.speed = r.push = r.bump = r.time = r.steer = 0f;
-                r.stars = r.hits = r.strokes = 0;
+                r.stars = r.hits = r.strokes = r.gates = r.missed = 0;
                 r.finished = false;
                 r.t.gameObject.SetActive(p < PlayerCount);
                 var body = BodyOf(p);
@@ -218,6 +248,16 @@ namespace PokretArena.Arcade
                 {
                     r.ready[side] -= dt;
                     Vector3 v = body.HandSpeed(side);
+                    // A back stroke: from the hip forwards and up, brakes (research 23.12.).
+                    if (r.ready[side] <= 0f && v.y > BackUp && v.z > BackForward && body.Hand(side).y < body.Shoulders.y)
+                    {
+                        r.ready[side] = 0.45f;
+                        r.push = 0f;
+                        r.speed *= BackBrake;
+                        r.steer += side == 0 ? -0.3f : 0.3f;
+                        ArcadeSfx.Play(ArcadeSfx.Splash, 0.4f, 0.8f);
+                        continue;
+                    }
                     if (r.ready[side] <= 0f && v.y < -1.3f && body.Hand(side).y < body.Shoulders.y + 0.1f)
                     {
                         r.ready[side] = 0.45f;
@@ -237,6 +277,14 @@ namespace PokretArena.Arcade
             var color = PlayerCount > 1 ? PlayersView.Colors[p] : Look.Yellow;
             foreach (var thing in _things)
             {
+                if (thing.kind == Kind.Gate)
+                {
+                    if (thing.done || r.z < thing.at.z) continue;
+                    if (PlayerCount > 1 && (thing.at.x < 0f) != (p == 0)) continue;
+                    thing.done = true;
+                    Gate(p, r, thing, color);
+                    continue;
+                }
                 if (thing.done || Mathf.Abs(thing.at.z - r.z) > 0.8f || Mathf.Abs(thing.at.x - r.x) > thing.radius + 0.75f) continue;
                 if (PlayerCount > 1 && (thing.at.x < 0f) != (p == 0)) continue;
                 thing.done = true;
@@ -277,8 +325,36 @@ namespace PokretArena.Arcade
                     float best = PlayerPrefs.GetFloat(RecordKey, 0f);
                     if (best <= 0f || r.time < best) PlayerPrefs.SetFloat(RecordKey, r.time);
                 }
-                FileLog.Write($"[River] P{p + 1} finished in {r.time:0.0} s, stars {r.stars}, hits {r.hits}, strokes {r.strokes}");
+                FileLog.Write($"[River] P{p + 1} finished in {r.time:0.0} s, gates {r.gates} (missed {r.missed}), hits {r.hits}, strokes {r.strokes}");
             }
+        }
+
+        /// <summary>Through the gate clean, touching a pole, or past it.</summary>
+        void Gate(int p, Raft r, Thing gate, Color color)
+        {
+            float off = Mathf.Abs(r.x - gate.at.x);
+            Vector3 at = gate.t.position + Vector3.up * 2.3f;
+            if (off < GateHalf - GateTouch)
+            {
+                r.gates++;
+                AddCombo(p);
+                AddScore(p, GateClean, at, color, $"VRATA! +{GateClean}");
+                ArcadeSfx.Play(ArcadeSfx.Chime, 0.6f, 1.2f);
+            }
+            else if (off < GateHalf + GateTouch)
+            {
+                r.gates++;
+                AddScore(p, GateTouched, at, Look.Yellow, $"DODIR VRATA +{GateTouched}");
+                ArcadeSfx.Play(ArcadeSfx.Click, 0.6f);
+            }
+            else
+            {
+                r.missed++;
+                BreakCombo(p);
+                AddScore(p, GateMissed, at, Look.Coral, $"PROMAŠENA VRATA {GateMissed}");
+                ArcadeSfx.Play(ArcadeSfx.Bad, 0.5f);
+            }
+            FileLog.Write($"[River] P{p + 1} gate at {gate.at.z:0} m: raft x {r.x:0.00} vs {gate.at.x:0.00}");
         }
 
         void Place(float dt)
@@ -338,10 +414,10 @@ namespace PokretArena.Arcade
             {
                 if (thing.done || thing.at.z < r.z - 0.5f || thing.at.z > r.z + 9f) continue;
                 if (PlayerCount > 1 && (thing.at.x < 0f) != (p == 0)) continue;
-                if (thing.kind == Kind.Star) { if (star == null) star = thing; }
+                if (thing.kind == Kind.Star || thing.kind == Kind.Gate) { if (star == null) star = thing; }
                 else if (danger == null) danger = thing;
             }
-            if (star != null && (danger == null || star.at.z < danger.at.z || Mathf.Abs(star.at.x - danger.at.x) > 1.4f)) goal = star.at.x;
+            if (star != null && (danger == null || star.at.z < danger.at.z || Mathf.Abs(star.at.x - danger.at.x) > 1.4f || star.kind == Kind.Gate)) goal = star.at.x;
             else if (danger != null) goal = danger.at.x > Half(p) ? danger.at.x - 1.5f : danger.at.x + 1.5f;
             return Mathf.Clamp(goal, Half(p) - Room, Half(p) + Room);
         }
@@ -381,7 +457,7 @@ namespace PokretArena.Arcade
         public bool TestPassed(out string summary)
         {
             summary = $"players {PlayerCount}: " + string.Join("; ", Enumerable.Range(0, PlayerCount).Select(p =>
-                $"P{p + 1} {(_rafts[p].finished ? $"{_rafts[p].time:0.0} s" : $"{_rafts[p].z:0} m")}, stars {_rafts[p].stars}, hits {_rafts[p].hits}, strokes {_rafts[p].strokes}"));
+                $"P{p + 1} {(_rafts[p].finished ? $"{_rafts[p].time:0.0} s" : $"{_rafts[p].z:0} m")}, gates {_rafts[p].gates} (missed {_rafts[p].missed}), hits {_rafts[p].hits}, strokes {_rafts[p].strokes}"));
             bool ok = true;
             for (int p = 0; p < PlayerCount; p++) ok &= _rafts[p].z > 80f && _rafts[p].hits <= 14 && _rafts[p].strokes >= 5;
             return ok;

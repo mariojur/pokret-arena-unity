@@ -23,7 +23,7 @@ namespace PokretArena.Arcade
         protected override bool Timed => false;
         protected override float RoundSeconds => 600f;
         protected override string HowTo =>
-            "Tri kruga protiv suparnika!\nRuke naprijed na volan za gas. Nagni se ili zakorači za skretanje.\nNA VALOVIMA savij koljena, inače te baca i usporava.";
+            "Tri kruga protiv suparnika!\nRuke naprijed na volan za gas. Nagni se ili zakorači za skretanje.\nNarančaste bove obiđi izvana (inače kazna 3 s). U oštrom zavoju povuci ruke k sebi i nagni se.\nNA VALOVIMA savij koljena.";
         protected override string RivalLine => $"{Rivals.Name("Jetski", false)} i društvo  ·  {Rivals.Line("Jetski")}";
         protected override Color Accent => Look.TealBright;
         protected override ArcadeStage.Theme Theme => ArcadeStage.Theme.Sunny(Outdoor.Place.Bay);
@@ -42,7 +42,8 @@ namespace PokretArena.Arcade
             public bool gas, trick, knees, rough;
             public int cans, place, tricks, bumps, fired;
             public float turboUntil = -9f, slowUntil = -9f, finished = -1f, rampAt = -9f, best = 999f, lapFrom;
-            public int lap, item;
+            public int lap, item, buoyLap = -1, buoyNext, penalties, sharpTurns;
+            public bool easedThisBend, easing;
             // Player.
             public float home;
             public bool placed;
@@ -81,6 +82,7 @@ namespace PokretArena.Arcade
         {
             _course = new RaceCourse();
             _course.Build(Stage.transform);
+            TurnBuoys();
             _people = new[] { Avatar.character, Avatar2 != null ? Avatar2.character : null };
             Avatar.enabled = false;
             if (Avatar2 != null) Avatar2.enabled = false;
@@ -213,7 +215,9 @@ namespace PokretArena.Arcade
                 r.s = -5f;
                 r.d = places[i];
                 r.v = r.vd = r.steer = r.up = r.upSpeed = r.roll = 0f;
-                r.lap = r.tricks = r.bumps = r.fired = r.item = 0;
+                r.lap = r.tricks = r.bumps = r.fired = r.item = r.buoyNext = r.penalties = r.sharpTurns = 0;
+                r.buoyLap = -1;
+                r.easedThisBend = r.easing = false;
                 r.cans = 0;
                 r.place = i + 1;
                 r.turboUntil = r.slowUntil = r.rampAt = -9f;
@@ -262,6 +266,7 @@ namespace PokretArena.Arcade
                 if (r.Human && r.finished < 0f) Steer(r, dt);
                 else Drive_(r, dt);
                 Sail(r, dt);
+                Buoys(r);
                 Touch(r);
             }
             Contacts(dt);
@@ -274,6 +279,63 @@ namespace PokretArena.Arcade
             if (_overAt >= 0f && _clock > _overAt) FinishRound();
         }
 
+        // ---------- Turn buoys and sharp turns (research 23.12.) ----------
+
+        /// <summary>A big buoy at the inside of each sharp bend: round it on the outside, or a 3 s penalty.</summary>
+        const float SharpBend = 0.6f, BuoyIn = 3.5f, PenaltySeconds = 3f, EaseCarry = 0.5f;
+        const int SharpTurnPoints = 20;
+        readonly List<(float s, float d)> _turnBuoys = new List<(float, float)>();
+
+        void TurnBuoys()
+        {
+            float most = 0f;
+            for (float s = 0f; s < _course.Length; s += RaceCourse.Step) most = Mathf.Max(most, Mathf.Abs(_course.Bend(s)));
+            if (most <= 0f) return;
+            var orange = Outdoor.Paint(new Color(1f, 0.5f, 0.12f), 0.5f);
+            var white = Outdoor.Paint(Color.white, 0.4f);
+            for (float s = 0f; s < _course.Length; s += RaceCourse.Step)
+            {
+                float b = Mathf.Abs(_course.Bend(s));
+                if (b < most * SharpBend) continue;
+                // The middle of the bend: the sharpest point within 15 m either way.
+                bool apex = true;
+                for (float o = -15f; o <= 15f && apex; o += RaceCourse.Step) apex = Mathf.Abs(_course.Bend(s + o)) <= b || o == 0f;
+                if (!apex || _turnBuoys.Count > 0 && s - _turnBuoys[_turnBuoys.Count - 1].s < 30f) continue;
+                float d = Mathf.Sign(_course.Bend(s)) * (RaceCourse.HalfWidth - BuoyIn);
+                _turnBuoys.Add((s, d));
+                var buoy = new GameObject("Turn Buoy").transform;
+                buoy.SetParent(Stage.transform, false);
+                buoy.position = _course.At(s, d, 0.1f);
+                Outdoor.Solid("Float", Neon.Cylinder, orange, buoy, new Vector3(0f, 0.9f, 0f), new Vector3(1.1f, 0.9f, 1.1f));
+                Outdoor.Solid("Band", Neon.Cylinder, white, buoy, new Vector3(0f, 1.3f, 0f), new Vector3(1.12f, 0.15f, 1.12f), null, false);
+                Outdoor.Solid("Top", Outdoor.Cone, orange, buoy, new Vector3(0f, 2.1f, 0f), new Vector3(0.9f, 0.7f, 0.9f));
+            }
+            FileLog.Write($"[Race] {_turnBuoys.Count} turn buoys");
+        }
+
+        /// <summary>Passing a turn buoy, and easing off in a sharp turn: hands pulled back to the body with a lean.</summary>
+        void Buoys(Racer r)
+        {
+            if (!r.Human || r.finished >= 0f || _turnBuoys.Count == 0) return;
+            var (bs, bd) = _turnBuoys[r.buoyNext];
+            float lapS = Mathf.Repeat(r.s, _course.Length);
+            int lap = Mathf.FloorToInt(Mathf.Max(0f, r.s) / _course.Length);
+            if (lap == r.buoyLap || lapS < bs || lapS > bs + 25f) return;
+            r.buoyNext = (r.buoyNext + 1) % _turnBuoys.Count;
+            if (r.buoyNext == 0) r.buoyLap = lap;
+            // On the inside of the buoy: cut the turn.
+            if (r.d * Mathf.Sign(bd) > Mathf.Abs(bd))
+            {
+                r.penalties++;
+                r.slowUntil = _clock + PenaltySeconds;
+                _split.Call(r.player, "BOVA S KRIVE STRANE!\n<size=44>kazna 3 s</size>", Look.Coral, 1.6f, 64);
+                ArcadeSfx.Play(ArcadeSfx.Horn, 0.6f);
+                FileLog.Write($"[Race] {r.name} cut turn buoy at {bs:0} m (side {r.d:0.0} vs buoy {bd:0.0})");
+            }
+        }
+
+        bool Sharp(float s) => _turnBuoys.Exists(b => Mathf.Abs(Mathf.Repeat(s - b.s + 20f, _course.Length) - 20f) < 20f);
+
         void Steer(Racer r, float dt)
         {
             var body = r.body;
@@ -285,6 +347,17 @@ namespace PokretArena.Arcade
             // The room's middle follows slowly, so a player who drifts does not steer for ever.
             r.home = Mathf.Lerp(r.home, body.Hips.x, 1f - Mathf.Exp(-dt / 9f));
             float turn = r.gas ? Mathf.Clamp((left.y - right.y) * 1.5f, -0.6f, 0.6f) : 0f;
+            // Easing off: in a sharp turn, both hands pulled back to the body together with a lean.
+            bool back = Mathf.Max(left.z, right.z) < 0.12f && r.gas;
+            r.easing = back && Sharp(r.s) && Mathf.Abs(body.Motion.Lean) > 0.04f;
+            if (!Sharp(r.s)) r.easedThisBend = false;
+            else if (r.easing && !r.easedThisBend)
+            {
+                r.easedThisBend = true;
+                r.sharpTurns++;
+                AddPoints(r.player, SharpTurnPoints);
+                _split.Call(r.player, $"OŠTAR ZAVOJ +{SharpTurnPoints}", Color.white, 0.9f, 50);
+            }
             float want = Mathf.Clamp(Soft(body.Motion.Lean, 0.02f) * 4.2f + Soft(body.Hips.x - r.home, 0.05f) * 2f + (Mathf.Abs(turn) > 0.12f ? turn : 0f), -1f, 1f);
             r.steer = Mathf.Lerp(r.steer, want, 1f - Mathf.Exp(-dt / 0.07f));
             // Knees bent: the hips a little lower than when standing.
@@ -339,7 +412,8 @@ namespace PokretArena.Arcade
             top *= 1f - 0.07f * Mathf.Abs(r.steer);
             r.v = Mathf.MoveTowards(r.v, top, dt * (r.v < top ? turbo ? 26f : 8.5f : 13f));
             float bend = _course.Bend(r.s);
-            float wanted = r.steer * SideSpeed * Mathf.Clamp01(r.v / 14f) - bend * r.v * r.v * Carry;
+            // Easing off in a sharp turn keeps the craft on its line: it slides out half as much.
+            float wanted = r.steer * SideSpeed * Mathf.Clamp01(r.v / 14f) - bend * r.v * r.v * Carry * (r.easing ? EaseCarry : 1f);
             if (r.up <= 0.05f) r.vd = Mathf.Lerp(r.vd, wanted, 1f - Mathf.Exp(-dt / 0.22f));
             r.d = Mathf.Clamp(r.d + r.vd * dt, -RaceCourse.HalfWidth, RaceCourse.HalfWidth);
             float before = r.s;
@@ -370,7 +444,7 @@ namespace PokretArena.Arcade
             {
                 r.finished = _clock;
                 Order();
-                FileLog.Write($"[Race] {r.name} finished {r.place}. in {_clock:0.0} s, best lap {r.best:0.0} s, tricks {r.tricks}, turbos {r.fired}, bumps {r.bumps}");
+                FileLog.Write($"[Race] {r.name} finished {r.place}. in {_clock:0.0} s, best lap {r.best:0.0} s, tricks {r.tricks}, turbos {r.fired}, bumps {r.bumps}, buoy penalties {r.penalties}, sharp turns eased {r.sharpTurns}");
                 if (!r.Human) return;
                 Replay.Mark(_course.At(r.s, r.d), r.place == 1 ? "POBJEDA U CILJU" : $"CILJ · {r.place}. MJESTO", r.place == 1 ? 3f : 1f);
                 AddPoints(r.player, new[] { 1000, 650, 400, 200 }[r.place - 1]);

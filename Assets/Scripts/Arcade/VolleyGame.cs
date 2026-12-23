@@ -88,7 +88,7 @@ namespace PokretArena.Arcade
             var pole = Outdoor.Paint(new Color(0.95f, 0.95f, 0.95f), 0.5f);
             foreach (float x in new[] { -HalfWidth - 0.4f, HalfWidth + 0.4f })
                 Outdoor.Solid("Net Post", Neon.Cylinder, pole, transform, new Vector3(x, 1.25f, NetZ), new Vector3(0.09f, 1.25f, 0.09f));
-            var net = Neon.Shape("Net", Neon.Quad, Neon.Fade(new Color(0.12f, 0.12f, 0.15f, 0.55f), Neon.Grid(40, 8)), transform).transform;
+            var net = Neon.Shape("Net", Neon.Quad, Neon.Fade(new Color(0.08f, 0.08f, 0.1f, 0.85f), Neon.Grid(40, 8)), transform).transform;
             net.position = new Vector3(0f, 1.95f, NetZ);
             net.localScale = new Vector3(HalfWidth * 2f + 0.8f, 0.9f, 1f);
             Outdoor.Solid("Net Band", Neon.Cube, Outdoor.Paint(Color.white, 0.3f), transform, new Vector3(0f, 2.42f, NetZ), new Vector3(HalfWidth * 2f + 0.8f, 0.07f, 0.03f), null, false);

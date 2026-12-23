@@ -520,7 +520,10 @@ namespace PokretArena.Arcade
         {
             Learn(h, timing);
             float side = ball.x >= h.at.x ? 1f : -1f, q = Mathf.Abs(timing) / Window;
-            bool backhand = side != hand;
+            // Forehand or backhand by where the swing starts (research 23.12.): on the racket hand's side of the
+            // body a forehand, across on the other side a backhand. Close to the middle the ball's side decides.
+            float start = (move.from.x - h.body.Hips.x) * hand;
+            bool backhand = start < -BackhandStart || (start <= BackhandStart && side != hand);
             float power = Mathf.InverseLerp(1.8f, 7.5f, move.speed) * Mathf.Lerp(1f, 0.6f, Mathf.InverseLerp(1.1f, 1.7f, far));
             bool lob = move.direction.y > 0.72f, smash = ball.y > 1.75f && move.direction.y < -0.2f, slice = !smash && move.direction.y < -0.42f;
             // Early pulls the ball across the body, late sends it down the line; the way of the swing adds to it.
@@ -547,9 +550,16 @@ namespace PokretArena.Arcade
             Launch(h.index, _ballNow, h.World(land), time, fate, false, bounce, keep);
             Struck(h, _ballNow, power);
             Call(h.index, call, fate != Fate.In ? Look.Coral : q < 0.3f ? Look.Yellow : Color.white, 0.8f, q < 0.3f ? 60 : 44);
-            if (fate == Fate.In) { AddPoints(h.index, 5 + (q < 0.3f ? 5 : 0)); AddCombo(h.index); }
+            if (fate == Fate.In) { AddPoints(h.index, ShotPoints(lob, smash, slice) + (q < 0.3f ? 5 : 0)); AddCombo(h.index); }
             FileLog.Write($"[Tennis] P{h.index + 1} {(backhand ? "backhand" : "forehand")} {call}: {move.speed:0.0} m/s dir ({move.direction.x:0.0},{move.direction.y:0.0},{move.direction.z:0.0}), timing {timing:+0.00;-0.00}, {far:0.0} m, aim {aim:0.0}, {fate}, {Kmh(_flight)} km/h, delay {h.delay:0.00}");
         }
+
+        /// <summary>A swing starting this far (m) to one side of the hips is a forehand or a backhand whatever the ball does.</summary>
+        const float BackhandStart = 0.08f;
+        /// <summary>Points per shot in play (research 23.12.); a point won is 50, an ace 80.</summary>
+        const int GroundPoints = 10, SlicePoints = 12, LobPoints = 15, SmashPoints = 25;
+
+        static int ShotPoints(bool lob, bool smash, bool slice) => smash ? SmashPoints : lob ? LobPoints : slice ? SlicePoints : GroundPoints;
 
         /// <summary>The camera and the tracking are late by a fixed time: the player's own hits show how much.</summary>
         void Learn(HumanTennis h, float timing)

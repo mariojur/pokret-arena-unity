@@ -159,7 +159,7 @@ namespace PokretArena.Arcade
                 {
                     shot1 = true;
                     shown = Characters(out shownCount);
-                    ScreenCapture.CaptureScreenshot($"Screenshots/Arcade_{scene}{(twoPlayers ? "2" : "")}_1.png");
+                    ScreenCapture.CaptureScreenshot($"Screenshots/Arcade_{scene}{(twoPlayers ? "2" : "")}_1.png", 2);
                 }
                 if (!shot2 && t > 17f)
                 {

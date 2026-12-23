@@ -277,14 +277,28 @@ namespace PokretArena.Arcade
                     Vector3 swing = body.HandSpeed(side);
                     float distance = Vector2.Distance(new Vector2(hand.x, hand.y), new Vector2(_to.x, _to.y));
                     if (distance > 0.38f || swing.magnitude < 1.2f && body.ForwardSpeed(side) < 0.8f) continue;
-                    Return(p, swing, left);
+                    Return(p, swing, left, Backhand(body, side, hand, swing));
                     return true;
                 }
             }
             return false;
         }
 
-        void Return(int p, Vector3 swing, float left)
+        /// <summary>
+        /// A backhand when the stroke starts on the other side of the hips from the hand that plays it (research
+        /// 23.12.): the hand's place a moment before the contact, worked back from its speed.
+        /// </summary>
+        static bool Backhand(BodySpace body, int side, Vector3 hand, Vector3 swing)
+        {
+            float start = hand.x - swing.x * StrokeLookBack - body.Hips.x;
+            return start * (side == 1 ? 1f : -1f) < 0f;
+        }
+
+        /// <summary>Points per stroke and per point won (research 23.12.), the set to 11 with two clear.</summary>
+        const int DrivePoints = 10, PushPoints = 12, TopspinPoints = 18, SmashPoints = 30, PointWon = 40, SetTo = 11;
+        const float StrokeLookBack = 0.12f, PushSpeed = 1.6f;
+
+        void Return(int p, Vector3 swing, float left, bool backhand)
         {
             Returns++;
             _returnsBy[p]++;
@@ -293,13 +307,15 @@ namespace PokretArena.Arcade
             AddCombo(p);
             bool topspin = swing.y > 1f;
             bool smash = _to.y > 1.15f && swing.y < -1.2f;
+            // A push: soft and forwards-down, the ball comes back slow and low.
+            bool push = !smash && swing.magnitude < PushSpeed && swing.y < -0.3f;
             if (topspin) Topspins++;
             if (smash) Smashes++;
             float aim = Mathf.Clamp(_ball.position.x + swing.x * 0.3f, -HalfWidth + 0.1f, HalfWidth - 0.1f);
             _from = _ball.position;
             _bounce = new Vector3(Mathf.Lerp(_from.x, aim, 0.8f), TableTop + BallRadius, FarZ - Random.Range(0.4f, 0.9f));
             _to = new Vector3(aim, 1f, FarZ + 0.35f);
-            float speed = smash ? 1.7f : topspin ? 1.3f : 1f;
+            float speed = smash ? 1.7f : topspin ? 1.3f : push ? 0.85f : 1f;
             _first = 0.5f / speed;
             _second = 0.3f / speed;
             _time = 0f;
@@ -307,8 +323,9 @@ namespace PokretArena.Arcade
             _state = State.ToThem;
             _marker.gameObject.SetActive(false);
             _miss = smash ? 0.55f : topspin ? Mathf.Lerp(0.18f, 0.3f, Progress) : Mathf.Lerp(0.06f, 0.16f, Progress);
-            int points = 10 + 3 * Mathf.Min(_rally, 8) + (smash ? 20 : topspin ? 8 : 0);
-            string call = smash ? $"SMEČ! +{points}" : topspin ? $"TOPSPIN +{points}" : _rally > 2 ? $"IZMJENA {_rally}! +{points}" : null;
+            int points = (smash ? SmashPoints : topspin ? TopspinPoints : push ? PushPoints : DrivePoints) + 2 * Mathf.Min(_rally, 8);
+            string name = smash ? "SMEČ!" : topspin ? (backhand ? "BEKHEND TOPSPIN" : "TOPSPIN") : push ? "PIMPL" : backhand ? "BEKHEND" : "FORHEND";
+            string call = $"{name} +{points}" + (_rally > 2 ? $"  ·  IZMJENA {_rally}" : "");
             AddScore(p, points, _ball.position + Vector3.up * 0.25f, PlayerCount > 1 ? PlayersView.Colors[p] : Look.Orange, call);
             ArcadeSfx.Play(ArcadeSfx.Click, 1f, smash ? 0.8f : 1f);
             Burst(_ball.position, new Color(1f, 0.8f, 0.5f), smash ? 26 : 14, 2.5f, 0.04f);
@@ -325,7 +342,7 @@ namespace PokretArena.Arcade
             if (ours)
             {
                 _ours++;
-                AddScore(_lastHitter, 40, new Vector3(0f, 1.6f, 2f), Look.Green, PlayerCount > 1 ? $"POEN: {NameOf(_lastHitter)}! +40" : "POEN! +40");
+                AddScore(_lastHitter, PointWon, new Vector3(0f, 1.6f, 2f), Look.Green, PlayerCount > 1 ? $"POEN: {NameOf(_lastHitter)}! +{PointWon}" : $"POEN! +{PointWon}");
                 ArcadeSfx.Play(ArcadeSfx.Combo, 0.6f);
             }
             else
@@ -336,6 +353,12 @@ namespace PokretArena.Arcade
                 ArcadeSfx.Play(ArcadeSfx.Bad, 0.5f);
             }
             Tally();
+            // A real set: to 11, two clear.
+            if (Mathf.Max(_ours, _theirs) >= SetTo && Mathf.Abs(_ours - _theirs) >= 2)
+            {
+                Popup(_ours > _theirs ? "SET JE VAŠ!" : "SET JE NJEZIN", new Vector3(0f, 1.6f, 2f), _ours > _theirs ? Look.Green : Look.Coral, 70, 1.6f);
+                FinishRound();
+            }
         }
 
         protected override void OnRoundEnd()

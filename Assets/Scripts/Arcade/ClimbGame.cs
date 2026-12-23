@@ -16,7 +16,9 @@ namespace PokretArena.Arcade
     /// </summary>
     public sealed class ClimbGame : ArcadeGame, IBotGame, IMultiBot
     {
-        const float Top = 16f, Apart = 3.2f, Gain = 1.2f, Reach = 0.26f, MostPull = 0.55f, Fastest = 1.25f, Legs = 0.45f;
+        const float Top = 16f, Apart = 3.2f, Gain = 1.2f, Reach = 0.26f, MostPull = 0.45f, Fastest = 1.25f, Legs = 0.65f;
+        // The legs lift more than the arms (research 23.12.: in real climbing the legs do the main work).
+        const float LegGain = 2f;
         const int Climbers = 4;
 
         protected override string Title => "PENJANJE";
@@ -341,7 +343,7 @@ namespace PokretArena.Arcade
                 float push = rise - c.legLow;
                 if (push > 0.05f && c.legGot < Legs)
                 {
-                    float up = Mathf.Min(push * 1.6f, Legs - c.legGot);
+                    float up = Mathf.Min(push * LegGain, Legs - c.legGot);
                     if (c.legGot < 0.15f && c.legGot + up >= 0.15f) c.steps++;
                     c.legGot += up;
                     c.rise += up;
