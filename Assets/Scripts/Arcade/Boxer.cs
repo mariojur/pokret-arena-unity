@@ -3,7 +3,8 @@ using UnityEngine;
 namespace PokretArena.Arcade
 {
     /// <summary>The punches of the ring. A straight goes down the middle, a hook round the guard, an uppercut through it, a body shot under it.</summary>
-    public enum PunchKind { Straight, Hook, Uppercut, Body }
+    /// <summary>Straight with the lead (left) hand is the jab, with the rear (right) hand the cross; Body is a straight to the body.</summary>
+    public enum PunchKind { Straight, Hook, Uppercut, Body, BodyHook }
 
     /// <summary>
     /// One boxer in a fight, a person or the computer: where the head and hands are, the guard, breath and health.
@@ -63,13 +64,35 @@ namespace PokretArena.Arcade
         public float Power => Mathf.Lerp(0.35f, 1f, Mathf.InverseLerp(0.05f, 0.55f, stamina));
 
         public static float Cost(PunchKind kind) => kind == PunchKind.Straight ? 0.05f : kind == PunchKind.Body ? 0.055f : 0.08f;
-        public static float Damage(PunchKind kind) => kind == PunchKind.Straight ? 0.05f : kind == PunchKind.Hook ? 0.07f : kind == PunchKind.Uppercut ? 0.085f : 0.04f;
+
+        // Points for a clean hit (boxing research, 23.12.): the jab is the quickest and easiest, hooks and uppercuts
+        // are slower and open the boxer up. A counter gives 1.5 times as much. Damage is points / 1000.
+        public const int JabPoints = 30, CrossPoints = 50, HookPoints = 70, UppercutPoints = 80, BodyPoints = 40, BodyHookPoints = 60;
+        public const float CounterTimes = 1.5f;
+
+        /// <summary>The lead hand: the left for a right-handed (orthodox) boxer.</summary>
+        public const int LeadHand = 0;
+
+        public static int Points(PunchKind kind, int hand) => kind switch
+        {
+            PunchKind.Straight => hand == LeadHand ? JabPoints : CrossPoints,
+            PunchKind.Hook => HookPoints,
+            PunchKind.Uppercut => UppercutPoints,
+            PunchKind.Body => BodyPoints,
+            _ => BodyHookPoints,
+        };
+
+        public static float Damage(PunchKind kind, int hand) => Points(kind, hand) / 1000f;
+
+        public static bool ToBody(PunchKind kind) => kind is PunchKind.Body or PunchKind.BodyHook;
+
         public static string Call(PunchKind kind, int hand) => kind switch
         {
-            PunchKind.Straight => hand == 0 ? "DIREKT" : "DESNI DIREKT",
+            PunchKind.Straight => hand == LeadHand ? "DŽEB" : "KROS",
             PunchKind.Hook => "KROŠE",
             PunchKind.Uppercut => "APERKAT",
-            _ => "TIJELO",
+            PunchKind.Body => "U TIJELO",
+            _ => "KROŠE U TIJELO",
         };
 
         public void Strike(PunchKind what, int with, Vector3 at, float fast, float time)
@@ -204,8 +227,8 @@ namespace PokretArena.Arcade
         {
             float x = body.Hand(side).x - _baseX;
             float own = side == 0 ? -0.14f : 0.14f;
-            float at = what == PunchKind.Hook ? hips.x : (x - own) * 0.75f;
-            return new Vector3(-Mathf.Clamp(at, -0.6f, 0.6f), what == PunchKind.Body ? 1.2f : 1.66f, 0f);
+            float at = what is PunchKind.Hook or PunchKind.BodyHook ? hips.x : (x - own) * 0.75f;
+            return new Vector3(-Mathf.Clamp(at, -0.6f, 0.6f), ToBody(what) ? 1.2f : 1.66f, 0f);
         }
 
         /// <summary>For the knock-down: ready again after getting up.</summary>

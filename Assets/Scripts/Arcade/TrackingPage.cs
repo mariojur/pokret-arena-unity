@@ -139,7 +139,7 @@ namespace PokretArena.Arcade
             string hand = m.side == 0 ? "lijeva" : "desna";
             return m.kind switch
             {
-                MoveKind.Punch => $"udarac, {hand} ({(m.punch == PunchKind.Straight ? "direkt" : m.punch == PunchKind.Hook ? "kroše" : m.punch == PunchKind.Uppercut ? "aperkat" : "u tijelo")}) {m.speed:0.0} m/s",
+                MoveKind.Punch => $"udarac, {hand} ({Boxer.Call(m.punch, m.side).ToLowerInvariant()}) {m.speed:0.0} m/s",
                 MoveKind.Swing => $"zamah, {hand} {m.speed:0.0} m/s",
                 MoveKind.Throw => $"bacanje, {hand} {m.speed:0.0} m/s",
                 MoveKind.Jump => "skok",

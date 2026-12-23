@@ -178,7 +178,7 @@ namespace PokretArena.Arcade
                 {
                     PoseRecorder.Action(p == 0 ? "punch" : "punch2");
                     // A little help sideways, so a punch at the head is not lost to a few centimetres of tracking noise.
-                    float at = human.kind == PunchKind.Body ? d.hips.x : d.head.x;
+                    float at = Boxer.ToBody(human.kind) ? d.hips.x : d.head.x;
                     human.aim.x = Mathf.MoveTowards(human.aim.x, at, Versus ? 0.1f : 0.14f);
                     if (d is BoxerBrain brain) brain.React(human);
                 }
@@ -327,7 +327,7 @@ namespace PokretArena.Arcade
             var a = _boxers[p];
             var d = _boxers[q];
             var outcome = d.Meet(a);
-            Vector3 at = a.kind == PunchKind.Body ? World(q, new Vector3(d.hips.x, 1.22f, 0.14f)) : HeadWorld(q);
+            Vector3 at = Boxer.ToBody(a.kind) ? World(q, new Vector3(d.hips.x, 1.22f, 0.14f)) : HeadWorld(q);
             bool own = !Versus && q == 0;
             // Caught while punching or out of position.
             bool counter = d is BoxerBrain { Open: true } || Time.time < d.exposedUntil || (d.striking && !d.landed);
@@ -345,7 +345,7 @@ namespace PokretArena.Arcade
                 case Boxer.Outcome.Blocked:
                     d.blocks++;
                     a.chain = 0;
-                    damage = Boxer.Damage(a.kind) * 0.12f;
+                    damage = Boxer.Damage(a.kind, a.hand) * 0.12f;
                     d.stamina = Mathf.Max(0f, d.stamina - 0.07f);
                     ArcadeSfx.Play(ArcadeSfx.Thud, 0.55f, 1.5f);
                     Shake(own ? 0.03f : 0.01f);
@@ -359,8 +359,8 @@ namespace PokretArena.Arcade
                     if (d is BoxerBrain brain) brain.Blocked();
                     break;
                 default:
-                    damage = Boxer.Damage(a.kind) * (outcome == Boxer.Outcome.Partly ? 0.5f : 1f) * a.Power
-                        * Mathf.Lerp(0.8f, 1.35f, Mathf.InverseLerp(1.2f, 5f, a.speed)) * (counter ? 1.5f : 1f);
+                    damage = Boxer.Damage(a.kind, a.hand) * (outcome == Boxer.Outcome.Partly ? 0.5f : 1f) * a.Power
+                        * Mathf.Lerp(0.8f, 1.35f, Mathf.InverseLerp(1.2f, 5f, a.speed)) * (counter ? Boxer.CounterTimes : 1f);
                     int chain = a.Chain(a.hand);
                     damage *= 1f + 0.12f * Mathf.Min(chain - 1, 4);
                     a.hits++;
@@ -384,11 +384,11 @@ namespace PokretArena.Arcade
         void Impact(int p, Boxer a, Boxer d, Vector3 at, bool counter, int chain, bool own)
         {
             var color = Versus ? PlayersView.Colors[p] : Look.Yellow;
-            float weight = Boxer.Damage(a.kind) * a.Power;
+            float weight = Boxer.Damage(a.kind, a.hand) * a.Power;
             d.jolt = Mathf.Clamp01(0.35f + weight * 7f);
             // A hook from the hitter's left knocks the head to the hitter's right, the other's left.
-            d.joltSide = (a.hand == 0 ? -1f : 1f) * (a.kind == PunchKind.Hook ? 1f : 0.35f);
-            if (a.kind == PunchKind.Body) d.stamina = Mathf.Max(0f, d.stamina - 0.13f);
+            d.joltSide = (a.hand == 0 ? -1f : 1f) * (a.kind is PunchKind.Hook or PunchKind.BodyHook ? 1f : 0.35f);
+            if (Boxer.ToBody(a.kind)) d.stamina = Mathf.Max(0f, d.stamina - 0.13f);
             if (counter && a.kind is (PunchKind.Hook or PunchKind.Uppercut) && d.health < 0.75f && !d.Staggered)
             {
                 d.staggerUntil = Time.time + (d is HumanBoxer ? 0.55f : 1.1f);
@@ -396,7 +396,7 @@ namespace PokretArena.Arcade
                 ArcadeSfx.Play(ArcadeSfx.Cheer, 0.6f);
             }
             if (d is BoxerBrain brain) brain.Shaken();
-            var sound = a.kind == PunchKind.Body ? ArcadeSfx.BodyShot : a.kind == PunchKind.Straight ? (a.hand == 0 ? ArcadeSfx.Jab : ArcadeSfx.Cross) : ArcadeSfx.Hook;
+            var sound = Boxer.ToBody(a.kind) ? ArcadeSfx.BodyShot : a.kind == PunchKind.Straight ? (a.hand == 0 ? ArcadeSfx.Jab : ArcadeSfx.Cross) : ArcadeSfx.Hook;
             ArcadeSfx.Play(sound, 1f, Random.Range(0.92f, 1.08f) * (own ? 0.85f : 1f));
             Sparks.Drops(at, new Color(0.85f, 0.9f, 0.95f, 0.7f), own ? 6 : 14, 2.4f, 0.014f);
             if (own)
@@ -407,6 +407,9 @@ namespace PokretArena.Arcade
                 return;
             }
             Shake(0.03f + weight * 0.3f);
+            // The name of the punch and what it brings, so the player learns the moves.
+            int points = Mathf.RoundToInt(Boxer.Points(a.kind, a.hand) * (counter ? Boxer.CounterTimes : 1f));
+            Popup($"{Boxer.Call(a.kind, a.hand)} +{points}", at + Vector3.up * 0.15f, Color.white, 44, 0.6f);
             if (counter) Popup("KONTRA!", at + Vector3.up * 0.32f, color, 60, 0.7f);
             else if (chain >= 3) Popup($"KOMBINACIJA x{chain}", at + Vector3.up * 0.32f, color, 56, 0.7f);
             if (chain >= 3 || counter) ArcadeSfx.Play(ArcadeSfx.Cheer, 0.3f);

@@ -272,6 +272,22 @@ namespace PokretArena.EditorTools
         [MenuItem("Pokret Arena/Test: arkada BoksMiran (simulirani igrač)")]
         static void TestBoxIdle() => StartTest("Boks", false, true);
 
+        [MenuItem("Pokret Arena/Test: arkada BoksGard (simulirani igrač)")]
+        static void TestBoxGuard()
+        {
+            StartTest("Boks");
+            var test = Object.FindAnyObjectByType<ArcadeTest>();
+            if (test != null) test.guard = true;
+        }
+
+        [MenuItem("Pokret Arena/Test: arkada BoksUdarci (simulirani igrač)")]
+        static void TestBoxPunches()
+        {
+            StartTest("Boks");
+            var test = Object.FindAnyObjectByType<ArcadeTest>();
+            if (test != null) test.punches = true;
+        }
+
         [MenuItem("Pokret Arena/Test: arkada Zid (simulirani igrač)")]
         static void TestWall() => StartTest("Zid");
 

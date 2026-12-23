@@ -22,6 +22,9 @@ namespace PokretArena.Arcade
         public bool twoPlayers;
         /// <summary>The simulated player just stands: the game must not give many points for that.</summary>
         public bool idle;
+        /// <summary>The simulated player raises the hands into guard, holds and lowers them, again and again: no punch may count.</summary>
+        public bool guard;
+        int _guardPunches, _guardCursor = -1;
         int _errors;
         string _firstError;
         int _draws, _passes, _triangles;
@@ -75,6 +78,7 @@ namespace PokretArena.Arcade
             // Sprint runs three races (two heats and a final), each with its start: it needs longer.
             float round = scene == "Boks" ? 76f : scene == "Tenis" ? 150f : scene == "Kuglanje" ? 150f : scene == "Jetski" ? 150f : scene == "Penjanje" ? 120f : scene == "Sprint" ? 90f : scene == "Skok" ? 50f : scene == "Izbjegni" ? 100f : scene == "Lava" ? 60f : scene == "SkokVis" ? 60f : scene == "Prepone" ? 40f : scene == "Nogomet" ? 150f
                 : scene == "Refleksi" ? 60f : scene == "Staza" ? 60f : scene == "Rijeka" ? 60f : scene == "Gadanje" ? 40f : scene == "StolniTenis" ? 40f : scene == "Odbojka" ? 45f : Round;
+            if (punches) round = 160f;
             ArcadeGame.RoundOverride = round;
             // A file with 0, 1 or 2 in it runs the test on that graphics level.
             GraphicsLevel.Force(File.Exists("Temp/graphics-level.txt") && int.TryParse(File.ReadAllText("Temp/graphics-level.txt").Trim(), out int level) ? level : -1);
@@ -101,9 +105,11 @@ namespace PokretArena.Arcade
             bool roundSeen = false;
             int shownCount = 0;
             int reorders = tracker.People.Reorders, checkedFrames = 0, wrongFrames = 0;
-            while (!game.Finished && Time.realtimeSinceStartup - start < round + 20f)
+            while ((!game.Finished || (punches && !DrillsDone)) && Time.realtimeSinceStartup - start < round + 20f)
             {
-                if (idle) { }
+                if (guard) Guard(simulator);
+                else if (punches) Drill(simulator);
+                else if (idle) { }
                 else if (game is IMultiBot multi) multi.Drive(simulators);
                 else Drive(simulator, bot);
                 _frames++;
@@ -188,7 +194,11 @@ namespace PokretArena.Arcade
             }
             Check("round finished", game.Finished, $"score {game.FinalScore}");
             bool played = bot != null && bot.TestPassed(out string summary);
-            if (idle) Check("standing still does not score", !played, bot != null ? Summary(bot) : "no bot");
+            if (guard) Check("raising, holding and swaying in guard is not a punch", _guardPunches == 0, $"{_guardPunches} punches in {_guardRaises} guard raises and 20 s of swaying, {BodySpace.Instance.Motion.Rejected} punch-like strokes turned down");
+            if (punches)
+                for (int d = 0; d < Drills.Length; d++)
+                    Check($"{Drills[d].name} recognised", _drillRight[d] >= 8, $"{_drillRight[d]} of 10 right, {_drillSeen[d]} seen as punches");
+            if (idle || guard) Check("standing still does not score", !played, bot != null ? Summary(bot) : "no bot");
             else Check("simulated player plays well", played, bot != null ? Summary(bot) : "no bot");
             if (twoPlayers)
             {
@@ -265,7 +275,122 @@ namespace PokretArena.Arcade
             return summary;
         }
 
-        string ResultPath => Path.Combine(Application.dataPath, "..", "Temp", $"arcade-test-{scene}{(twoPlayers ? "2" : "")}{(idle ? "Miran" : "")}.txt");
+        string ResultPath => Path.Combine(Application.dataPath, "..", "Temp", $"arcade-test-{scene}{(twoPlayers ? "2" : "")}{(idle ? "Miran" : "")}{(guard ? "Gard" : "")}{(punches ? "Udarci" : "")}.txt");
+
+        float _guardStart = -1f;
+        int _guardRaises;
+
+        /// <summary>
+        /// The first 35 s: hands from the sides up into guard (high, then low) and down again, about ten times.
+        /// Then 20 s of swaying and bobbing in guard. No punch may count (boxing research, 23.12.).
+        /// </summary>
+        void Guard(PoseSimulator simulator)
+        {
+            var body = BodySpace.Instance;
+            if (body == null) return;
+            var motion = body.Motion;
+            if (_guardCursor < 0) { _guardCursor = motion.Now; _guardStart = Time.time; }
+            while (motion.Next(MoveKind.Punch, ref _guardCursor, out var move))
+            {
+                _guardPunches++;
+                FileLog.Write($"[Test] guard counted as a punch: {(move.side == 0 ? "left" : "right")} {move.punch}, speed {move.speed:0.0}");
+            }
+            float time = Time.time - _guardStart, t = Mathf.Repeat(time, 3.2f), at = body.Hips.x;
+            if (time < 35f)
+            {
+                if (t < 0.9f)
+                {
+                    // Hands down by the sides.
+                    if (simulator.Exact) _guardRaises++;
+                    simulator.Exact = false;
+                    simulator.LeftReach = simulator.RightReach = null;
+                    return;
+                }
+                bool low = t > 2.3f;
+                float y = low ? 1.3f : 1.6f + Mathf.Sin(Time.time * 7f) * 0.03f, z = low ? 0.28f : 0.2f;
+                BotDriver.Exact(simulator, new Vector3(at - 0.13f, y, z), new Vector3(at + 0.13f, y, z), 0f, 0f, 1f);
+                return;
+            }
+            // Swaying side to side and bobbing, gloves up.
+            float sway = Mathf.Sin(time * 2.4f) * 0.25f, bob = Mathf.Sin(time * 4.1f) * 0.06f;
+            BotDriver.Exact(simulator, new Vector3(at - 0.13f, 1.6f + bob, 0.2f), new Vector3(at + 0.13f, 1.6f + bob, 0.2f), sway, bob - 0.05f, 2f);
+        }
+
+        // ---------- Punch recognition: ten of each kind with each hand ----------
+
+        /// <summary>The simulated player throws ten of each punch with each hand, from guard, and the moves seen are compared.</summary>
+        public bool punches;
+        static readonly (string name, PunchKind kind, int hand)[] Drills =
+        {
+            ("jab", PunchKind.Straight, 0), ("cross", PunchKind.Straight, 1),
+            ("left hook", PunchKind.Hook, 0), ("right hook", PunchKind.Hook, 1),
+            ("left uppercut", PunchKind.Uppercut, 0), ("right uppercut", PunchKind.Uppercut, 1),
+            ("left body", PunchKind.Body, 0), ("right body", PunchKind.Body, 1),
+            ("left body hook", PunchKind.BodyHook, 0), ("right body hook", PunchKind.BodyHook, 1),
+        };
+        readonly int[] _drillRight = new int[10], _drillSeen = new int[10];
+        int _drillCursor = -1, _drill, _drillRep;
+        float _drillAt = -1f;
+        bool _drillCounted;
+        public bool DrillsDone => _drill >= Drills.Length;
+
+        void Drill(PoseSimulator simulator)
+        {
+            var body = BodySpace.Instance;
+            if (body == null || DrillsDone) { if (body != null) Hold(simulator, body.Hips.x); return; }
+            var motion = body.Motion;
+            if (_drillCursor < 0) { _drillCursor = motion.Now; _drillAt = Time.time + 1f; }
+            float at = body.Hips.x;
+            var (_, kind, hand) = Drills[_drill];
+            while (motion.Next(MoveKind.Punch, ref _drillCursor, out var move))
+            {
+                if (_drillCounted) continue;
+                _drillCounted = true;
+                _drillSeen[_drill]++;
+                if (move.punch == kind && move.side == hand) _drillRight[_drill]++;
+                else FileLog.Write($"[Test] {Drills[_drill].name} seen as {(move.side == 0 ? "left" : "right")} {move.punch}");
+            }
+            // One punch every 1.4 s: 0.6 s still in guard, the punch, the way back, and guard again.
+            float t = Time.time - _drillAt;
+            if (t < 0f) { Hold(simulator, at); return; }
+            if (t > 1.4f)
+            {
+                _drillAt = Time.time;
+                _drillCounted = false;
+                if (++_drillRep >= 10) { _drillRep = 0; _drill++; }
+                Hold(simulator, at);
+                return;
+            }
+            float s = hand == 0 ? -1f : 1f;
+            Vector3 guard = new Vector3(at + s * 0.13f, 1.6f, 0.2f), other = new Vector3(at - s * 0.13f, 1.6f, 0.2f);
+            Vector3 fist = guard;
+            float p = t - 0.6f;
+            if (p > 0f)
+            {
+                Vector3 end, dip = guard;
+                float go = 0.12f;
+                switch (kind)
+                {
+                    case PunchKind.Straight: end = new Vector3(at + s * 0.1f, 1.62f, 0.66f); break;
+                    case PunchKind.Body: end = new Vector3(at + s * 0.1f, 1.28f, 0.6f); break;
+                    case PunchKind.Hook: end = new Vector3(at - s * 0.2f, 1.58f, 0.4f); go = 0.14f; break;
+                    case PunchKind.BodyHook: end = new Vector3(at - s * 0.2f, 1.26f, 0.38f); dip = new Vector3(at + s * 0.2f, 1.3f, 0.25f); go = 0.14f; break;
+                    default: end = new Vector3(at + s * 0.04f, 1.66f, 0.36f); dip = new Vector3(at + s * 0.1f, 1.26f, 0.26f); go = 0.13f; break;
+                }
+                // A drop first (uppercut, body hook), then the punch, a short stay, and back.
+                float drop = dip == guard ? 0f : 0.22f;
+                if (p < drop) fist = Vector3.Lerp(guard, dip, p / drop);
+                else if (p < drop + 0.08f) fist = dip;
+                else if (p < drop + 0.08f + go) fist = Vector3.Lerp(dip, end, (p - drop - 0.08f) / go);
+                else if (p < drop + 0.2f + go) fist = end;
+                else fist = Vector3.Lerp(end, guard, Mathf.Clamp01((p - drop - 0.2f - go) / 0.3f));
+                if (drop == 0f) fist = p < go ? Vector3.Lerp(guard, end, p / go) : p < go + 0.1f ? end : Vector3.Lerp(end, guard, Mathf.Clamp01((p - go - 0.1f) / 0.3f));
+            }
+            BotDriver.Exact(simulator, hand == 0 ? fist : other, hand == 0 ? other : fist, 0f, kind is PunchKind.Body or PunchKind.BodyHook or PunchKind.Uppercut && p > 0f && p < 0.6f ? -0.08f : 0f, 1f);
+        }
+
+        static void Hold(PoseSimulator simulator, float at) =>
+            BotDriver.Exact(simulator, new Vector3(at - 0.13f, 1.6f, 0.2f), new Vector3(at + 0.13f, 1.6f, 0.2f), 0f, 0f, 1f);
 
         static void Drive(PoseSimulator simulator, IBotGame bot)
         {

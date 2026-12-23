@@ -161,7 +161,7 @@ namespace PokretArena.Arcade
             float block = (Between(0.15f, 0.55f) + known * Between(0.1f, 0.35f)) * fresh * (style == Style.Defender ? 1.35f : 1f);
             if (_state == State.Windup) { slip *= 0.3f; block *= 0.4f; }
             float roll = Random.value;
-            if (roll < slip && foe.kind != PunchKind.Body)
+            if (roll < slip && !Boxer.ToBody(foe.kind))
             {
                 _slipX = (Random.value < 0.5f ? -1f : 1f) * 0.32f;
                 Go(State.Slip, 0.34f);

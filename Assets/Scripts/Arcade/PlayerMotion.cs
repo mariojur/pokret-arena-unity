@@ -32,7 +32,19 @@ namespace PokretArena.Arcade
         /// <summary>A hand faster than this is on its way somewhere; slower than the second it has stopped.</summary>
         const float StrokeStart = 1.0f, StrokeEnd = 0.7f;
         const float SwingWay = 0.22f, SwingSpeed = 1.5f, PunchWay = 0.06f;
-        const float StraightSpeed = 0.8f, HookSpeed = 1.6f, UpperSpeed = 1.5f;
+        // Punches, after the boxing research of 23.12. ("Pokret Arena: pravila i pokreti po sportovima"). Mario's log of
+        // 22.12. showed his guard counted as straights at 1.3 m/s and hooks at 1.7 m/s. Starting values: tune from
+        // recordings of real play. Speeds are the fastest hand speed of the stroke, m/s; ways are metres.
+        /// <summary>A fist counts as ready in guard after resting this long between the shoulders and the top of the head, near the face.</summary>
+        const float GuardHold = 0.15f, GuardStill = 1.0f, GuardBelow = 0.08f, GuardAbove = 0.12f, GuardWide = 0.38f;
+        /// <summary>Out of guard this long (hands down), the fist is no longer ready; an uppercut's short drop does not reach it.</summary>
+        const float GuardForget = 1.2f;
+        /// <summary>Straight: the fist goes away from its shoulder by this much, at this speed, the elbow opening past this angle.</summary>
+        const float StraightGrow = 0.18f, StraightSpeed = 2.5f, StraightElbow = 130f;
+        /// <summary>Hook and uppercut: the elbow stays bent, so the fist's path counts, not the distance from the shoulder.</summary>
+        const float BentPath = 0.25f, BentSpeed = 2.2f;
+        /// <summary>The same hand punches again only after coming back to guard, and not sooner than this.</summary>
+        const float PunchPause = 0.25f;
         const float JumpRise = 0.08f, SquatDrop = -0.16f, StepSpeed = 0.55f, StepWay = 0.16f;
 
         sealed class Stroke
@@ -41,6 +53,12 @@ namespace PokretArena.Arcade
             public Vector3 way, from;
             public float peak, startedAt, punchedAt = -9f, reachedFor;
             public bool reached;
+            /// <summary>Why the last punch-like moment of this stroke did not count; logged when the stroke ends.</summary>
+            public string rejected;
+            public float startReach, minReach;
+            /// <summary>The fist rested in guard and may punch; time resting, time out of guard.</summary>
+            public bool ready;
+            public float guardFor, outFor, path;
         }
 
         readonly BodySpace _body;
@@ -151,19 +169,24 @@ namespace PokretArena.Arcade
             if (!far) s.reached = false;
             else if (!s.reached && s.reachedFor > 0.15f) { s.reached = true; Add(MoveKind.Reach, side, h, h, (h - _body.Joint(shoulder)).normalized, speed); }
 
+            float reach = Reach(side, h);
+            Guard(side, s, h, speed, dt);
             if (!s.moving)
             {
                 if (speed < StrokeStart) return;
                 Begin(s, h, v, dt);
+                s.startReach = s.minReach = Reach(side, s.from);
             }
-            else if (speed < StrokeEnd) { s.moving = false; return; }
+            else if (speed < StrokeEnd) { EndStroke(s); s.moving = false; return; }
             // Turned back: the take-back is over and the real stroke begins, or a punch returns.
-            else if (Vector3.Dot(v, s.way.normalized) < -0.35f * speed) Begin(s, h, v, dt);
+            else if (Vector3.Dot(v, s.way.normalized) < -0.35f * speed) { EndStroke(s); Begin(s, h, v, dt); s.startReach = s.minReach = reach; }
             else
             {
                 s.way += v * dt;
+                s.path += speed * dt;
                 s.peak = Mathf.Max(s.peak, speed);
             }
+            s.minReach = Mathf.Min(s.minReach, reach);
             if (h.y < _body.Hips.y - 0.2f && v.y <= 0f) return;
             Punch(side, s, h, v);
             if (!s.swung && s.peak > SwingSpeed && s.way.magnitude > SwingWay)
@@ -178,30 +201,129 @@ namespace PokretArena.Arcade
             }
         }
 
+        /// <summary>Punch-like strokes that did not count, logged once each, so real play can be tuned from the log.</summary>
+        public int Rejected { get; private set; }
+
+        void EndStroke(Stroke s)
+        {
+            if (s.punched || s.rejected == null) return;
+            Rejected++;
+            PokretArena.Pose.FileLog.Write("[Moves] " + s.rejected);
+        }
+
+        /// <summary>How far the hand is from its shoulder, with depth (the shoulder is at depth 0).</summary>
+        float Reach(int side, Vector3 h)
+        {
+            Vector3 shoulder = _body.Joint(side == 0 ? BodySpace.LeftShoulder : BodySpace.RightShoulder);
+            return new Vector3(h.x - shoulder.x, h.y - shoulder.y, h.z).magnitude;
+        }
+
         static void Begin(Stroke s, Vector3 at, Vector3 v, float dt)
         {
             s.moving = true;
             s.punched = s.swung = false;
+            s.rejected = null;
             s.way = v * dt;
+            s.path = s.way.magnitude;
             s.from = at - s.way;
             s.peak = v.magnitude;
             s.startedAt = Time.time;
         }
 
-        /// <summary>A straight goes to the camera, a hook across, an uppercut up; low and forwards is a body shot.</summary>
+        /// <summary>Keeps track of whether this fist rested in guard (near the face) and may punch.</summary>
+        void Guard(int side, Stroke s, Vector3 h, float speed, float dt)
+        {
+            Vector3 head = _body.Head;
+            bool inGuard = h.y > _body.Shoulders.y - GuardBelow && h.y < head.y + GuardAbove && Mathf.Abs(h.x - head.x) < GuardWide;
+            if (inGuard && speed < GuardStill)
+            {
+                s.guardFor += dt;
+                s.outFor = 0f;
+                if (s.guardFor >= GuardHold) s.ready = true;
+            }
+            else
+            {
+                s.guardFor = 0f;
+                if (!inGuard) s.outFor += dt;
+                if (s.outFor > GuardForget) s.ready = false;
+            }
+        }
+
+        /// <summary>Degrees at the elbow with depth; the elbow's depth is not tracked, so it is taken halfway to the hand's.</summary>
+        float Elbow3(int side, Vector3 h)
+        {
+            Vector3 shoulder = _body.Joint(side == 0 ? BodySpace.LeftShoulder : BodySpace.RightShoulder);
+            Vector3 elbow = _body.Joint(side == 0 ? 13 : 14);
+            shoulder.z = 0f;
+            elbow.z = h.z * 0.5f;
+            return Vector3.Angle(shoulder - elbow, h - elbow);
+        }
+
+        /// <summary>
+        /// A punch only from a fist that rested in guard. A straight goes out from the shoulder to the camera with the
+        /// elbow opening; a hook goes across with the elbow bent; an uppercut drops and comes up in front of the chin
+        /// while the other fist stays up. Below the shoulders it is a body shot. Both fists moving together is the guard.
+        /// </summary>
         void Punch(int side, Stroke s, Vector3 h, Vector3 v)
         {
-            if (s.punched || Time.time - s.punchedAt < 0.22f || s.way.magnitude < PunchWay || h.y < _body.Hips.y + 0.05f) return;
-            float shoulders = _body.Shoulders.y, inwards = side == 0 ? v.x : -v.x;
+            if (s.punched || Time.time - s.punchedAt < PunchPause || h.y < _body.Hips.y + 0.05f) return;
+            float shoulders = _body.Shoulders.y, speed = s.peak;
+            float reach = Reach(side, h), grew = reach - s.minReach, elbow = Elbow3(side, h);
+            float inwards = side == 0 ? s.way.x : -s.way.x;
+            bool body = h.y < shoulders - 0.1f;
+            var other = _strokes[1 - side];
+            Vector3 ov = HandVelocity(1 - side);
+            // (The other hand's stroke may not have started yet in this same tracking result, so its speed counts.)
+            // Same way, or mirror images of each other (both out to the sides, both in to the face).
+            Vector3 mirrored = new Vector3(-ov.x, ov.y, ov.z);
+            bool together = ov.magnitude > Mathf.Max(StrokeStart, 0.6f * v.magnitude)
+                && Mathf.Max(Vector3.Dot(ov.normalized, v.normalized), Vector3.Dot(mirrored.normalized, v.normalized)) > 0.75f;
+            // The whole strokes too: the hands may slow down at different moments.
+            Vector3 ow = other.way, owMirrored = new Vector3(-ow.x, ow.y, ow.z);
+            together |= other.moving && ow.magnitude > 0.6f * s.way.magnitude
+                && Mathf.Max(Vector3.Dot(ow.normalized, s.way.normalized), Vector3.Dot(owMirrored.normalized, s.way.normalized)) > 0.75f;
+
             PunchKind what;
-            float fast;
-            if (v.y > UpperSpeed && v.y > Mathf.Abs(v.x) && h.z > 0.22f && v.z > 0.15f && h.y < shoulders + 0.12f) { what = PunchKind.Uppercut; fast = v.y; }
-            else if (inwards > HookSpeed && h.z > 0.15f && h.y > shoulders - 0.25f) { what = PunchKind.Hook; fast = inwards; }
-            else if (v.z > StraightSpeed && h.z > 0.12f) { what = h.y > shoulders - 0.12f ? PunchKind.Straight : PunchKind.Body; fast = v.z * 1.6f; }
-            else return;
+            string why = null;
+            if (s.way.y > 0.12f && s.way.y > Mathf.Abs(s.way.x) && s.way.y > s.way.z && s.from.y < shoulders - 0.05f)
+            {
+                // Up from low in front: an uppercut, while the other fist stays in guard.
+                what = PunchKind.Uppercut;
+                if (h.y < shoulders - 0.05f) return; // not up yet
+                if (speed < BentSpeed) why = $"too slow ({speed:0.0} m/s)";
+                else if (s.path < BentPath) why = $"too short ({s.path:0.00} m)";
+                else if (other.moving || !other.ready) why = "the other fist was not in guard";
+            }
+            else if (inwards > 0.12f && inwards > s.way.z * 0.8f)
+            {
+                what = body ? PunchKind.BodyHook : PunchKind.Hook;
+                if (speed < BentSpeed) why = $"too slow ({speed:0.0} m/s)";
+                else if (s.path < BentPath) return; // still on its way
+            }
+            else if (s.way.z > 0.05f && s.way.z > Mathf.Abs(s.way.y) * 0.8f)
+            {
+                what = body ? PunchKind.Body : PunchKind.Straight;
+                if (grew < StraightGrow) return; // still on its way, or a short push
+                if (speed < StraightSpeed) why = $"too slow ({speed:0.0} m/s)";
+                else if (elbow < StraightElbow) why = $"elbow stayed bent ({elbow:0}°)";
+            }
+            else
+            {
+                // Mostly down or back: into a low guard, or a fist coming back.
+                if (s.path > BentPath && speed > BentSpeed) s.rejected = $"{(side == 0 ? "left" : "right")} stroke not a punch: went {(s.way.y < 0f ? "down" : "back")}";
+                return;
+            }
+            if (why == null && together) why = "both hands moving together (guard)";
+            if (why == null && !s.ready) why = "fist was not resting in guard first";
+            if (why != null)
+            {
+                s.rejected = $"{(side == 0 ? "left" : "right")} {what} not a punch: {why}, from {s.from.y - shoulders:+0.00;-0.00} to {h.y - shoulders:+0.00;-0.00} m by the shoulders, grew {grew:0.00} m, path {s.path:0.00} m, elbow {elbow:0}°";
+                return;
+            }
             s.punched = true;
+            s.ready = false;
             s.punchedAt = Time.time;
-            Add(MoveKind.Punch, side, s.from, h, s.way.normalized, fast, what);
+            Add(MoveKind.Punch, side, s.from, h, s.way.normalized, speed, what);
         }
 
         void Add(MoveKind kind, int side, Vector3 from, Vector3 at, Vector3 direction, float speed, PunchKind punch = PunchKind.Straight) =>
