@@ -43,6 +43,7 @@ namespace PokretArena.Arcade
             data.renderPostProcessing = true;
             data.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
             Outdoor.Build(transform, theme.place, View, effects);
+            if (effects) BroadcastCamera.On(View);
             if (effects)
             {
                 AddGrade(theme.place);
