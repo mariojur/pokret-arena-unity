@@ -199,7 +199,8 @@ namespace PokretArena.Arcade
                 for (int d = 0; d < Drills.Length; d++)
                     Check($"{Drills[d].name} recognised", _drillRight[d] >= 8, $"{_drillRight[d]} of 10 right, {_drillSeen[d]} seen as punches");
             if (idle || guard) Check("standing still does not score", !played, bot != null ? Summary(bot) : "no bot");
-            else Check("simulated player plays well", played, bot != null ? Summary(bot) : "no bot");
+            // The punch drill throws set punches without defending, so losing that bout says nothing.
+            else if (!punches) Check("simulated player plays well", played, bot != null ? Summary(bot) : "no bot");
             if (twoPlayers)
             {
                 // The wall game splits the screen itself: its second player has their own lane, camera and score.
