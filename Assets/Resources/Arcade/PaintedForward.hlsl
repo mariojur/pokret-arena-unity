@@ -299,6 +299,32 @@ void PaintedGrain(inout InputData inputData, inout SurfaceData surfaceData)
     inputData.normalWS = normalize(abs(det) * n - bump * grad);
 }
 
+// People (keywords set per material, so the SRP batcher still works):
+// skin lets light wrap round into the shadow side, reddened as it passes under the skin, and gets a soft sky rim;
+// cloth gets a dusty sheen at grazing angles, as woven fabric has. Values chosen by eye on the daylight places.
+half3 PaintedPeople(InputData inputData, SurfaceData surfaceData)
+{
+    half3 extra = 0;
+#if defined(_POKRET_SKIN) || defined(_POKRET_CLOTH)
+    Light light = GetMainLight(inputData.shadowCoord, inputData.positionWS, inputData.shadowMask);
+    half3 n = inputData.normalWS, v = inputData.viewDirectionWS;
+    half nl = dot(n, light.direction);
+    half nv = saturate(dot(n, v));
+    half3 lit = light.color * light.distanceAttenuation * lerp(0.35, 1.0, light.shadowAttenuation);
+    half3 sky = SampleSH(n);
+#if defined(_POKRET_SKIN)
+    const half wrap = 0.55;
+    half wrapped = saturate((nl + wrap) / (1.0 + wrap)) - saturate(nl);
+    extra += surfaceData.albedo * half3(0.95, 0.38, 0.26) * wrapped * lit * 0.42;
+    extra += surfaceData.albedo * sky * pow(1.0 - nv, 4.0) * 0.35;
+#else
+    half sheen = pow(1.0 - nv, 3.0);
+    extra += lerp(surfaceData.albedo, 1.0, 0.35) * sheen * (lit * saturate(nl * 0.5 + 0.5) + sky) * 0.18;
+#endif
+#endif
+    return extra;
+}
+
 void LitPassFragment(
     Varyings input
     , out half4 outColor : SV_Target0
@@ -322,7 +348,9 @@ void LitPassFragment(
 
     InputData inputData;
     InitializeInputData(input, surfaceData.normalTS, inputData);
+#if !defined(_POKRET_SKIN) && !defined(_POKRET_CLOTH)
     PaintedGrain(inputData, surfaceData);
+#endif
     SETUP_DEBUG_TEXTURE_DATA(inputData, UNDO_TRANSFORM_TEX(input.uv, _BaseMap));
 
 #if defined(_DBUFFER)
@@ -335,6 +363,7 @@ void LitPassFragment(
     URP_LIGHT_ACCUM4 color = UniversalFragmentPBR(inputData, surfaceData,
         IsSpecularSetup(), UseSpecularHighlights(), UseAlphaPremultiply(),
         UseClearCoat() || UseClearCoatMap(), ReceiveShadows(), IsSurfaceTypeTransparent(), UseEnvironmentReflections());
+    color.rgb += PaintedPeople(inputData, surfaceData) * surfaceData.occlusion;
     color.rgb = ClampExposed(inputData.preExposureMultiplier * BlendDistanceFog(color.rgb, input.positionCS));
 #if defined(_TRANSPARENT_RECEIVE_FOG)
     if (IsSurfaceTypeTransparent())

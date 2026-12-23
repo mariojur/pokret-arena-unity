@@ -22,6 +22,41 @@ namespace PokretArena.EditorTools
     {
         const string Raw = "Library/MakeHuman/", Out = "Assets/Models/People/";
 
+        /// <summary>
+        /// Skin and clothes on the painted shader: light wrapping through the skin, a sheen on fabric
+        /// (see PaintedForward.hlsl). Eyes, hair, brows and lashes stay plain.
+        /// </summary>
+        public static void PeopleLook(Material material)
+        {
+            string name = material.name;
+            bool skin = name.EndsWith(" Skin") || name.Contains("Hand");
+            bool cloth = name.EndsWith(" Jersey") || name.EndsWith(" Shorts") || name.EndsWith(" Socks");
+            if (!skin && !cloth) return;
+            var painted = Shader.Find("Pokret/Painted Lit");
+            if (painted == null) return;
+            if (material.shader != painted) material.shader = painted;
+            material.DisableKeyword(skin ? "_POKRET_CLOTH" : "_POKRET_SKIN");
+            material.EnableKeyword(skin ? "_POKRET_SKIN" : "_POKRET_CLOTH");
+            if (skin) material.SetFloat("_Smoothness", 0.42f);
+            EditorUtility.SetDirty(material);
+        }
+
+        [MenuItem("Pokret Arena/Ljudi: koža i tkanina")]
+        public static void PeopleLookAll()
+        {
+            int count = 0;
+            foreach (string guid in AssetDatabase.FindAssets("t:Material", new[] { Out + "Materials", "Assets/Resources/Arcade" }))
+            {
+                var material = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid));
+                if (material == null) continue;
+                var before = material.shader;
+                PeopleLook(material);
+                if (material.shader != before || material.IsKeywordEnabled("_POKRET_SKIN") || material.IsKeywordEnabled("_POKRET_CLOTH")) count++;
+            }
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[People] skin and cloth look on {count} materials");
+        }
+
         [MenuItem("Pokret Arena/Složi realistične ljude (MakeHuman)")]
         public static void Build()
         {
@@ -664,6 +699,7 @@ namespace PokretArena.EditorTools
                     material.renderQueue = (int)RenderQueue.AlphaTest;
                 }
                 if (cut > 0f || twoSided) material.SetFloat("_Cull", (float)CullMode.Off);
+                PeopleLook(material);
                 EditorUtility.SetDirty(material);
                 return material;
             }
