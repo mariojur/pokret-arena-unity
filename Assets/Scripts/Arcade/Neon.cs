@@ -51,6 +51,69 @@ namespace PokretArena.Arcade
         }
         static bool _daylight;
 
+        static Shader _painted;
+        static bool _grainSet;
+
+        /// <summary>
+        /// Moves a lit material to the painted shader (URP Lit with a fine and a coarse grain in world space in colour,
+        /// shine and bumps), so walls, stands and posts are not flat plastic. The grain is made once in code.
+        /// </summary>
+        public static void Painted(Material material)
+        {
+            if (_painted == null) _painted = Shader.Find("Pokret/Painted Lit");
+            if (_painted == null || !_painted.isSupported) return;
+            if (!_grainSet)
+            {
+                _grainSet = true;
+                Shader.SetGlobalTexture("_PokretGrain", Grain());
+                Shader.SetGlobalFloat("_PokretGrainScale", 1.6f);
+                Shader.SetGlobalFloat("_PokretGrainStrength", 0.22f);
+                Shader.SetGlobalFloat("_PokretGrainBump", 0.012f);
+            }
+            material.shader = _painted;
+        }
+
+        /// <summary>Tileable noise: red a fine grain (several octaves), green big soft blotches.</summary>
+        static Texture2D Grain()
+        {
+            const int Size = 256;
+            var texture = new Texture2D(Size, Size, TextureFormat.RGBA32, true, true) { name = "Paint Grain", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
+            var pixels = new Color32[Size * Size];
+            float Tile(float x, float y, int period, int seed)
+            {
+                // Value noise that repeats every period cells.
+                int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
+                float fx = x - x0, fy = y - y0;
+                fx = fx * fx * (3f - 2f * fx);
+                fy = fy * fy * (3f - 2f * fy);
+                float Hash(int i, int j)
+                {
+                    i = ((i % period) + period) % period;
+                    j = ((j % period) + period) % period;
+                    uint h = (uint)(i * 374761393 + j * 668265263 + seed * 2147483647);
+                    h = (h ^ (h >> 13)) * 1274126177u;
+                    return (h ^ (h >> 16)) / 4294967295f;
+                }
+                return Mathf.Lerp(Mathf.Lerp(Hash(x0, y0), Hash(x0 + 1, y0), fx), Mathf.Lerp(Hash(x0, y0 + 1), Hash(x0 + 1, y0 + 1), fx), fy);
+            }
+            for (int y = 0; y < Size; y++)
+                for (int x = 0; x < Size; x++)
+                {
+                    float u = x / (float)Size, v = y / (float)Size, fine = 0f, amp = 0.5f, total = 0f;
+                    for (int o = 0, period = 16; o < 4; o++, period *= 2, amp *= 0.55f)
+                    {
+                        fine += Tile(u * period, v * period, period, o + 1) * amp;
+                        total += amp;
+                    }
+                    fine /= total;
+                    float blotch = (Tile(u * 4f, v * 4f, 4, 11) * 0.65f + Tile(u * 8f, v * 8f, 8, 12) * 0.35f);
+                    pixels[y * Size + x] = new Color32((byte)(Mathf.Clamp01(fine) * 255f), (byte)(Mathf.Clamp01(blotch) * 255f), 128, 255);
+                }
+            texture.SetPixels32(pixels);
+            texture.Apply(true, true);
+            return texture;
+        }
+
         /// <summary>A flat colour that ignores the lights. Brightness above 1 glows. In daylight: a bright painted surface.</summary>
         public static Material Glow(Color color, float brightness = 1f)
         {
@@ -59,6 +122,7 @@ namespace PokretArena.Arcade
             if (Daylight)
             {
                 material = new Material(Base(ref _lit, "Lit", "Universal Render Pipeline/Lit"));
+                Painted(material);
                 var paint = Color.Lerp(color, Color.white, 0.08f) * Mathf.Min(brightness, 1f);
                 paint.a = 1f;
                 material.SetColor("_BaseColor", paint);
