@@ -638,6 +638,8 @@ namespace PokretArena.Arcade
         /// Players join by holding both hands above the head. The round starts when everyone seen has joined, or a few
         /// seconds after the first joined if someone else is seen but does not join (a viewer on the sofa).
         /// </summary>
+        static bool _widened;
+
         bool UpdateJoin()
         {
             const float JoinHold = 0.6f, WaitForOthers = 6f;
@@ -684,9 +686,20 @@ namespace PokretArena.Arcade
             }
             // Player against player, together, and tournament matches wait for both.
             bool needTwo = TwoPlayers && Session.NeedsTwo && !AutoStart;
-            if (needTwo && joined == 1 && waiting == 0)
+            if (needTwo && !_widened && tracker != null)
             {
-                _readyStatus.text = "Ovaj način je za DVA igrača:\nneka i drugi stane pored i digne obje ruke.";
+                // Mario's phone was on the rear wide camera: two people side by side hardly fit in its picture.
+                _widened = true;
+                tracker.PreferUltraWide("a game for two");
+            }
+            // Never start these for one: in Mario's log of 22.12. "1 NA 1" started for one player the moment the
+            // second was first seen, because the wait for a late joiner had long run out.
+            if (needTwo && joined == 1)
+            {
+                int missing = _joined[0] ? 2 : 1;
+                _readyStatus.text = waiting == 0
+                    ? $"Ovaj način je za DVA igrača.\nIGRAČ {missing}: stani 2–3 m od mobitela, pored prvog igrača."
+                    : $"IGRAČ {missing}: digni OBJE ruke iznad glave.\n<size=30>(Ili IZBORNIK za povratak.)</size>";
                 return false;
             }
             if (joined == 0)

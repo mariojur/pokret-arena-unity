@@ -23,6 +23,13 @@ namespace PokretArena.Pose
         public const int Slots = 2, Joints = PoseTracker.LandmarkCount;
         /// <summary>A person not seen keeps their slot this long (seconds) before counting as gone.</summary>
         public const float HoldSeconds = 1.5f;
+        /// <summary>During a round (no reordering) someone not seen is held longer: in Mario's log of 22.12. the second
+        /// player "came in" and "left" every few seconds while playing.</summary>
+        public const float RoundHoldSeconds = 3f;
+        float Hold => AllowReorder ? HoldSeconds : RoundHoldSeconds;
+        /// <summary>Hips further outside the picture than this (share of its width) belong to a person MediaPipe only guesses at.</summary>
+        const float OutsideMargin = 0.08f;
+        float _outsideLogged = -9f;
         /// <summary>How far the hips may move between two pictures and still be the same person, in picture heights.</summary>
         const float MatchRadius = 0.25f;
         /// <summary>The two must stand the other way round by this much, for this long, before the slots are exchanged.</summary>
@@ -155,6 +162,7 @@ namespace PokretArena.Pose
         public void Process(int count, float time)
         {
             count = Mathf.Clamp(count, 0, Slots);
+            count = DropOutside(count, time);
             float step = _lastProcess < 0f ? 0f : Mathf.Clamp(time - _lastProcess, 0f, 0.5f);
             _lastProcess = time;
             Match(count, time);
@@ -179,15 +187,39 @@ namespace PokretArena.Pose
                 else
                 {
                     person.Present = false;
-                    person.Active = time - person.LastSeen < HoldSeconds;
+                    person.Active = time - person.LastSeen < Hold;
                     if (wasActive && !person.Active)
-                        FileLog.Write($"[People] Player {s + 1} left (not seen for {HoldSeconds:0.0} s; {person.Rejected} joints held as outliers)");
+                        FileLog.Write($"[People] Player {s + 1} left (not seen for {Hold:0.0} s; {person.Rejected} joints held as outliers)");
                 }
                 if (wasActive != person.Active) Changed?.Invoke(s, person.Active);
             }
             Doubt(step, time);
             if (AllowReorder) Reorder(step, time);
             else _wrongOrderFor = _promoteFor = 0f;
+        }
+
+        /// <summary>
+        /// MediaPipe also reports people it sees only in part, guessing hips far outside the picture (Mario's log: hips at
+        /// 1.45 or below 0 of the picture width). Those are not players: they are left out, logged at most once a second.
+        /// </summary>
+        int DropOutside(int count, float time)
+        {
+            for (int c = count - 1; c >= 0; c--)
+            {
+                Vector2 hips = HipsOf(c);
+                if (hips.x > -OutsideMargin && hips.x < 1f + OutsideMargin && hips.y > -OutsideMargin && hips.y < 1f + OutsideMargin) continue;
+                if (time - _outsideLogged > 1f)
+                {
+                    _outsideLogged = time;
+                    FileLog.Write($"[People] A pose left out: hips at {hips.x:0.00}, {hips.y:0.00} of the picture, outside it");
+                }
+                count--;
+                if (c == count) continue;
+                (InBody[c], InBody[count]) = (InBody[count], InBody[c]);
+                (InPicture[c], InPicture[count]) = (InPicture[count], InPicture[c]);
+                (InVisibility[c], InVisibility[count]) = (InVisibility[count], InVisibility[c]);
+            }
+            return count;
         }
 
         /// <summary>Hips this close (in picture heights) could be either person; this far apart again they are two for sure.</summary>
@@ -236,7 +268,7 @@ namespace PokretArena.Pose
             for (int i = 0; i < Slots; i++) _slotOf[i] = -1;
             if (count == 0) return;
             // Slots that still belong to someone, with how far each found person is from them.
-            float Radius(Person p) => MatchRadius + Mathf.Clamp(time - p.LastSeen, 0f, HoldSeconds) * 0.4f;
+            float Radius(Person p) => MatchRadius + Mathf.Clamp(time - p.LastSeen, 0f, Hold) * 0.4f;
             bool a = People[0].Active, b = People[1].Active;
             if (count == 2 && a && b)
             {

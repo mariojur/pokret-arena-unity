@@ -360,10 +360,11 @@ namespace PokretArena.Pose
             new BaseOptions(device, modelAssetBuffer: _model),
             runningMode: RunningMode.LIVE_STREAM,
             numPoses: MaxPeople,
-            // Lower than the default 0.5: a second person further back or half turned is still found.
-            minPoseDetectionConfidence: 0.4f,
-            minPosePresenceConfidence: 0.4f,
-            minTrackingConfidence: 0.4f,
+            // Lower than the default 0.5: a second person further back or half turned is still found (Mario's log of
+            // 22.12.: the second player kept coming and going). Guessed poses outside the picture are left out by PeopleTracker.
+            minPoseDetectionConfidence: 0.3f,
+            minPosePresenceConfidence: 0.3f,
+            minTrackingConfidence: 0.3f,
             resultCallback: OnResult);
 
         // The GPU tracking is tried once on the iPhone. A crash while trying is remembered, so it is not tried again.
@@ -454,6 +455,14 @@ namespace PokretArena.Pose
         }
 
         /// <summary>Changes to another camera. The choice is remembered.</summary>
+        /// <summary>For two players: the rear ultra-wide camera sees both side by side; switch to it if this device has it.</summary>
+        public void PreferUltraWide(string why)
+        {
+            if (Choice != CameraChoice.RearWide || !_available.Contains(CameraChoice.RearUltraWide)) return;
+            FileLog.Write($"[PoseTracker] Switching to the rear ultra-wide camera: {why}");
+            SetCamera(CameraChoice.RearUltraWide);
+        }
+
         public void SetCamera(CameraChoice choice)
         {
             Debug.Log($"[PoseTracker] Camera chosen: {choice}");

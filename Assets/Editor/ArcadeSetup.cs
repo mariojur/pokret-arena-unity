@@ -288,6 +288,13 @@ namespace PokretArena.EditorTools
             if (test != null) test.punches = true;
         }
 
+        [MenuItem("Pokret Arena/Test: arkada Cekanje (simulirani igrač)")]
+        static void TestJoin()
+        {
+            if (!Application.isPlaying) { Debug.LogWarning("[Arcade] Turn on the simulated player, press Play, then run the test"); return; }
+            new GameObject("Join Test").AddComponent<JoinTest>();
+        }
+
         [MenuItem("Pokret Arena/Test: arkada Zid (simulirani igrač)")]
         static void TestWall() => StartTest("Zid");
 
